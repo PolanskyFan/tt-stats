@@ -6,6 +6,7 @@
   "matches-2025.json",
   "matches-2024.json",
   "matches-2023.json",
+  "matches-2020.json",
   "matches-2019.json",
   "matches-2018.json",
   "matches-2017.json",
@@ -55840,7 +55841,8 @@
   "2006|Tokyo|Singles|Main|R64|invu2day",
   "2006|Vienna|Singles|Qualifying|QR2|*julie*",
   "2006|Vienna|Singles|Qualifying|QR2|pixie",
-  "2019|Australian Open|Doubles|Qualifying|QR1|broseghini / jimmyj@y"
+  "2019|Australian Open|Doubles|Qualifying|QR1|broseghini / jimmyj@y",
+  "2019|Rio de Janeiro|Doubles|Qualifying|QR1|darth revan / gooudinusa"
  ],
  "countryChecks": [
   {
