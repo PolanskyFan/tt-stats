@@ -11501,9 +11501,9 @@
    "surface": "CL",
    "draw": [
     32,
+    32,
     16,
-    16,
-    8
+    16
    ],
    "manager": "Snowwy",
    "challenger": false
@@ -11617,9 +11617,9 @@
    "surface": "H",
    "draw": [
     128,
-    128,
+    0,
     64,
-    64
+    0
    ],
    "manager": "Normand",
    "challenger": false
@@ -11737,9 +11737,9 @@
    "surface": "CL",
    "draw": [
     128,
-    128,
+    0,
     64,
-    64
+    0
    ],
    "manager": "a1canada",
    "challenger": false
@@ -11789,7 +11789,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "bry17may",
    "challenger": false
@@ -11805,9 +11805,9 @@
    "surface": "IH",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "BMT360",
    "challenger": false
@@ -11823,9 +11823,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -55842,7 +55842,17 @@
   "2006|Vienna|Singles|Qualifying|QR2|*julie*",
   "2006|Vienna|Singles|Qualifying|QR2|pixie",
   "2019|Australian Open|Doubles|Qualifying|QR1|broseghini / jimmyj@y",
-  "2019|Rio de Janeiro|Doubles|Qualifying|QR1|darth revan / gooudinusa"
+  "2019|Rio de Janeiro|Doubles|Qualifying|QR1|darth revan / gooudinusa",
+  "2020|ATP Cup|Doubles|Main|F|normand / supertom",
+  "2020|ATP Cup|Doubles|Main|SF|adder a216 / ndee",
+  "2020|ATP Cup|Doubles|Main|SF|156mphserve / super hérault",
+  "2020|ATP Cup|Doubles|Main|SF|lucian iasi / mikikuba",
+  "2020|ATP Cup|Doubles|Main|SF|le vautour / shahrastani1986",
+  "2020|Roland Garros|Doubles|Main|R64|manu86 / tuggy",
+  "2020|Roland Garros|Doubles|Main|R32|aaron kstein / lupojohn",
+  "2020|Santiago|Singles|Qualifying|QR1|mr dev87",
+  "2020|Santiago|Doubles|Qualifying|QR1|mcarvalhomc / volc0mizado",
+  "2020|Santiago|Doubles|Qualifying|QR2|spadea tt / stevieraymatt"
  ],
  "countryChecks": [
   {
@@ -56712,6 +56722,25 @@
     "maru_angi"
    ],
    "score": "3-0"
+  },
+  {
+   "season": "2020",
+   "event": "ATP Cup",
+   "team": "RUS",
+   "players": [
+    "72Winners",
+    "Adder A216",
+    "NDee",
+    "kondrashov"
+   ],
+   "runnerUp": "FRA",
+   "beat": [
+    "156mphserve",
+    "Normand",
+    "Super Hérault",
+    "supertom"
+   ],
+   "score": "3-2"
   }
  ],
  "teamGroups": [
@@ -58336,6 +58365,168 @@
        "players": [
         "FERNET",
         "maru_angi"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "season": "2020",
+   "event": "ATP Cup",
+   "source": "posted results (groups C and E only)",
+   "groups": [
+    {
+     "name": "Group C",
+     "teams": [
+      {
+       "team": "ARG",
+       "name": "Argentina",
+       "players": [
+        "Ezequiel Pereyra",
+        "PetecoKraus",
+        "manu86",
+        "rjd"
+       ]
+      },
+      {
+       "team": "FRA",
+       "name": "France",
+       "players": [
+        "156mphserve",
+        "Normand",
+        "Super Hérault",
+        "supertom"
+       ]
+      },
+      {
+       "team": "TUR",
+       "name": "Turkey",
+       "players": [
+        "Bebek21",
+        "R. Ozgerer",
+        "RyanChristian69",
+        "Waldaukönig"
+       ]
+      },
+      {
+       "team": "BUL",
+       "name": "Bulgaria",
+       "players": [
+        "Bulker95",
+        "VictorHaas",
+        "Vonano",
+        "dinkulpus"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group E",
+     "teams": [
+      {
+       "team": "POL",
+       "name": "Poland",
+       "players": [
+        "Sempere",
+        "Szymon",
+        "ZabaletaFan",
+        "slazlo"
+       ]
+      },
+      {
+       "team": "ROU",
+       "name": "Romania",
+       "players": [
+        "MikiKuba",
+        "abollo",
+        "enlightenedth",
+        "lucian_iasi"
+       ]
+      },
+      {
+       "team": "CHN",
+       "name": "China",
+       "players": [
+        "Han Fei-tzu",
+        "Shaddad",
+        "bry17may",
+        "chenhw"
+       ]
+      },
+      {
+       "team": "ITA",
+       "name": "Italy",
+       "players": [
+        "Berrettini!",
+        "Spadea TT",
+        "StevieRayMatt",
+        "jimmyj@y"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Other groups (results not posted)",
+     "teams": [
+      {
+       "team": "AUS",
+       "name": "Australia",
+       "players": [
+        "Chris.",
+        "Grig_shap",
+        "Markmik",
+        "Peta Pan"
+       ]
+      },
+      {
+       "team": "CRO",
+       "name": "Croatia",
+       "players": [
+        "Le Luka Erceg",
+        "Randy",
+        "Tuggy",
+        "rusca_djokerfan"
+       ]
+      },
+      {
+       "team": "RUS",
+       "name": "Russia",
+       "players": [
+        "72Winners",
+        "Adder A216",
+        "NDee",
+        "kondrashov"
+       ]
+      },
+      {
+       "team": "BEL",
+       "name": "Belgium",
+       "players": [
+        "CoolyBri",
+        "Mighty Hams",
+        "Murata-BR",
+        "ZellKFF"
+       ]
+      },
+      {
+       "team": "NED",
+       "name": "Netherlands",
+       "players": [
+        "Ad Wim",
+        "Himalaya",
+        "PDK",
+        "Sander."
+       ]
+      },
+      {
+       "team": "GBR",
+       "name": "Great Britain",
+       "players": [
+        "Forever-Delayed",
+        "Hellcat",
+        "Le Vautour",
+        "Shahrastani1986"
        ]
       }
      ]

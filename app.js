@@ -869,7 +869,7 @@ const rankNum = v => { const n=parseInt(v,10); return isNaN(n)?null:n; };
    Challengers are whatever the calendar marks as one (CH, FUT, ITF, the
    NextGen and Challenger Finals). The year-end Finals and the team events
    file their round robins as qualifying, but those are main-draw matches
-   and count as such. Hopman Cup, WTC Dusseldorf and the exhibitions (Australian
+   and count as such. Hopman Cup, WTC Dusseldorf, ATP Cup and the exhibitions (Australian
    Open Mixed) only count under All. */
 const EVENT_LEVELS = [
   ["atp","ATP main draw"], ["gs","Grand Slams"], ["atpq","ATP qualifying"],
@@ -1504,7 +1504,7 @@ function repeatsIn(shown){
    singles matches (both count as finals) and teams can change their doubles
    pair between rounds. The group stage is filed as qualifying QFR, like the
    year-end Finals' round robin. */
-const TEAM_EVENTS = new Set(["Hopman Cup","WTC Dusseldorf"]);
+const TEAM_EVENTS = new Set(["Hopman Cup","WTC Dusseldorf","ATP Cup"]);
 const isTeamEvent = ev => TEAM_EVENTS.has(ev);
 /* Exhibitions: a normal knockout draw that is shown, but counts like the team
    events — only under "All events", and its final is not a title. */
@@ -1556,7 +1556,7 @@ function roundList(shown){
 }
 
 /* ------------------------------------------------------------------
-   ROUND ROBINS. Team events (Hopman Cup, WTC Dusseldorf) and the year-end
+   ROUND ROBINS. Team events (Hopman Cup, WTC Dusseldorf, ATP Cup) and the year-end
    Finals file their group stage as qualifying QFR. The event page shows the
    groups, standings and matches before the knockout. Team rosters come from
    data.json (teamGroups); without one, a team event keeps its plain list.
@@ -1690,7 +1690,9 @@ function teamEventView(mount, ms, tg){
     mount.appendChild(kg);
   }
   const note=document.createElement("p"); note.className="hint";
-  note.textContent="A team event: countries play round robins in groups, each tie two singles matches and a doubles; the group winners play the semifinals and final. "
+  note.textContent=(ms.length && ms[0].event==="ATP Cup"
+      ? "A team event: countries play round robins in groups, each tie four singles matches and a doubles; the group winners and best runners-up play the quarterfinals, semifinals and final. "
+      : "A team event: countries play round robins in groups, each tie two singles matches and a doubles; the group winners play the semifinals and final. ")
     + "The country that wins the final tie takes the cup, and everyone who played the final for it gets a team title (kept apart from singles and doubles titles). "
     + "Groups are ranked by ties won, then matches won, then points."
     + (tg.source && /worked out/.test(tg.source) ? " The teams were worked out from the ties, so their country names may be missing." : "");
@@ -7400,13 +7402,13 @@ function renderRecords(){
   lede.textContent=`Records from the seasons with results on the site: ${ranges.join(" and ")}. `
     + (atpView
       ? "Tour-level events only: Grand Slams, Masters, the year-end Finals and the rest of the ATP calendar. "
-        + "Challengers, Futures, the team events (Hopman Cup, WTC Dusseldorf) and the Australian Open Mixed exhibition are left out. "
+        + "Challengers, Futures, the team events (Hopman Cup, WTC Dusseldorf, ATP Cup) and the Australian Open Mixed exhibition are left out. "
         + "Wins and losses are main-draw matches; winning runs count every tour-level match, qualifying included."
       : chView
       ? "Challenger events only: Challengers, Futures and ITF events, and the Challenger and NextGen Finals. "
         + "Wins and losses are main-draw matches; winning runs count every Challenger match, qualifying included."
       : "Wins and losses are main-draw matches, as on the Players tab; winning runs count every match. "
-        + "The Hopman Cup and WTC Dusseldorf are team titles, so they are not counted as singles or doubles titles here, "
+        + "The Hopman Cup, WTC Dusseldorf and ATP Cup are team titles, so they are not counted as singles or doubles titles here, "
         + "and the Australian Open Mixed was an exhibition, so it has no titles.");
   mount.appendChild(lede);
 

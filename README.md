@@ -55,7 +55,7 @@ linked to directly.
 - **Byes** and matches where neither player sent picks count for nobody. They
   stay in the draw sheets.
 - **Titles** are main-draw finals won. Team events (Hopman Cup, WTC
-  Dusseldorf) are team titles and are counted separately.
+  Dusseldorf, ATP Cup) are team titles and are counted separately.
 - **Grand Slam & Masters timeline**: one column a season, from the player's
   first season to their last. A cell shows the round lost in (`W` for a title,
   `RR` for the Finals round robin, `Q1`–`Q3` for a qualifying loss), `–` for an
