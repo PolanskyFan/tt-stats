@@ -1,11 +1,12 @@
 {
  "format": "tennis-tipping/1",
- "savedAt": "2026-11-21T04:46:37.000Z",
+ "savedAt": "2026-12-01T03:00:00.000Z",
  "matchFiles": [
   "matches-2026.json",
   "matches-2025.json",
   "matches-2024.json",
   "matches-2023.json",
+  "matches-2021.json",
   "matches-2020.json",
   "matches-2019.json",
   "matches-2018.json",
@@ -9418,10 +9419,10 @@
    "country": "AUS",
    "surface": "H",
    "draw": [
-    32,
+    48,
     16,
     16,
-    8
+    0
    ],
    "manager": "Tori1234",
    "challenger": false
@@ -9436,10 +9437,10 @@
    "country": "AUS",
    "surface": "H",
    "draw": [
+    48,
+    0,
     32,
-    16,
-    16,
-    8
+    0
    ],
    "manager": "BMT360",
    "challenger": false
@@ -9455,7 +9456,9 @@
    "surface": "H",
    "draw": [
     128,
-    128
+    0,
+    64,
+    0
    ],
    "manager": "Snowwy",
    "challenger": false
@@ -9505,7 +9508,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "anny",
    "challenger": false
@@ -9521,9 +9524,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    4
    ],
    "manager": "cowgomoo239",
    "challenger": false
@@ -9541,7 +9544,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -9577,7 +9580,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "NextGenKing",
    "challenger": false
@@ -9611,7 +9614,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "Normand",
    "challenger": false
@@ -9647,7 +9650,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "nachotuerto",
    "challenger": false
@@ -9663,9 +9666,9 @@
    "surface": "H",
    "draw": [
     64,
+    2,
     32,
-    32,
-    16
+    0
    ],
    "manager": "NextGenKing",
    "challenger": false
@@ -9699,9 +9702,9 @@
    "surface": "H",
    "draw": [
     128,
-    128,
+    0,
     64,
-    64
+    0
    ],
    "manager": "MikiKuba",
    "challenger": false
@@ -9821,7 +9824,7 @@
     64,
     32,
     32,
-    16
+    0
    ],
    "manager": "anny",
    "challenger": false
@@ -9839,7 +9842,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -10079,7 +10082,7 @@
    "surface": "CL",
    "draw": [
     128,
-    128,
+    0,
     64,
     64
    ],
@@ -12951,7 +12954,7 @@
     64,
     32,
     32,
-    16
+    8
    ],
    "manager": "bry17may",
    "challenger": false
@@ -13221,7 +13224,7 @@
    "surface": "CL",
    "draw": [
     128,
-    128,
+    64,
     64,
     64
    ],
@@ -13475,9 +13478,9 @@
    "surface": "G",
    "draw": [
     128,
-    128,
     64,
-    64
+    64,
+    32
    ],
    "manager": "Vocelov",
    "challenger": false
@@ -13543,7 +13546,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "Randy",
    "challenger": false
@@ -13579,7 +13582,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "Normand",
    "challenger": false
@@ -13649,7 +13652,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "alejan_milos",
    "challenger": false
@@ -13683,7 +13686,7 @@
     64,
     32,
     32,
-    16
+    0
    ],
    "manager": "Randy",
    "challenger": false
@@ -13701,7 +13704,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "alejan_milos",
    "challenger": false
@@ -13719,7 +13722,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "cowgomoo239",
    "challenger": false
@@ -14188,7 +14191,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "Vocelov",
    "challenger": false
@@ -14206,7 +14209,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "BMT360",
    "challenger": false
@@ -14337,7 +14340,7 @@
    "date": "2019-11-05",
    "opened": "",
    "name": "TT CH Finals",
-   "event": "TT Finals",
+   "event": "Challenger Tour Finals",
    "country": "ITA",
    "surface": "IH",
    "draw": [],
@@ -14666,7 +14669,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": true
   },
   {
@@ -14792,7 +14795,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -14954,7 +14957,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -15332,7 +15335,7 @@
     32,
     16
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -15404,7 +15407,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -15620,7 +15623,7 @@
     64,
     64
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -16781,7 +16784,7 @@
    "date": "2018-11-06",
    "opened": "",
    "name": "TT CH Finals",
-   "event": "TT Finals",
+   "event": "Challenger Tour Finals",
    "country": "ITA",
    "surface": "IH",
    "draw": [],
@@ -17086,7 +17089,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": true
   },
   {
@@ -17212,7 +17215,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -17266,7 +17269,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -17428,7 +17431,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -17608,7 +17611,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": true
   },
   {
@@ -17644,7 +17647,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": true
   },
   {
@@ -17671,7 +17674,7 @@
    "date": "2017-04-03",
    "opened": "",
    "name": "Santa Margherita di Pula FUT",
-   "event": "Santa Margherita Di Pula FUT",
+   "event": "Santa Margherita di Pula FUT",
    "country": "ITA",
    "surface": "CL",
    "draw": [
@@ -17734,7 +17737,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": true
   },
   {
@@ -17824,7 +17827,7 @@
     32,
     16
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -17878,7 +17881,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -18004,7 +18007,7 @@
     32,
     16
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -18148,7 +18151,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": true
   },
   {
@@ -18247,7 +18250,7 @@
    "date": "2017-06-19",
    "opened": "",
    "name": "Queen's",
-   "event": "London (Queens)",
+   "event": "Queen's",
    "country": "GBR",
    "surface": "G",
    "draw": [
@@ -18256,7 +18259,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -18346,7 +18349,7 @@
     64,
     64
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -18526,7 +18529,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -18580,7 +18583,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -18634,7 +18637,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": true
   },
   {
@@ -18670,7 +18673,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": true
   },
   {
@@ -18814,7 +18817,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": true
   },
   {
@@ -18850,7 +18853,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -19048,7 +19051,7 @@
     16,
     8
    ],
-   "manager": "rus59",
+   "manager": "MTF User",
    "challenger": false
   },
   {
@@ -19201,7 +19204,7 @@
    "date": "2017-11-07",
    "opened": "",
    "name": "TT CH Finals",
-   "event": "ATP Challenger Finals",
+   "event": "Challenger Tour Finals",
    "country": "ITA",
    "surface": "IH",
    "draw": [],
@@ -19250,7 +19253,7 @@
    "date": "2017-11-12",
    "opened": "",
    "name": "ATP Finals",
-   "event": "ATP World Finals",
+   "event": "ATP Finals",
    "country": "GBR",
    "surface": "IH",
    "draw": [],
@@ -21369,7 +21372,9 @@
    "surface": "H",
    "draw": [
     64,
-    32
+    0,
+    32,
+    0
    ],
    "manager": "Ibreak4coffee",
    "challenger": false
@@ -22373,7 +22378,7 @@
    "date": "2015-01-12",
    "opened": "",
    "name": "Stuttgart FUT",
-   "event": "Stuttgart FUT (2d)",
+   "event": "Stuttgart FUT",
    "country": "GER",
    "surface": "IH",
    "draw": [
@@ -22401,24 +22406,6 @@
     8
    ],
    "manager": "dinkulpus",
-   "challenger": true
-  },
-  {
-   "season": "2015",
-   "code": "3c",
-   "date": "2015-01-12",
-   "opened": "",
-   "name": "Stuttgart FUT",
-   "event": "Stuttgart FUT",
-   "country": "GER",
-   "surface": "IH",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
    "challenger": true
   },
   {
@@ -22913,7 +22900,7 @@
    "date": "2015-03-02",
    "opened": "",
    "name": "Umag FUT",
-   "event": "Umag FUT (9c)",
+   "event": "Umag FUT",
    "country": "CRO",
    "surface": "CL",
    "draw": [
@@ -22941,24 +22928,6 @@
     8
    ],
    "manager": "bry17may",
-   "challenger": true
-  },
-  {
-   "season": "2015",
-   "code": "10b",
-   "date": "2015-03-02",
-   "opened": "",
-   "name": "Umag FUT",
-   "event": "Umag FUT",
-   "country": "CRO",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
    "challenger": true
   },
   {
@@ -23377,24 +23346,6 @@
   },
   {
    "season": "2015",
-   "code": "17f",
-   "date": "2015-04-20",
-   "opened": "",
-   "name": "Bangkok FUT",
-   "event": "Bangkok FUT",
-   "country": "THA",
-   "surface": "H",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
-   "challenger": true
-  },
-  {
-   "season": "2015",
    "code": "17a",
    "date": "2015-04-27",
    "opened": "",
@@ -23687,7 +23638,7 @@
    "date": "2015-05-18",
    "opened": "",
    "name": "Bucharest FUT",
-   "event": "Bucharest FUT (20d)",
+   "event": "Bucharest FUT",
    "country": "ROU",
    "surface": "CL",
    "draw": [
@@ -24677,7 +24628,7 @@
    "date": "2015-08-24",
    "opened": "",
    "name": "Rotterdam FUT",
-   "event": "Rotterdam FUT (34c)",
+   "event": "Rotterdam FUT",
    "country": "NED",
    "surface": "CL",
    "draw": [
@@ -24705,42 +24656,6 @@
     8
    ],
    "manager": "bry17may",
-   "challenger": true
-  },
-  {
-   "season": "2015",
-   "code": "35c",
-   "date": "2015-08-24",
-   "opened": "",
-   "name": "Rotterdam FUT",
-   "event": "Rotterdam FUT",
-   "country": "NED",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
-   "challenger": true
-  },
-  {
-   "season": "2015",
-   "code": "35d",
-   "date": "2015-08-24",
-   "opened": "",
-   "name": "Bucharest FUT",
-   "event": "Bucharest FUT",
-   "country": "ROU",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
    "challenger": true
   },
   {
@@ -25789,7 +25704,7 @@
    "date": "2015-11-30",
    "opened": "",
    "name": "Bangkok FUT",
-   "event": "Bangkok FUT (48c)",
+   "event": "Bangkok FUT",
    "country": "THA",
    "surface": "H",
    "draw": [
@@ -25843,7 +25758,7 @@
    "date": "2015-12-07",
    "opened": "",
    "name": "Doha FUT",
-   "event": "Doha FUT (49b)",
+   "event": "Doha FUT",
    "country": "QAT",
    "surface": "H",
    "draw": [
@@ -25897,7 +25812,7 @@
    "date": "2015-12-14",
    "opened": "",
    "name": "Doha 2 FUT",
-   "event": "Doha FUT",
+   "event": "Doha 2 FUT",
    "country": "QAT",
    "surface": "H",
    "draw": [
@@ -26717,7 +26632,7 @@
    "date": "2014-03-10",
    "opened": "",
    "name": "Poitiers FUT",
-   "event": "Poiters Fut",
+   "event": "Poitiers FUT",
    "country": "FRA",
    "surface": "IH",
    "draw": [
@@ -26807,7 +26722,7 @@
    "date": "2014-03-24",
    "opened": "",
    "name": "Trimbach FUT",
-   "event": "Trimbach Fut",
+   "event": "Trimbach FUT",
    "country": "SUI",
    "surface": "IH",
    "draw": [
@@ -26879,7 +26794,7 @@
    "date": "2014-03-31",
    "opened": "",
    "name": "Rovinj FUT",
-   "event": "Rovinj Fut",
+   "event": "Rovinj FUT",
    "country": "CRO",
    "surface": "CL",
    "draw": [
@@ -26969,7 +26884,7 @@
    "date": "2014-04-07",
    "opened": "",
    "name": "Chengdu FUT",
-   "event": "Chengdu Fut",
+   "event": "Chengdu FUT",
    "country": "CHN",
    "surface": "H",
    "draw": [
@@ -27419,7 +27334,7 @@
    "date": "2014-05-19",
    "opened": "",
    "name": "Bergamo FUT",
-   "event": "Bergamo FUT (21d)",
+   "event": "Bergamo FUT",
    "country": "ITA",
    "surface": "CL",
    "draw": [
@@ -27437,7 +27352,7 @@
    "date": "2014-05-19",
    "opened": "",
    "name": "Bucharest FUT",
-   "event": "Bucharest FUT (21e)",
+   "event": "Bucharest FUT",
    "country": "ROU",
    "surface": "CL",
    "draw": [
@@ -27447,42 +27362,6 @@
     8
    ],
    "manager": "dinkulpus",
-   "challenger": true
-  },
-  {
-   "season": "2014",
-   "code": "21f",
-   "date": "2014-05-19",
-   "opened": "",
-   "name": "Bergamo FUT",
-   "event": "Bergamo Fut",
-   "country": "ITA",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
-   "challenger": true
-  },
-  {
-   "season": "2014",
-   "code": "21g",
-   "date": "2014-05-19",
-   "opened": "",
-   "name": "Bucharest FUT",
-   "event": "Bucharest Fut",
-   "country": "ROU",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
    "challenger": true
   },
   {
@@ -28391,24 +28270,6 @@
    "date": "2014-08-18",
    "opened": "",
    "name": "San Juan FUT",
-   "event": "San Juan FUT (34d)",
-   "country": "ARG",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "AussieAdz",
-   "challenger": true
-  },
-  {
-   "season": "2014",
-   "code": "34e",
-   "date": "2014-08-18",
-   "opened": "",
-   "name": "San Juan FUT",
    "event": "San Juan FUT",
    "country": "ARG",
    "surface": "CL",
@@ -28418,7 +28279,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "AussieAdz",
    "challenger": true
   },
   {
@@ -30392,7 +30253,7 @@
    "date": "2013-04-01",
    "opened": "",
    "name": "Rome FUT",
-   "event": "Rome FUT (14d)",
+   "event": "Rome FUT",
    "country": "ITA",
    "surface": "CL",
    "draw": [
@@ -30420,24 +30281,6 @@
     8
    ],
    "manager": "Marto",
-   "challenger": true
-  },
-  {
-   "season": "2013",
-   "code": "14a",
-   "date": "2013-04-01",
-   "opened": "",
-   "name": "Rome FUT",
-   "event": "Rome FUT",
-   "country": "ITA",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
    "challenger": true
   },
   {
@@ -31868,7 +31711,7 @@
    "date": "2013-08-19",
    "opened": "",
    "name": "Poznan FUT",
-   "event": "Poznan FUT (34c)",
+   "event": "Poznan FUT",
    "country": "POL",
    "surface": "CL",
    "draw": [
@@ -31886,42 +31729,6 @@
    "date": "2013-08-19",
    "opened": "",
    "name": "San Juan FUT",
-   "event": "San Juan FUT (34d)",
-   "country": "ARG",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "justafanYYC",
-   "challenger": true
-  },
-  {
-   "season": "2013",
-   "code": "34e",
-   "date": "2013-08-19",
-   "opened": "",
-   "name": "Poznan FUT",
-   "event": "Poznan FUT",
-   "country": "POL",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
-   "challenger": true
-  },
-  {
-   "season": "2013",
-   "code": "34f",
-   "date": "2013-08-19",
-   "opened": "",
-   "name": "San Juan FUT",
    "event": "San Juan FUT",
    "country": "ARG",
    "surface": "CL",
@@ -31931,7 +31738,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "justafanYYC",
    "challenger": true
   },
   {
@@ -33167,7 +32974,12 @@
    "event": "Australian Open Mixed",
    "country": "AUS",
    "surface": "H",
-   "draw": [],
+   "draw": [
+    0,
+    0,
+    32,
+    0
+   ],
    "manager": "vmbf",
    "challenger": false
   },
@@ -35121,7 +34933,9 @@
    "surface": "G",
    "draw": [
     64,
-    32
+    0,
+    32,
+    0
    ],
    "manager": "abollo",
    "challenger": false
@@ -55132,6 +54946,94 @@
   {
    "from": "frees",
    "to": "freesbee"
+  },
+  {
+   "from": "jean",
+   "to": "walsall"
+  },
+  {
+   "from": "freshii",
+   "to": "freshi"
+  },
+  {
+   "from": "gillouthebest",
+   "to": "gillouthe best"
+  },
+  {
+   "from": "keerflor",
+   "to": "kerflor"
+  },
+  {
+   "from": "amunikado",
+   "to": "amukinado"
+  },
+  {
+   "from": "vilniet&#279;",
+   "to": "vilnietė"
+  },
+  {
+   "from": "cesar luiz",
+   "to": "césar luiz"
+  },
+  {
+   "from": "derevkko",
+   "to": "derevko"
+  },
+  {
+   "from": "equaliser",
+   "to": "equalizer"
+  },
+  {
+   "from": "rafaelreis",
+   "to": "rafael reis"
+  },
+  {
+   "from": "thebulldog",
+   "to": "the prince"
+  },
+  {
+   "from": "gabriel.chile",
+   "to": "gabrielchile"
+  },
+  {
+   "from": "hawkaussie",
+   "to": "hawk aussie"
+  },
+  {
+   "from": "vamos!",
+   "to": "le vautour"
+  },
+  {
+   "from": "vetor123",
+   "to": "vetor0123"
+  },
+  {
+   "from": "jesusg",
+   "to": "jesus g"
+  },
+  {
+   "from": "zjsechlar",
+   "to": "zjsechler"
+  },
+  {
+   "from": "felipe xiv",
+   "to": "filipe xiv"
+  },
+  {
+   "from": "ligasanjoanense",
+   "to": "ligasanjoenese"
+  },
+  {
+   "from": "ligasanjoenense",
+   "to": "ligasanjoenese"
+  },
+  {
+   "from": "fogao777",
+   "to": "foga0777"
+  },
+  {
+   "from": "rus59",
+   "to": "mtf user"
   }
  ],
  "countryAccepted": [
@@ -55852,7 +55754,19 @@
   "2020|Roland Garros|Doubles|Main|R32|aaron kstein / lupojohn",
   "2020|Santiago|Singles|Qualifying|QR1|mr dev87",
   "2020|Santiago|Doubles|Qualifying|QR1|mcarvalhomc / volc0mizado",
-  "2020|Santiago|Doubles|Qualifying|QR2|spadea tt / stevieraymatt"
+  "2020|Santiago|Doubles|Qualifying|QR2|spadea tt / stevieraymatt",
+  "2019|Gstaad|Singles|Qualifying|QFR|ircoffee",
+  "2019|Estoril|Doubles|Qualifying|QR1|ibreak4coffee / randy",
+  "2019|Munich|Doubles|Qualifying|QR1|tomek. / tristanslav",
+  "2019|Stuttgart|Doubles|Qualifying|QR1|dmitry bond / kondrashov",
+  "2019|Munich|Doubles|Qualifying|QFR|portlandtimbers / super hérault",
+  "2021|Doha|Singles|Qualifying|QR1|kingroger",
+  "2021|Estoril|Singles|Qualifying|QR1|ertl93",
+  "2021|Melbourne 1|Singles|Main|R64|buji",
+  "2021|Roland Garros|Doubles|Main|R64|anny / gux",
+  "2021|Singapore|Singles|Qualifying|QR1|randy",
+  "2021|Melbourne 1|Singles|Main|R32|jpaulo1610",
+  "2021|Roland Garros|Doubles|Main|R32|guga rodrigues / liedson ch"
  ],
  "countryChecks": [
   {
@@ -56645,7 +56559,7 @@
   {
    "season": "2015",
    "event": "Hopman Cup",
-   "team": "",
+   "team": "POL",
    "players": [
     "Szymon",
     "Tomek.",
@@ -58532,6 +58446,164 @@
      ]
     }
    ]
+  },
+  {
+   "season": "2016",
+   "event": "Hopman Cup",
+   "source": "worked out from the ties",
+   "groups": [
+    {
+     "name": "Group 1",
+     "teams": [
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "Chilenaitor",
+        "Szymon"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "bry17may",
+        "supertom"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "_A_",
+        "rus59"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "FERNANDO CORDEIR",
+        "Normand"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group 2",
+     "teams": [
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "Diadochi",
+        "Goffan",
+        "Kellemanske"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "djash",
+        "Randy"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "dinkulpus",
+        "ProudSerb"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "hugocnamaral",
+        "Ricardinho"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group 3",
+     "teams": [
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "BMT360",
+        "chowdahead25"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "Ertl93",
+        "Walsall"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "digor",
+        "Dmitry Bond",
+        "Hidalgo"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "Redkop",
+        "Transcender"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group 4",
+     "teams": [
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "Andra Stelista",
+        "Eddy DoubleD",
+        "lucian_iasi"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "Prakharulz",
+        "VamsiRohit"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "Darth Revan",
+        "Firebird"
+       ]
+      },
+      {
+       "team": "",
+       "name": "",
+       "players": [
+        "Arsenalex",
+        "B.kelly123"
+       ]
+      }
+     ]
+    }
+   ]
   }
  ],
  "pinned": [
@@ -59148,10 +59220,6 @@
    "country": "AUS"
   },
   {
-   "key": "ligasanjoanense",
-   "country": "BRA"
-  },
-  {
    "key": "hugocnamaral",
    "name": "hugocnamaral"
   },
@@ -59265,8 +59333,8 @@
    "name": "Radugamer356"
   },
   {
-   "key": "rus59",
-   "name": "rus59"
+   "key": "mtf user",
+   "name": "MTF User"
   },
   {
    "key": "sauletekis",
@@ -60771,7 +60839,8 @@
   },
   {
    "key": "ligasanjoenese",
-   "name": "Ligasanjoenese"
+   "name": "Ligasanjoenese",
+   "country": "BRA"
   },
   {
    "key": "hawk aussie",
