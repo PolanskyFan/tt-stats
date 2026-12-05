@@ -1,6 +1,6 @@
 {
  "format": "tennis-tipping/1",
- "savedAt": "2026-12-01T03:00:00.000Z",
+ "savedAt": "2026-12-05T00:51:04.615Z",
  "matchFiles": [
   "matches-2026.json",
   "matches-2025.json",
@@ -55034,6 +55034,22 @@
   {
    "from": "rus59",
    "to": "mtf user"
+  },
+  {
+   "from": "fernandocordeir",
+   "to": "fernando cordeir"
+  },
+  {
+   "from": "@scher",
+   "to": "scher"
+  },
+  {
+   "from": "ferndo cordeir",
+   "to": "fernando cordeir"
+  },
+  {
+   "from": "herzeleid",
+   "to": "herzelied"
   }
  ],
  "countryAccepted": [
@@ -55433,6 +55449,7 @@
    "key": "guille&tati4life",
    "codes": [
     "URU",
+    "SCO",
     "GBR"
    ]
   },
@@ -55510,7 +55527,8 @@
    "key": "savesthedizzle",
    "codes": [
     "USA",
-    "SRB"
+    "SRB",
+    "SCG"
    ]
   },
   {
@@ -55568,6 +55586,40 @@
     "ARG",
     "BRA"
    ]
+  },
+  {
+   "key": "björki",
+   "codes": [
+    "SWE",
+    "GER"
+   ]
+  },
+  {
+   "key": "shotgun blues",
+   "codes": [
+    "BRA"
+   ]
+  },
+  {
+   "key": "adee-gee",
+   "codes": [
+    "SCO",
+    "BLR"
+   ]
+  },
+  {
+   "key": "naudio spanlatine",
+   "codes": [
+    "BUL",
+    "USA"
+   ]
+  },
+  {
+   "key": "harald bluetooth",
+   "codes": [
+    "GER",
+    "NOR"
+   ]
   }
  ],
  "datesAccepted": [
@@ -55603,7 +55655,7 @@
   "Singles|vetor0123|ali",
   "Singles|kery|fznaor",
   "Doubles|emrys|finch",
-  "Singles|maldini|rus59",
+  "Singles|maldini|mtf user",
   "Singles|maldini|luinir",
   "Singles|matt121|hawk aussie",
   "Singles|papillon.|lb5425",
@@ -55630,7 +55682,12 @@
   "Doubles|bruzilio|domachowskadreamer",
   "Singles|< $padea >|volc0mizado",
   "Singles|< $padea >|vini federer",
-  "Singles|buddy|l mac"
+  "Singles|buddy|l mac",
+  "Singles|vianzfzf|in the zone",
+  "Doubles|srinath kng|mincheff",
+  "Doubles|jadranka|felix aaron",
+  "Doubles|maxinefilo|felix aaron",
+  "Doubles|fabiozki|wing man frank"
  ],
  "unknownAccepted": [
   "toomuchraquet",
@@ -60063,7 +60120,8 @@
   },
   {
    "key": "greatkingrat",
-   "name": "greatkingrat"
+   "name": "greatkingrat",
+   "country": "GBR"
   },
   {
    "key": "felo",
@@ -60241,7 +60299,8 @@
   },
   {
    "key": "gaynor",
-   "name": "gaynor"
+   "name": "gaynor",
+   "country": "GBR"
   },
   {
    "key": "tenisnews",
@@ -60727,6 +60786,7 @@
   },
   {
    "key": "lavia",
+   "name": "lavia",
    "country": "ROU"
   },
   {
@@ -60754,7 +60814,8 @@
    "country": "ROU"
   },
   {
-   "key": "vilniet&#279;",
+   "key": "vilnietė",
+   "name": "Vilnietė",
    "country": "LTU"
   },
   {
@@ -60775,6 +60836,7 @@
   },
   {
    "key": "viorela pax",
+   "name": "viorela pax",
    "country": "ROU"
   },
   {
@@ -60783,6 +60845,7 @@
   },
   {
    "key": "ufokart",
+   "name": "ufokart",
    "country": "RUS"
   },
   {
@@ -60912,7 +60975,8 @@
   },
   {
    "key": "haute",
-   "name": "Haute"
+   "name": "Haute",
+   "country": "USA"
   },
   {
    "key": "medina",
@@ -60941,10 +61005,6 @@
   {
    "key": "emrys",
    "name": "Emrys"
-  },
-  {
-   "key": "vilnietė",
-   "name": "Vilnietė"
   },
   {
    "key": "samtennis86",
@@ -60987,6 +61047,206 @@
    "key": "freesbee",
    "name": "Freesbee",
    "country": "ESP"
+  },
+  {
+   "key": "herzelied",
+   "name": "Herzelied"
+  },
+  {
+   "key": "*julie*",
+   "country": "FRA"
+  },
+  {
+   "key": "bubba08",
+   "country": "FRA"
+  },
+  {
+   "key": "sharpeirob",
+   "name": "Sharpeirob"
+  },
+  {
+   "key": "almouchie",
+   "name": "Almouchie"
+  },
+  {
+   "key": "vamos israel",
+   "name": "vamos israel"
+  },
+  {
+   "key": "guille&tati4life",
+   "name": "guille&tati4life"
+  },
+  {
+   "key": "sakaka",
+   "name": "Sakaka"
+  },
+  {
+   "key": "stomkvflash",
+   "name": "stomkvflash"
+  },
+  {
+   "key": "davidcuervacho",
+   "name": "Davidcuervacho"
+  },
+  {
+   "key": "virex",
+   "name": "virex"
+  },
+  {
+   "key": "cleo1986",
+   "name": "cleo1986"
+  },
+  {
+   "key": "srinath kng",
+   "name": "srinath_kng"
+  },
+  {
+   "key": "radjan",
+   "name": "radjan"
+  },
+  {
+   "key": "rob88hock",
+   "name": "rob88hock"
+  },
+  {
+   "key": "lil cilic",
+   "name": "lil_cilic"
+  },
+  {
+   "key": "blakeorhenman",
+   "name": "BlakeOrHenman"
+  },
+  {
+   "key": "shivaram",
+   "name": "shivaram"
+  },
+  {
+   "key": "yarkko",
+   "name": "yarkko"
+  },
+  {
+   "key": "karim vlasic",
+   "name": "Karim_Vlasic"
+  },
+  {
+   "key": "kidnicky",
+   "name": "kidnicky"
+  },
+  {
+   "key": "mikko",
+   "name": "mikko"
+  },
+  {
+   "key": "that tennis kid",
+   "name": "That tennis kid"
+  },
+  {
+   "key": "kada starpiba",
+   "name": "kada starpiba"
+  },
+  {
+   "key": "zberg",
+   "name": "Zberg"
+  },
+  {
+   "key": "derevko",
+   "name": "Derevko"
+  },
+  {
+   "key": "kutafon",
+   "name": "Kutafon"
+  },
+  {
+   "key": "nando lasheras",
+   "name": "nando lasheras"
+  },
+  {
+   "key": "lucashg",
+   "name": "lucashg"
+  },
+  {
+   "key": "theduckswillrise",
+   "name": "theduckswillrise"
+  },
+  {
+   "key": "gillouthe best",
+   "name": "Gillouthe best"
+  },
+  {
+   "key": "freshi",
+   "name": "Freshi"
+  },
+  {
+   "key": "césar luiz",
+   "name": "Cesar Luiz"
+  },
+  {
+   "key": "filipe xiv",
+   "name": "Filipe XIV"
+  },
+  {
+   "key": "kerflor",
+   "name": "Kerflor"
+  },
+  {
+   "key": "amukinado",
+   "name": "Amunikado"
+  },
+  {
+   "key": "equalizer",
+   "name": "Equalizer"
+  },
+  {
+   "key": "rafael reis",
+   "name": "Rafael Reis"
+  },
+  {
+   "key": "gabrielchile",
+   "name": "GabrielChile"
+  },
+  {
+   "key": "vetor0123",
+   "name": "Vetor0123"
+  },
+  {
+   "key": "arsenalex",
+   "name": "Arsenalex"
+  },
+  {
+   "key": "jesus g",
+   "name": "JesusG"
+  },
+  {
+   "key": "zjsechler",
+   "name": "zjsechler"
+  },
+  {
+   "key": "foga0777",
+   "name": "FOGA0777"
+  },
+  {
+   "key": "vocelov",
+   "name": "Vocelov"
+  },
+  {
+   "key": "certif",
+   "name": "CertiF"
+  },
+  {
+   "key": "malvinluisandy",
+   "name": "MalvinLuisAndy"
+  },
+  {
+   "key": "realflush",
+   "name": "RealFlush"
+  },
+  {
+   "key": "acidhead",
+   "name": "AcidHead"
+  },
+  {
+   "key": "jcempire",
+   "name": "jcempire"
   }
  ]
 }
