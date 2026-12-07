@@ -1,6 +1,6 @@
 {
  "format": "tennis-tipping/1",
- "savedAt": "2026-12-05T00:51:04.615Z",
+ "savedAt": "2026-12-06T20:00:00.000Z",
  "matchFiles": [
   "matches-2026.json",
   "matches-2025.json",
@@ -10102,7 +10102,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "Shahrastani1986",
    "challenger": false
@@ -10238,9 +10238,9 @@
    "surface": "G",
    "draw": [
     128,
-    128,
+    0,
     64,
-    64
+    0
    ],
    "manager": "Normand",
    "challenger": false
@@ -10274,7 +10274,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "anny",
    "challenger": false
@@ -10290,9 +10290,9 @@
    "surface": "G",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Hidalgo",
    "challenger": false
@@ -10310,7 +10310,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -10328,7 +10328,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "Topo Magico",
    "challenger": false
@@ -10346,7 +10346,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": false
@@ -10362,9 +10362,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -10380,7 +10380,9 @@
    "surface": "H",
    "draw": [
     64,
-    32
+    0,
+    32,
+    0
    ],
    "manager": "Snowwy",
    "challenger": false
@@ -10396,9 +10398,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "Shahrastani1986",
    "challenger": false
@@ -10414,9 +10416,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Lazyking",
    "challenger": false
@@ -10576,9 +10578,9 @@
    "surface": "H",
    "draw": [
     128,
+    0,
     64,
-    64,
-    32
+    0
    ],
    "manager": "anny",
    "challenger": false
@@ -10762,9 +10764,9 @@
    "surface": "H",
    "draw": [
     128,
+    0,
     64,
-    64,
-    32
+    0
    ],
    "manager": "Lazyking",
    "challenger": false
@@ -10816,7 +10818,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "NDee",
    "challenger": false
@@ -55823,7 +55825,10 @@
   "2021|Roland Garros|Doubles|Main|R64|anny / gux",
   "2021|Singapore|Singles|Qualifying|QR1|randy",
   "2021|Melbourne 1|Singles|Main|R32|jpaulo1610",
-  "2021|Roland Garros|Doubles|Main|R32|guga rodrigues / liedson ch"
+  "2021|Roland Garros|Doubles|Main|R32|guga rodrigues / liedson ch",
+  "2021|Los Cabos|Singles|Qualifying|QFR|kedi preto",
+  "2021|Antwerp|Singles|Qualifying|QR1|gux",
+  "2021|Winston-Salem|Singles|Qualifying|QR1|freshi"
  ],
  "countryChecks": [
   {
