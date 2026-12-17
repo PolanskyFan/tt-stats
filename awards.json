@@ -25,7 +25,7 @@
       "season": "2024",
       "awards": [
         {"group": "Players", "award": "Player of the Year", "type": "player", "winners": ["Pauchis"]},
-        {"group": "Players", "award": "Doubles Team of the Year", "type": "team", "winners": ["Snowwy/Jaker"]},
+        {"group": "Players", "award": "Doubles Team of the Year", "type": "team", "winners": ["Snowwy/Jaker"], "votes": [{"name": "Snowwy/Jaker", "votes": 11}, {"name": "anny/gux", "votes": 9}, {"name": "Elmo Jr/Rodrigo R3", "votes": 5}, {"name": "Ertl93/Tomek.", "votes": 3}, {"name": "Murata-BR/VictorHaas", "votes": 2}, {"name": "Walsall/sdtoot", "votes": 2}, {"name": "NDee/njnetswill", "votes": 1}, {"name": "alejan_milos/vjatceslav", "votes": 0}, {"name": "Bebek21/Kedi Preto", "votes": 0}]},
         {"group": "Players", "award": "Most Improved Player of the Year", "type": "player", "winners": ["jpaulo1610"]},
         {"group": "Players", "award": "NextGen Player of the Year", "type": "player", "winners": ["TimIsMyName"]},
         {"group": "Players", "award": "Challenger King/Queen", "type": "player", "winners": ["eltrico"]},
