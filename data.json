@@ -53458,24 +53458,6 @@
   },
   {
    "season": "2026",
-   "code": "39c",
-   "date": "2026-09-28",
-   "opened": "11/09/2026",
-   "name": "Porto CH*",
-   "event": "Porto",
-   "country": "POR",
-   "surface": "H",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "dinkulpus",
-   "challenger": true
-  },
-  {
-   "season": "2026",
    "code": "40a",
    "date": "2026-10-05",
    "opened": "18/09/2026",
@@ -53638,24 +53620,6 @@
   },
   {
    "season": "2026",
-   "code": "44b",
-   "date": "2026-11-02",
-   "opened": "16/10/2026",
-   "name": "Sauipe CH*",
-   "event": "Sauipe",
-   "country": "BRA",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "Fogmeister",
-   "challenger": true
-  },
-  {
-   "season": "2026",
    "code": "45a",
    "date": "2026-11-09",
    "opened": "23/10/2026",
@@ -53729,9 +53693,9 @@
    "code": "46b",
    "date": "2026-11-16",
    "opened": "30/10/2026",
-   "name": "Champaign CH",
-   "event": "Champaign",
-   "country": "USA",
+   "name": "Drummondville CH",
+   "event": "Drummondville",
+   "country": "CAN",
    "surface": "IH",
    "draw": [
     32,
@@ -53788,10 +53752,10 @@
    "country": "JPN",
    "surface": "IH",
    "draw": [
-    32,
     16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "bry17may",
    "challenger": true
@@ -53873,14 +53837,12 @@
    "code": "49a",
    "date": "2026-12-06",
    "opened": "20/11/2026",
-   "name": "Copenhagen CH*",
-   "event": "Copenhagen",
-   "country": "DEN",
+   "name": "NextGen Finals",
+   "event": "NextGen",
+   "country": "ITA",
    "surface": "IH",
    "draw": [
-    32,
-    16,
-    16,
+    8,
     8
    ],
    "manager": "dinkulpus",
@@ -55836,7 +55798,17 @@
   "2021|Roland Garros|Doubles|Main|R32|guga rodrigues / liedson ch",
   "2021|Los Cabos|Singles|Qualifying|QFR|kedi preto",
   "2021|Antwerp|Singles|Qualifying|QR1|gux",
-  "2021|Winston-Salem|Singles|Qualifying|QR1|freshi"
+  "2021|Winston-Salem|Singles|Qualifying|QR1|freshi",
+  "2026|Drummondville|Doubles|Main|R16|fernando cordeir / rafagami",
+  "2026|Drummondville|Doubles|Main|R16|catgamer / latvian",
+  "2026|Drummondville|Singles|Main|R32|sergiopoker6",
+  "2026|Drummondville|Singles|Main|R32|dinkulpus",
+  "2026|Yokohama|Singles|Main|R16|chowdahead25",
+  "2026|Bogota|Singles|Main|R32|phiil",
+  "2026|Chisinau|Doubles|Main|R16|buji / rhb1993",
+  "2026|La Paz|Doubles|Main|R16|alejan milos / walsall",
+  "2026|La Paz|Doubles|Main|R16|elmo jr / guga rodrigues",
+  "2026|Temuco|Doubles|Main|R16|jaker / snowwy"
  ],
  "countryChecks": [
   {
