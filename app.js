@@ -1504,7 +1504,7 @@ function repeatsIn(shown){
    singles matches (both count as finals) and teams can change their doubles
    pair between rounds. The group stage is filed as qualifying QFR, like the
    year-end Finals' round robin. */
-const TEAM_EVENTS = new Set(["Hopman Cup","WTC Dusseldorf","ATP Cup"]);
+const TEAM_EVENTS = new Set(["Hopman Cup","WTC Dusseldorf","ATP Cup","Laver Cup"]);
 const isTeamEvent = ev => TEAM_EVENTS.has(ev);
 /* Exhibitions: a normal knockout draw that is shown, but counts like the team
    events — only under "All events", and its final is not a title. */
@@ -1690,7 +1690,12 @@ function teamEventView(mount, ms, tg){
     mount.appendChild(kg);
   }
   const note=document.createElement("p"); note.className="hint";
-  note.textContent=(ms.length && ms[0].event==="ATP Cup"
+  if(ms.length && ms[0].event==="Laver Cup"){
+    note.textContent="Team Europe v Team World over three days: a match is worth 1 point on day 1, 2 on day 2 and 3 on day 3, so the match count above isn't the score; the final score is on the Champions card. "
+      + "Everyone who played for the winning team gets a team title (kept apart from singles and doubles titles).";
+    mount.appendChild(note); return;
+  }
+  note.textContent=(ms.length && ms[0].event==="ATP Cup" && tg.season==="2020"
       ? "A team event: countries play round robins in groups, each tie four singles matches and a doubles; the group winners and best runners-up play the quarterfinals, semifinals and final. "
       : "A team event: countries play round robins in groups, each tie two singles matches and a doubles; the group winners play the semifinals and final. ")
     + "The country that wins the final tie takes the cup, and everyone who played the final for it gets a team title (kept apart from singles and doubles titles). "

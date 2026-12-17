@@ -1,6 +1,6 @@
 {
  "format": "tennis-tipping/1",
- "savedAt": "2026-12-12T14:00:00.000Z",
+ "savedAt": "2026-12-17T14:00:00.000Z",
  "matchFiles": [
   "matches-2026.json",
   "matches-2025.json",
@@ -7428,7 +7428,7 @@
     128,
     64,
     64,
-    32
+    0
    ],
    "manager": "Snowwy",
    "challenger": false
@@ -7478,7 +7478,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "Shahrastani1986",
    "challenger": false
@@ -7494,9 +7494,9 @@
    "surface": "CL",
    "draw": [
     32,
+    2,
     16,
-    16,
-    8
+    0
    ],
    "manager": "a1canada",
    "challenger": false
@@ -7514,7 +7514,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -7548,9 +7548,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "BMT360",
    "challenger": false
@@ -55699,7 +55699,9 @@
  "unknownAccepted": [
   "toomuchraquet",
   "ambrozius",
-  "bilentsob"
+  "bilentsob",
+  "haneul",
+  "drifter10149"
  ],
  "missingAccepted": [
   "2025|Hamilton|Doubles|Main|QF|chenhw / shaddad",
@@ -56723,6 +56725,45 @@
     "supertom"
    ],
    "score": "3-2"
+  },
+  {
+   "season": "2019",
+   "event": "Laver Cup",
+   "team": "Team Europe",
+   "players": [
+    "alejan_milos",
+    "NextGenKing",
+    "vjatceslav",
+    "PortlandTimbers",
+    "rusca_djokerfan"
+   ],
+   "runnerUp": "Team World",
+   "beat": [
+    "Rodrigo R3",
+    "diego36arg",
+    "VictorHaas",
+    "Shaddad",
+    "BMT360",
+    "chenhw",
+    "Hidalgo",
+    "Dmitry Bond"
+   ],
+   "score": "13-11"
+  },
+  {
+   "season": "2021",
+   "event": "ATP Cup",
+   "team": "GBR",
+   "players": [
+    "Walsall",
+    "sdtoot"
+   ],
+   "runnerUp": "ITA",
+   "beat": [
+    "jimmyj@y",
+    "ThomieK"
+   ],
+   "score": "2-1"
   }
  ],
  "teamGroups": [
@@ -58667,6 +58708,169 @@
        "players": [
         "Arsenalex",
         "B.kelly123"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "season": "2019",
+   "event": "Laver Cup",
+   "source": "posted results",
+   "groups": [
+    {
+     "name": "Laver Cup",
+     "teams": [
+      {
+       "team": "Team Europe",
+       "name": "Team Europe",
+       "players": [
+        "alejan_milos",
+        "NextGenKing",
+        "Darth Revan",
+        "vjatceslav",
+        "PortlandTimbers",
+        "Ertl93",
+        "toxicmango",
+        "rusca_djokerfan"
+       ]
+      },
+      {
+       "team": "Team World",
+       "name": "Team World",
+       "players": [
+        "Rodrigo R3",
+        "diego36arg",
+        "VictorHaas",
+        "Shaddad",
+        "BMT360",
+        "chenhw",
+        "Hidalgo",
+        "Dmitry Bond"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "season": "2021",
+   "event": "ATP Cup",
+   "source": "posted results",
+   "groups": [
+    {
+     "name": "Group A",
+     "teams": [
+      {
+       "team": "IRL",
+       "name": "Ireland",
+       "players": [
+        "NextGenKing",
+        "nachotuerto"
+       ]
+      },
+      {
+       "team": "CHN",
+       "name": "China",
+       "players": [
+        "chenhw",
+        "Shaddad"
+       ]
+      },
+      {
+       "team": "CAN",
+       "name": "Canada",
+       "players": [
+        "156mphserve",
+        "a1canada"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group B",
+     "teams": [
+      {
+       "team": "NED",
+       "name": "Netherlands",
+       "players": [
+        "Himalaya",
+        "PDK"
+       ]
+      },
+      {
+       "team": "ARG",
+       "name": "Argentina",
+       "players": [
+        "diego36arg",
+        "rjd"
+       ]
+      },
+      {
+       "team": "USA",
+       "name": "United States",
+       "players": [
+        "BMT360",
+        "Hellcat"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group C",
+     "teams": [
+      {
+       "team": "ITA",
+       "name": "Italy",
+       "players": [
+        "jimmyj@y",
+        "ThomieK"
+       ]
+      },
+      {
+       "team": "SRB",
+       "name": "Serbia",
+       "players": [
+        "ProudSerb",
+        "Igorche"
+       ]
+      },
+      {
+       "team": "BRA",
+       "name": "Brazil",
+       "players": [
+        "Elmo Jr",
+        "Rodrigo R3"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group D",
+     "teams": [
+      {
+       "team": "RUS",
+       "name": "Russia",
+       "players": [
+        "NDee",
+        "kondrashov"
+       ]
+      },
+      {
+       "team": "GBR",
+       "name": "Great Britain",
+       "players": [
+        "Walsall",
+        "sdtoot"
+       ]
+      },
+      {
+       "team": "GER",
+       "name": "Germany",
+       "players": [
+        "RHB1993",
+        "Euroquitter"
        ]
       }
      ]
@@ -61263,6 +61467,11 @@
    "key": "bilentsob",
    "name": "bilentsob",
    "country": "NGA"
+  },
+  {
+   "key": "haneul",
+   "name": "Haneul",
+   "country": "ROU"
   }
  ]
 }
