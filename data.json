@@ -1,6 +1,6 @@
 {
  "format": "tennis-tipping/1",
- "savedAt": "2026-12-17T14:00:00.000Z",
+ "savedAt": "2026-12-18T06:00:00.000Z",
  "matchFiles": [
   "matches-2026.json",
   "matches-2025.json",
@@ -24010,9 +24010,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -25529,24 +25529,6 @@
   },
   {
    "season": "2015",
-   "code": "46c",
-   "date": "2015-11-16",
-   "opened": "",
-   "name": "Helsinki CH",
-   "event": "Helsinki",
-   "country": "FIN",
-   "surface": "IH",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "BobbaBobb",
-   "challenger": true
-  },
-  {
-   "season": "2015",
    "code": "46d",
    "date": "2015-11-16",
    "opened": "",
@@ -25653,24 +25635,6 @@
   },
   {
    "season": "2015",
-   "code": "47e",
-   "date": "2015-11-23",
-   "opened": "",
-   "name": "Jablonec nad Nisou FUT",
-   "event": "Jablonec nad Nisou",
-   "country": "CZE",
-   "surface": "IH",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "dinkulpus",
-   "challenger": true
-  },
-  {
-   "season": "2015",
    "code": "48a",
    "date": "2015-11-30",
    "opened": "",
@@ -25725,24 +25689,6 @@
   },
   {
    "season": "2015",
-   "code": "48d",
-   "date": "2015-11-30",
-   "opened": "",
-   "name": "Tallahassee FUT",
-   "event": "Tallahassee",
-   "country": "USA",
-   "surface": "H",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "Wolmas",
-   "challenger": true
-  },
-  {
-   "season": "2015",
    "code": "49a",
    "date": "2015-12-07",
    "opened": "",
@@ -25757,24 +25703,6 @@
     8
    ],
    "manager": "Normand",
-   "challenger": true
-  },
-  {
-   "season": "2015",
-   "code": "49b",
-   "date": "2015-12-07",
-   "opened": "",
-   "name": "Doha FUT",
-   "event": "Doha FUT",
-   "country": "QAT",
-   "surface": "H",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "bry17may",
    "challenger": true
   },
   {
@@ -26556,7 +26484,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "ESimp",
    "challenger": true
@@ -28957,24 +28885,6 @@
   },
   {
    "season": "2014",
-   "code": "43e",
-   "date": "2014-10-20",
-   "opened": "",
-   "name": "Madrid FUT",
-   "event": "Madrid FUT",
-   "country": "ESP",
-   "surface": "H",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "bry17may",
-   "challenger": true
-  },
-  {
-   "season": "2014",
    "code": "44a",
    "date": "2014-10-27",
    "opened": "",
@@ -30270,24 +30180,6 @@
     8
    ],
    "manager": "Vilniete",
-   "challenger": true
-  },
-  {
-   "season": "2013",
-   "code": "14e",
-   "date": "2013-04-01",
-   "opened": "",
-   "name": "Villajoyosa FUT",
-   "event": "Villajoyosa",
-   "country": "ESP",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "Marto",
    "challenger": true
   },
   {
@@ -32967,7 +32859,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "abollo",
    "challenger": true
@@ -35165,24 +35057,6 @@
   },
   {
    "season": "2012",
-   "code": "34b",
-   "date": "2012-08-20",
-   "opened": "",
-   "name": "Manerbio CH*",
-   "event": "Manerbio",
-   "country": "ITA",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "CoolyBri",
-   "challenger": true
-  },
-  {
-   "season": "2012",
    "code": "34c",
    "date": "2012-08-20",
    "opened": "",
@@ -35219,7 +35093,7 @@
   },
   {
    "season": "2012",
-   "code": "34e",
+   "code": "34b",
    "date": "2012-08-20",
    "opened": "",
    "name": "Este FUT",
@@ -35232,7 +35106,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "CoolyBri",
    "challenger": true
   },
   {
