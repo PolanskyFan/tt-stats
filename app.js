@@ -1508,7 +1508,7 @@ const TEAM_EVENTS = new Set(["Hopman Cup","WTC Dusseldorf","ATP Cup","Laver Cup"
 const isTeamEvent = ev => TEAM_EVENTS.has(ev);
 /* Exhibitions: a normal knockout draw that is shown, but counts like the team
    events — only under "All events", and its final is not a title. */
-const EXHIBITIONS = new Set(["Australian Open Mixed"]);
+const EXHIBITIONS = new Set(["Australian Open Mixed","USA F35","Dominican Republic F3","Pakistan F3","Hong Kong F3"]);
 const isExhibition = ev => EXHIBITIONS.has(ev);
 /* Team events and exhibitions: left out of every view but "All", never a title. */
 const allOnly = ev => isTeamEvent(ev) || isExhibition(ev);
@@ -1823,6 +1823,13 @@ function drawFindings(shown){
     else push({kind:"stranded", round:nextRound, player:A.raw, won:d.rounds[A.col-1]});
   });
 
+  /* Challenger best-loser rule: a player who doesn't send picks for their first
+     match against a real opponent is replaced by the best loser of the first
+     round, who comes back into the draw as an LL. So a first-round loser who
+     turns up again in round two isn't a lost result, and nor is the player
+     they replaced (whose first-round bye leads nowhere), up to one per comeback. */
+  bestLoserRule(first, stage, d, shown, id, out);
+
   /* One or two of these in a draw is a lost result. A whole batch in the same
      round is how the draw was built — byes nobody marked, or a round filed
      under the wrong label — so it's said once, or not at all for byes. */
@@ -1842,6 +1849,29 @@ function drawFindings(shown){
     return true;
   });
   return out;
+}
+
+/* The first Challenger season played under the best-loser rule. The rule is
+   older than this; move the year back once its start is known. */
+const BEST_LOSER_FROM = 2018;
+function bestLoserRule(first, stage, d, shown, id, out){
+  if(stage!=="Main" || d.rounds.length<2 || !(+(first.season||0) >= BEST_LOSER_FROM)) return;
+  const cal=calFor(first.event, first.season);
+  if(!cal || !cal.challenger) return;
+  const r0=d.rounds[0], r1=d.rounds[1];
+  const inR1=new Set();
+  shown.forEach(m=>{ if(m.round!==r1) return; inR1.add(id(m.winner)); if(!m.isBye) inR1.add(id(m.loser)); });
+  const back=new Set(shown.filter(m=>m.round===r0 && !m.isBye && inR1.has(id(m.loser))).map(m=>id(m.loser)));
+  if(!back.size) return;
+  const byeOnly=new Set(shown.filter(m=>m.round===r0 && m.isBye).map(m=>id(m.winner)));
+  let room=back.size;
+  out.items=out.items.filter(it=>{
+    if(it.kind==="first" && it.round===r0 && back.has(id(it.winner))) return false;
+    if(it.round!==r1) return true;
+    if(it.kind==="stranded" && byeOnly.has(id(it.player)) && room>0){ room--; return false; }
+    if(it.kind==="open" && byeOnly.has(id(it.a)) && byeOnly.has(id(it.b)) && room>1){ room-=2; return false; }
+    return true;
+  });
 }
 
 /* Every draw in the archive. An event from the last fortnight or so is left

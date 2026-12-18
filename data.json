@@ -1,6 +1,6 @@
 {
  "format": "tennis-tipping/1",
- "savedAt": "2026-12-18T06:00:00.000Z",
+ "savedAt": "2026-12-18T20:00:00.000Z",
  "matchFiles": [
   "matches-2026.json",
   "matches-2025.json",
@@ -5558,8 +5558,10 @@
    "country": "BEL",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "supertom",
    "challenger": true
@@ -5575,7 +5577,9 @@
    "surface": "H",
    "draw": [
     48,
-    24
+    0,
+    16,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -5591,7 +5595,9 @@
    "surface": "H",
    "draw": [
     48,
-    24
+    0,
+    24,
+    0
    ],
    "manager": "Shahrastani1986",
    "challenger": true
@@ -5606,8 +5612,10 @@
    "country": "AUS",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "BMT360",
    "challenger": true
@@ -5623,7 +5631,9 @@
    "surface": "H",
    "draw": [
     48,
-    24
+    0,
+    16,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -5873,7 +5883,9 @@
    "surface": "H",
    "draw": [
     48,
-    24
+    0,
+    16,
+    0
    ],
    "manager": "supertom",
    "challenger": true
@@ -5922,8 +5934,10 @@
    "country": "MEX",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -6026,8 +6040,10 @@
    "country": "USA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -6114,8 +6130,10 @@
    "country": "FRA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -6130,8 +6148,10 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -6164,8 +6184,10 @@
    "country": "FRA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Normand",
    "challenger": true
@@ -6180,8 +6202,10 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -6232,8 +6256,10 @@
    "country": "MKD",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -6267,7 +6293,9 @@
    "surface": "G",
    "draw": [
     48,
-    24
+    0,
+    16,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -6282,8 +6310,10 @@
    "country": "GER",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -6334,8 +6364,10 @@
    "country": "GBR",
    "surface": "G",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -6386,8 +6418,10 @@
    "country": "GBR",
    "surface": "G",
    "draw": [
-    48,
-    24
+    16,
+    2,
+    8,
+    0
    ],
    "manager": "eljab",
    "challenger": true
@@ -6438,8 +6472,10 @@
    "country": "COL",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -6473,7 +6509,9 @@
    "surface": "CL",
    "draw": [
     48,
-    24
+    0,
+    16,
+    0
    ],
    "manager": "Normand",
    "challenger": true
@@ -6488,8 +6526,10 @@
    "country": "AUT",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "alejan_milos",
    "challenger": true
@@ -6684,8 +6724,10 @@
    "country": "DOM",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    0,
+    0
    ],
    "manager": "Walsall",
    "challenger": true
@@ -6718,8 +6760,10 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    0,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -6752,8 +6796,10 @@
    "country": "CZE",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -6786,8 +6832,10 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Shahrastani1986",
    "challenger": true
@@ -6803,7 +6851,9 @@
    "surface": "CL",
    "draw": [
     48,
-    24
+    0,
+    16,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -6819,7 +6869,9 @@
    "surface": "CL",
    "draw": [
     48,
-    24
+    0,
+    24,
+    0
    ],
    "manager": "NDee",
    "challenger": true
@@ -6835,7 +6887,9 @@
    "surface": "H",
    "draw": [
     48,
-    24
+    0,
+    16,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -6886,8 +6940,10 @@
    "country": "FRA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    4,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -6972,8 +7028,10 @@
    "country": "SVK",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -7094,8 +7152,10 @@
    "country": "FRA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    0,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -7128,8 +7188,10 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    0,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -7180,8 +7242,10 @@
    "country": "FIN",
    "surface": "H",
    "draw": [
-    48,
-    24
+    8,
+    0,
+    0,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -7212,8 +7276,10 @@
    "country": "URU",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -7228,8 +7294,10 @@
    "country": "SWE",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -7245,7 +7313,9 @@
    "surface": "H",
    "draw": [
     48,
-    24
+    0,
+    16,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -7261,7 +7331,9 @@
    "surface": "H",
    "draw": [
     48,
-    24
+    0,
+    16,
+    0
    ],
    "manager": "NDee",
    "challenger": true
@@ -7292,8 +7364,10 @@
    "country": "POR",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Normand",
    "challenger": true
@@ -7308,8 +7382,10 @@
    "country": "JPN",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -14645,24 +14721,6 @@
   },
   {
    "season": "2018",
-   "code": "4c",
-   "date": "2018-01-23",
-   "opened": "",
-   "name": "Nussloch FUT",
-   "event": "Nussloch",
-   "country": "GER",
-   "surface": "IH",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "Walsall",
-   "challenger": true
-  },
-  {
-   "season": "2018",
    "code": "5b",
    "date": "2018-01-29",
    "opened": "",
@@ -16076,9 +16134,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "alejan_milos",
    "challenger": true
@@ -16166,9 +16224,9 @@
    "surface": "H",
    "draw": [
     32,
+    2,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Toxicmango",
    "challenger": true
@@ -16184,9 +16242,9 @@
    "surface": "H",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "supertom",
    "challenger": true
@@ -16220,9 +16278,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "alejan_milos",
    "challenger": true
@@ -16237,10 +16295,10 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    32,
     16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "SamTennis86",
    "challenger": true
@@ -16276,7 +16334,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "supertec",
    "challenger": true
@@ -16310,9 +16368,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "alejan_milos",
    "challenger": true
@@ -16328,9 +16386,9 @@
    "surface": "H",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    2
    ],
    "manager": "Toxicmango",
    "challenger": true
@@ -16346,9 +16404,9 @@
    "surface": "H",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "a1canada",
    "challenger": true
@@ -16382,9 +16440,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -16400,9 +16458,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "a1canada",
    "challenger": true
@@ -16456,7 +16514,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -16510,7 +16568,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "Toxicmango",
    "challenger": true
@@ -16598,9 +16656,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "nachotuerto",
    "challenger": true
@@ -16616,9 +16674,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "cowgomoo239",
    "challenger": true
@@ -16726,7 +16784,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "Walsall",
    "challenger": true
@@ -16760,9 +16818,9 @@
    "surface": "IH",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -16778,9 +16836,9 @@
    "surface": "IH",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Vocelov",
    "challenger": true
@@ -16829,7 +16887,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "nachotuerto",
    "challenger": true
@@ -16860,7 +16918,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "cowgomoo239",
    "challenger": true
@@ -16894,9 +16952,9 @@
    "surface": "H",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    4
    ],
    "manager": "FA(A)bulous88",
    "challenger": true
@@ -16912,9 +16970,9 @@
    "surface": "IH",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Crvena Zvezda",
    "challenger": true
@@ -16930,11 +16988,83 @@
    "surface": "IH",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "a1canada",
+   "challenger": true
+  },
+  {
+   "season": "2018",
+   "code": "49a",
+   "date": "2018-12-03",
+   "opened": "",
+   "name": "USA F35 (Exhibition)",
+   "event": "USA F35",
+   "country": "USA",
+   "surface": "H",
+   "draw": [
+    8,
+    16,
+    4,
+    0
+   ],
+   "manager": "",
+   "challenger": true
+  },
+  {
+   "season": "2018",
+   "code": "50a",
+   "date": "2018-12-10",
+   "opened": "",
+   "name": "Dominican Republic F3 (Exhibition)",
+   "event": "Dominican Republic F3",
+   "country": "DOM",
+   "surface": "H",
+   "draw": [
+    8,
+    15,
+    4,
+    0
+   ],
+   "manager": "",
+   "challenger": true
+  },
+  {
+   "season": "2018",
+   "code": "51a",
+   "date": "2018-12-17",
+   "opened": "",
+   "name": "Pakistan F3 (Exhibition)",
+   "event": "Pakistan F3",
+   "country": "PAK",
+   "surface": "C",
+   "draw": [
+    4,
+    16,
+    4,
+    0
+   ],
+   "manager": "",
+   "challenger": true
+  },
+  {
+   "season": "2018",
+   "code": "52a",
+   "date": "2018-12-24",
+   "opened": "",
+   "name": "Hong Kong F3 (Exhibition)",
+   "event": "Hong Kong F3",
+   "country": "HKG",
+   "surface": "H",
+   "draw": [
+    8,
+    0,
+    4,
+    0
+   ],
+   "manager": "",
    "challenger": true
   },
   {
@@ -55628,7 +55758,8 @@
   "2026|Chisinau|Doubles|Main|R16|buji / rhb1993",
   "2026|La Paz|Doubles|Main|R16|alejan milos / walsall",
   "2026|La Paz|Doubles|Main|R16|elmo jr / guga rodrigues",
-  "2026|Temuco|Doubles|Main|R16|jaker / snowwy"
+  "2026|Temuco|Doubles|Main|R16|jaker / snowwy",
+  "2023|Koblenz|Singles|Main|R64|herzelied"
  ],
  "countryChecks": [
   {

@@ -24,7 +24,8 @@
     {
       "topic": "Draws",
       "items": [
-        "A lucky loser is a player who lost in the last round of qualifying. An alternate (ALT) can also come in as a lucky loser."
+        "A lucky loser is a player who lost in the last round of qualifying. An alternate (ALT) can also come in as a lucky loser.",
+        "In Challengers, a player who doesn't send picks for their first match against a real opponent is replaced by the best loser of the first round, who comes back into the draw as a lucky loser (LL). A first-round bye doesn't count as that first match."
       ]
     },
     {
@@ -45,6 +46,11 @@
       "season": "2007",
       "topic": "Rankings",
       "text": "The ranking points used from 2007 to 2010 weren't recorded, and the points table has changed since. The site's lists for those seasons are estimates rebuilt from the results."
+    },
+    {
+      "season": "2018",
+      "topic": "Draws",
+      "text": "Challengers bring in the best-loser rule (the first-round best loser replaces a player who doesn't send picks and comes back as an LL). The exact start is still to be confirmed; it was in use by 2018."
     }
   ]
 }
