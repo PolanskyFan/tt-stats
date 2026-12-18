@@ -1,6 +1,6 @@
 {
  "format": "tennis-tipping/1",
- "savedAt": "2026-12-18T20:00:00.000Z",
+ "savedAt": "2026-12-18T22:00:00.000Z",
  "matchFiles": [
   "matches-2026.json",
   "matches-2025.json",
@@ -12274,8 +12274,10 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    32,
-    16
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -12327,7 +12329,9 @@
    "surface": "H",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -12343,7 +12347,9 @@
    "surface": "H",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -12376,8 +12382,10 @@
    "country": "FRA",
    "surface": "IH",
    "draw": [
-    32,
-    16
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "Normand",
    "challenger": true
@@ -12393,7 +12401,9 @@
    "surface": "H",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "Mighty Hams",
    "challenger": true
@@ -12409,7 +12419,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16
+    0,
+    8,
+    0
    ],
    "manager": "nachotuerto",
    "challenger": true
@@ -12425,7 +12437,9 @@
    "surface": "H",
    "draw": [
     32,
-    16
+    0,
+    8,
+    0
    ],
    "manager": "supertom",
    "challenger": true
@@ -12440,8 +12454,10 @@
    "country": "USA",
    "surface": "IH",
    "draw": [
+    64,
+    0,
     32,
-    16
+    0
    ],
    "manager": "cowgomoo239",
    "challenger": true
@@ -12456,8 +12472,10 @@
    "country": "FRA",
    "surface": "IH",
    "draw": [
+    64,
+    0,
     32,
-    16
+    0
    ],
    "manager": "Vocelov",
    "challenger": true
@@ -12472,8 +12490,10 @@
    "country": "AUS",
    "surface": "H",
    "draw": [
-    32,
-    16
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -12542,8 +12562,10 @@
    "country": "USA",
    "surface": "IH",
    "draw": [
-    32,
-    16
+    64,
+    0,
+    8,
+    0
    ],
    "manager": "a1canada",
    "challenger": true
@@ -12613,7 +12635,9 @@
    "surface": "IH",
    "draw": [
     32,
-    16
+    0,
+    8,
+    0
    ],
    "manager": "R. Ozgerer",
    "challenger": true
@@ -12683,7 +12707,9 @@
    "surface": "IH",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "Vocelov",
    "challenger": true
@@ -12753,7 +12779,9 @@
    "surface": "H",
    "draw": [
     32,
-    16
+    0,
+    8,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -12787,7 +12815,9 @@
    "surface": "H",
    "draw": [
     32,
-    16
+    0,
+    8,
+    0
    ],
    "manager": "NDee",
    "challenger": true
@@ -12803,7 +12833,9 @@
    "surface": "IH",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "nachotuerto",
    "challenger": true
@@ -12837,7 +12869,9 @@
    "surface": "IH",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "Vocelov",
    "challenger": true
@@ -12868,8 +12902,10 @@
    "country": "MEX",
    "surface": "H",
    "draw": [
+    64,
+    0,
     32,
-    16
+    0
    ],
    "manager": "PetecoKraus",
    "challenger": true
@@ -12885,7 +12921,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "Vocelov",
    "challenger": true
@@ -12901,7 +12939,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "jimmyj@y",
    "challenger": true
@@ -12953,7 +12993,9 @@
    "surface": "H",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -12969,7 +13011,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16
+    0,
+    16,
+    0
    ],
    "manager": "R. Ozgerer",
    "challenger": true
@@ -13003,7 +13047,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16
+    0,
+    8,
+    0
    ],
    "manager": "alejan_milos",
    "challenger": true
@@ -13019,7 +13065,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16
+    0,
+    8,
+    0
    ],
    "manager": "PetecoKraus",
    "challenger": true
@@ -13071,7 +13119,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16
+    0,
+    8,
+    0
    ],
    "manager": "R. Ozgerer",
    "challenger": true
@@ -55759,7 +55809,12 @@
   "2026|La Paz|Doubles|Main|R16|alejan milos / walsall",
   "2026|La Paz|Doubles|Main|R16|elmo jr / guga rodrigues",
   "2026|Temuco|Doubles|Main|R16|jaker / snowwy",
-  "2023|Koblenz|Singles|Main|R64|herzelied"
+  "2023|Koblenz|Singles|Main|R64|herzelied",
+  "2019|Barletta|Doubles|Main|R16|colt th magnific / rusca djokerfan",
+  "2019|Drummondville|Doubles|Main|R16|rumpas / trenches",
+  "2019|Drummondville|Doubles|Main|R16|gooudinusa / gux",
+  "2019|Monterrey|Singles|Main|R64|germah",
+  "2019|Phoenix|Singles|Main|R32|murata-br"
  ],
  "countryChecks": [
   {
