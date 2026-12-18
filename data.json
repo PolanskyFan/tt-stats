@@ -1,6 +1,6 @@
 {
  "format": "tennis-tipping/1",
- "savedAt": "2026-12-18T23:30:00.000Z",
+ "savedAt": "2026-12-19T00:00:00.000Z",
  "matchFiles": [
   "matches-2026.json",
   "matches-2025.json",
@@ -25883,24 +25883,6 @@
     8
    ],
    "manager": "bry17may",
-   "challenger": true
-  },
-  {
-   "season": "2015",
-   "code": "50c",
-   "date": "2015-12-14",
-   "opened": "",
-   "name": "Antalya 2 FUT",
-   "event": "Antalya 2",
-   "country": "TUR",
-   "surface": "H",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "dinkulpus",
    "challenger": true
   },
   {
