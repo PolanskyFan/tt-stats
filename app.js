@@ -1851,13 +1851,20 @@ function drawFindings(shown){
   return out;
 }
 
-/* The first Challenger season played under the best-loser rule. The rule is
-   older than this; move the year back once its start is known. */
-const BEST_LOSER_FROM = 2018;
+/* The best-loser rule: a player with a first-round bye who doesn't send
+   picks for round 2 is replaced by the best first-round loser, who comes back
+   into the draw. It is used in Challenger main draws and in qualifying draws
+   of any event (Brisbane 2017 and 2024 qualifying), though not every time.
+   BEST_LOSER_FROM is the first season it is known in: move it back once the
+   start is known. */
+const BEST_LOSER_FROM = 2017;
 function bestLoserRule(first, stage, d, shown, id, out){
-  if(stage!=="Main" || d.rounds.length<2 || !(+(first.season||0) >= BEST_LOSER_FROM)) return;
-  const cal=calFor(first.event, first.season);
-  if(!cal || !cal.challenger) return;
+  if(d.rounds.length<2 || !(+(first.season||0) >= BEST_LOSER_FROM)) return;
+  if(stage!=="Qualifying"){
+    if(stage!=="Main") return;
+    const cal=calFor(first.event, first.season);
+    if(!cal || !cal.challenger) return;
+  }
   const r0=d.rounds[0], r1=d.rounds[1];
   const inR1=new Set();
   shown.forEach(m=>{ if(m.round!==r1) return; inR1.add(id(m.winner)); if(!m.isBye) inR1.add(id(m.loser)); });

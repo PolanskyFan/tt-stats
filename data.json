@@ -54950,8 +54950,12 @@
    "to": "fernando cordeir"
   },
   {
-   "from": "herzeleid",
-   "to": "herzelied"
+   "from": "herzelied",
+   "to": "herzeleid"
+  },
+  {
+   "from": "hellas719",
+   "to": "baghdatis#1"
   }
  ],
  "countryAccepted": [
@@ -55742,7 +55746,7 @@
   "2026|La Paz|Doubles|Main|R16|alejan milos / walsall",
   "2026|La Paz|Doubles|Main|R16|elmo jr / guga rodrigues",
   "2026|Temuco|Doubles|Main|R16|jaker / snowwy",
-  "2023|Koblenz|Singles|Main|R64|herzelied",
+  "2023|Koblenz|Singles|Main|R64|herzeleid",
   "2019|Barletta|Doubles|Main|R16|colt th magnific / rusca djokerfan",
   "2019|Drummondville|Doubles|Main|R16|rumpas / trenches",
   "2019|Drummondville|Doubles|Main|R16|gooudinusa / gux",
@@ -61190,10 +61194,6 @@
    "key": "freesbee",
    "name": "Freesbee",
    "country": "ESP"
-  },
-  {
-   "key": "herzelied",
-   "name": "Herzelied"
   },
   {
    "key": "*julie*",
