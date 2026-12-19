@@ -5,36 +5,36 @@
     {
       "season": "2025",
       "awards": [
-        {"group": "Players", "award": "Player of the Year", "type": "player", "winners": ["vjatceslav"]},
-        {"group": "Players", "award": "Doubles Team of the Year", "type": "team", "winners": ["BMT360/starluk"]},
-        {"group": "Players", "award": "Most Improved Player of the Year", "type": "player", "winners": ["Jo95"]},
-        {"group": "Players", "award": "NextGen Player of the Year", "type": "player", "winners": ["p_varna"]},
-        {"group": "Players", "award": "Challenger King/Queen", "type": "player", "winners": ["McBax"]},
-        {"group": "Players", "award": "Disappointment of the Year", "type": "player", "winners": ["FERNANDO CORDEIR"]},
-        {"group": "Tournaments", "award": "Grand Slam of the Year", "type": "event", "winners": ["Australian Open", "Roland Garros"]},
-        {"group": "Tournaments", "award": "ATP1000 Tournament of the Year", "type": "event", "winners": ["Monte Carlo"]},
-        {"group": "Tournaments", "award": "ATP250/500 Tournament of the Year", "type": "event", "winners": ["Buenos Aires"]},
-        {"group": "Tournaments", "award": "Challenger of the Year", "type": "event", "winners": ["Florianopolis CH"]},
-        {"group": "Community", "award": "Manager of the Year", "type": "manager", "winners": ["tommyboy0515"]},
-        {"group": "Community", "award": "Rookie Manager of the Year", "type": "manager", "winners": ["andrepeixe", "Fogmeister", "p_varna"]},
-        {"group": "Community", "award": "Yemok & Biliana Sportsmanship Award", "type": "player", "winners": ["Bublike"]},
-        {"group": "Community", "award": "DeccyB123 Contribution to TT Award", "type": "player", "winners": ["BMT360"]}
+        {"group": "Players", "award": "Player of the Year", "type": "player", "winners": ["vjatceslav"], "votes": [{"name": "vjatceslav", "votes": 12}, {"name": "tommyboy0515", "votes": 4}, {"name": "Michael!", "votes": 3}, {"name": "Lisandro", "votes": 2}, {"name": "egiorazz", "votes": 1}, {"name": "sdtoot", "votes": 1}, {"name": "Other", "votes": 1}, {"name": "Bublike", "votes": 0}, {"name": "chenhw", "votes": 0}]},
+        {"group": "Players", "award": "Doubles Team of the Year", "type": "team", "winners": ["BMT360/starluk"], "votes": [{"name": "BMT360/starluk", "votes": 16}, {"name": "alejan_milos/vjatceslav", "votes": 2}, {"name": "sdtoot/Walsall", "votes": 2}, {"name": "chowdahead25/Ozone", "votes": 1}, {"name": "Murata-BR/VictorHaas", "votes": 1}, {"name": "Himalaya/PDK", "votes": 0}, {"name": "Lipsum/lovro7777777", "votes": 0}, {"name": "rodrigol_87/lucian_iasi", "votes": 0}]},
+        {"group": "Players", "award": "Most Improved Player of the Year", "type": "player", "winners": ["Jo95"], "votes": [{"name": "Jo95", "votes": 8}, {"name": "tommyboy0515", "votes": 7}, {"name": "FilipoSVK", "votes": 6}, {"name": "goOudinUSA", "votes": 4}, {"name": "Superior1", "votes": 0}]},
+        {"group": "Players", "award": "NextGen Player of the Year", "type": "player", "winners": ["p_varna"], "votes": [{"name": "p_varna", "votes": 9}, {"name": "WWT", "votes": 7}, {"name": "applegate", "votes": 3}, {"name": "Marian3110", "votes": 1}]},
+        {"group": "Players", "award": "Challenger King/Queen", "type": "player", "winners": ["McBax"], "votes": [{"name": "McBax", "votes": 8}, {"name": "Fogmeister", "votes": 6}, {"name": "NDee", "votes": 5}, {"name": "Shankitova", "votes": 1}, {"name": "Lipsum", "votes": 0}, {"name": "Southend Aussies", "votes": 0}]},
+        {"group": "Players", "award": "Disappointment of the Year", "type": "player", "winners": ["FERNANDO CORDEIR"], "votes": [{"name": "FERNANDO CORDEIR", "votes": 7}, {"name": "buji", "votes": 5}, {"name": "digor", "votes": 5}, {"name": "Snowwy", "votes": 4}, {"name": "Herzeleid", "votes": 2}, {"name": "anny", "votes": 0}, {"name": "Crux Squall", "votes": 0}, {"name": "kondrashov", "votes": 0}]},
+        {"group": "Tournaments", "award": "Grand Slam of the Year", "type": "event", "winners": ["Australian Open", "Roland Garros"], "votes": [{"name": "Australian Open", "votes": 6}, {"name": "Roland Garros", "votes": 6}, {"name": "U.S. Open", "votes": 5}, {"name": "Wimbledon", "votes": 2}]},
+        {"group": "Tournaments", "award": "ATP1000 Tournament of the Year", "type": "event", "winners": ["Monte Carlo"], "votes": [{"name": "Monte Carlo", "votes": 8}, {"name": "Indian Wells", "votes": 5}, {"name": "Miami", "votes": 2}, {"name": "Madrid", "votes": 2}, {"name": "Rome", "votes": 1}, {"name": "Toronto", "votes": 1}, {"name": "Cincinnati", "votes": 1}, {"name": "Shanghai", "votes": 1}, {"name": "Paris", "votes": 1}]},
+        {"group": "Tournaments", "award": "ATP250/500 Tournament of the Year", "type": "event", "winners": ["Buenos Aires"], "votes": [{"name": "Buenos Aires", "votes": 6}, {"name": "Adelaide", "votes": 4}, {"name": "Doha", "votes": 3}, {"name": "Tokyo", "votes": 3}, {"name": "Dallas", "votes": 2}, {"name": "Munich", "votes": 1}, {"name": "Kitzbuhel", "votes": 1}, {"name": "Almaty", "votes": 0}]},
+        {"group": "Tournaments", "award": "Challenger of the Year", "type": "event", "winners": ["Florianopolis CH"], "votes": [{"name": "Florianopolis CH", "votes": 12}, {"name": "Drummondville CH", "votes": 4}, {"name": "Nottingham CH*", "votes": 3}, {"name": "Sofia CH", "votes": 2}, {"name": "Quimper CH*", "votes": 0}, {"name": "Cleveland CH", "votes": 0}, {"name": "Punta Cana CH*", "votes": 0}, {"name": "Busan CH", "votes": 0}]},
+        {"group": "Community", "award": "Manager of the Year", "type": "manager", "winners": ["tommyboy0515"], "votes": [{"name": "tommyboy0515", "votes": 10}, {"name": "anny", "votes": 6}, {"name": "FilipoSVK", "votes": 3}, {"name": "supertom", "votes": 3}, {"name": "dinkulpus", "votes": 1}, {"name": "Normand", "votes": 0}]},
+        {"group": "Community", "award": "Rookie Manager of the Year", "type": "manager", "winners": ["andrepeixe", "Fogmeister", "p_varna"], "note": "No vote this year: the TT Board gave the award to the three new managers."},
+        {"group": "Community", "award": "Yemok & Biliana Sportsmanship Award", "type": "player", "winners": ["Bublike"], "votes": [{"name": "Bublike", "votes": 11}, {"name": "Lisandro", "votes": 2}, {"name": "NDee", "votes": 1}, {"name": "anny", "votes": 1}, {"name": "tommyboy0515", "votes": 1}, {"name": "Cazorla", "votes": 1}]},
+        {"group": "Community", "award": "DeccyB123 Contribution to TT Award", "type": "player", "winners": ["BMT360"], "votes": [{"name": "BMT360", "votes": 13}, {"name": "Taz Warrior", "votes": 2}]}
       ]
     },
     {
       "season": "2024",
       "awards": [
-        {"group": "Players", "award": "Player of the Year", "type": "player", "winners": ["Pauchis"]},
+        {"group": "Players", "award": "Player of the Year", "type": "player", "winners": ["Pauchis"], "votes": [{"name": "Pauchis", "votes": 8}, {"name": "digor", "votes": 7}, {"name": "lucassilva", "votes": 7}, {"name": "FERNANDO CORDEIR", "votes": 6}, {"name": "sdtoot", "votes": 3}, {"name": "Dupuis2006", "votes": 0}, {"name": "Lipsum", "votes": 0}]},
         {"group": "Players", "award": "Doubles Team of the Year", "type": "team", "winners": ["Snowwy/Jaker"], "votes": [{"name": "Snowwy/Jaker", "votes": 11}, {"name": "anny/gux", "votes": 9}, {"name": "Elmo Jr/Rodrigo R3", "votes": 5}, {"name": "Ertl93/Tomek.", "votes": 3}, {"name": "Murata-BR/VictorHaas", "votes": 2}, {"name": "Walsall/sdtoot", "votes": 2}, {"name": "NDee/njnetswill", "votes": 1}, {"name": "alejan_milos/vjatceslav", "votes": 0}, {"name": "Bebek21/Kedi Preto", "votes": 0}]},
-        {"group": "Players", "award": "Most Improved Player of the Year", "type": "player", "winners": ["jpaulo1610"]},
-        {"group": "Players", "award": "NextGen Player of the Year", "type": "player", "winners": ["TimIsMyName"]},
-        {"group": "Players", "award": "Challenger King/Queen", "type": "player", "winners": ["eltrico"]},
-        {"group": "Tournaments", "award": "ATP250/500 Tournament of the Year", "type": "event", "winners": ["Rio de Janeiro", "Barcelona"]},
-        {"group": "Tournaments", "award": "Challenger of the Year", "type": "event", "winners": ["Aix en Provence CH*", "Szczecin CH*"]},
-        {"group": "Community", "award": "Manager of the Year", "type": "manager", "winners": ["tommyboy0515"]},
-        {"group": "Community", "award": "Rookie Manager of the Year", "type": "manager", "winners": ["Bublike"]},
-        {"group": "Community", "award": "Yemok & Biliana Sportsmanship Award", "type": "player", "winners": ["Bublike"]},
-        {"group": "Community", "award": "DeccyB123 Contribution to TT Award", "type": "player", "winners": ["anny"]}
+        {"group": "Players", "award": "Most Improved Player of the Year", "type": "player", "winners": ["jpaulo1610"], "votes": [{"name": "jpaulo1610", "votes": 9}, {"name": "digor", "votes": 8}, {"name": "Bublike", "votes": 7}, {"name": "Crux Squall", "votes": 2}, {"name": "Lipsum", "votes": 2}, {"name": "Garlichead", "votes": 1}]},
+        {"group": "Players", "award": "NextGen Player of the Year", "type": "player", "winners": ["TimIsMyName"], "votes": [{"name": "TimIsMyName", "votes": 17}, {"name": "McBax", "votes": 6}, {"name": "FilipoSVK", "votes": 4}]},
+        {"group": "Players", "award": "Challenger King/Queen", "type": "player", "winners": ["eltrico"], "votes": [{"name": "eltrico", "votes": 11}, {"name": "Taz Warrior", "votes": 10}, {"name": "Superior1", "votes": 3}, {"name": "MCarvalhoMC", "votes": 2}, {"name": "Trenches", "votes": 1}]},
+        {"group": "Tournaments", "award": "ATP250/500 Tournament of the Year", "type": "event", "winners": ["Rio de Janeiro", "Barcelona"], "votes": [{"name": "Rio de Janeiro", "votes": 5}, {"name": "Barcelona", "votes": 5}, {"name": "Washington D.C.", "votes": 3}, {"name": "Montpellier", "votes": 2}, {"name": "Los Cabos", "votes": 2}, {"name": "Tokyo", "votes": 2}, {"name": "Marrakech", "votes": 1}, {"name": "s-Hertogenbosch", "votes": 1}]},
+        {"group": "Tournaments", "award": "Challenger of the Year", "type": "event", "winners": ["Aix en Provence CH*", "Szczecin CH*"], "votes": [{"name": "Aix en Provence CH*", "votes": 4}, {"name": "Szczecin CH*", "votes": 4}, {"name": "Phoenix CH*", "votes": 3}, {"name": "Surbiton CH*", "votes": 3}, {"name": "Las Vegas CH", "votes": 3}, {"name": "Quimper CH*", "votes": 1}, {"name": "Salzburg CH*", "votes": 1}, {"name": "Hangzhou CH*", "votes": 1}]},
+        {"group": "Community", "award": "Manager of the Year", "type": "manager", "winners": ["tommyboy0515"], "votes": [{"name": "tommyboy0515", "votes": 23}, {"name": "anny", "votes": 7}, {"name": "Snowwy", "votes": 3}, {"name": "Bublike", "votes": 2}, {"name": "dinkulpus", "votes": 0}]},
+        {"group": "Community", "award": "Rookie Manager of the Year", "type": "manager", "winners": ["Bublike"], "votes": [{"name": "Bublike", "votes": 26}, {"name": "FilipoSVK", "votes": 4}]},
+        {"group": "Community", "award": "Yemok & Biliana Sportsmanship Award", "type": "player", "winners": ["Bublike"], "votes": [{"name": "Bublike", "votes": 6}, {"name": "supertom", "votes": 2}, {"name": "Michael!", "votes": 1}, {"name": "Snowwy", "votes": 1}, {"name": "RIPwtaworld", "votes": 1}]},
+        {"group": "Community", "award": "DeccyB123 Contribution to TT Award", "type": "player", "winners": ["anny"], "votes": [{"name": "anny", "votes": 13}, {"name": "dinkulpus", "votes": 2}, {"name": "Taz Warrior", "votes": 1}, {"name": "tommyboy0515", "votes": 1}, {"name": "Bublike", "votes": 1}, {"name": "BMT360", "votes": 1}]}
       ]
     },
     {
