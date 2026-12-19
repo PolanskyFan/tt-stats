@@ -1,6 +1,6 @@
 {
  "format": "tennis-tipping/1",
- "savedAt": "2026-12-19T00:00:00.000Z",
+ "savedAt": "2026-12-19T01:10:00.000Z",
  "matchFiles": [
   "matches-2026.json",
   "matches-2025.json",
@@ -11245,8 +11245,10 @@
    "country": "THA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -11261,8 +11263,10 @@
    "country": "AUS",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "a1canada",
    "challenger": true
@@ -11295,8 +11299,10 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "Hidalgo",
    "challenger": true
@@ -11311,23 +11317,12 @@
    "country": "FRA",
    "surface": "IH",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "anny",
-   "challenger": true
-  },
-  {
-   "season": "2020",
-   "code": "4c",
-   "date": "2020-01-27",
-   "opened": "",
-   "name": "Punta del Este CH",
-   "event": "Punta del Este",
-   "country": "URU",
-   "surface": "CL",
-   "draw": [],
-   "manager": "",
    "challenger": true
   },
   {
@@ -11394,8 +11389,10 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -11464,8 +11461,10 @@
    "country": "IND",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "NDee",
    "challenger": true
@@ -11534,8 +11533,10 @@
    "country": "CAN",
    "surface": "IH",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -11604,8 +11605,10 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "BMT360",
    "challenger": true
@@ -11620,8 +11623,10 @@
    "country": "MEX",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -11636,8 +11641,10 @@
    "country": "CZE",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "MikiKuba",
    "challenger": true
@@ -11652,8 +11659,10 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "supertom",
    "challenger": true
@@ -11686,8 +11695,10 @@
    "country": "CZE",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Walsall",
    "challenger": true
@@ -11738,8 +11749,10 @@
    "country": "FRA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "a1canada",
    "challenger": true
@@ -11772,8 +11785,10 @@
    "country": "ROU",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -11806,8 +11821,10 @@
    "country": "ROU",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "bry17may",
    "challenger": true
@@ -11840,8 +11857,10 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "enlightenedth",
    "challenger": true
@@ -11856,8 +11875,10 @@
    "country": "ESP",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "a1canada",
    "challenger": true
@@ -11962,8 +11983,10 @@
    "country": "TUR",
    "surface": "H",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -12006,22 +12029,6 @@
   },
   {
    "season": "2020",
-   "code": "43c",
-   "date": "2020-10-26",
-   "opened": "",
-   "name": "Marbella CH",
-   "event": "Marbella",
-   "country": "ESP",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "a1canada",
-   "challenger": true
-  },
-  {
-   "season": "2020",
    "code": "44a",
    "date": "2020-11-02",
    "opened": "",
@@ -12037,22 +12044,6 @@
    ],
    "manager": "MikiKuba",
    "challenger": false
-  },
-  {
-   "season": "2020",
-   "code": "44b",
-   "date": "2020-11-02",
-   "opened": "",
-   "name": "Eckental CH",
-   "event": "Eckental",
-   "country": "GER",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "a1canada",
-   "challenger": true
   },
   {
    "season": "2020",
@@ -12082,8 +12073,10 @@
    "country": "SVK",
    "surface": "IH",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -12098,8 +12091,10 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "MikiKuba",
    "challenger": true
@@ -12127,8 +12122,10 @@
    "country": "ECU",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Hidalgo",
    "challenger": true
@@ -12143,8 +12140,10 @@
    "country": "ITA",
    "surface": "IH",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -12154,13 +12153,15 @@
    "code": "47a",
    "date": "2020-11-23",
    "opened": "",
-   "name": "Florianopolis CH",
-   "event": "Florianopolis",
+   "name": "Sao Paulo CH",
+   "event": "Sao Paulo CH",
    "country": "BRA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "a1canada",
    "challenger": true
@@ -12175,8 +12176,10 @@
    "country": "PER",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "Normand",
    "challenger": true
@@ -12204,8 +12207,10 @@
    "country": "POR",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "Shahrastani1986",
    "challenger": true
@@ -55749,7 +55754,17 @@
   "2019|Little Rock|Singles|Main|R32|zabaletafan",
   "2019|New Haven|Doubles|Main|R32|adder a216 / vocelov",
   "2019|Nottingham|Singles|Main|R64|ndee",
-  "2019|Poznan|Doubles|Main|R16|ndee / proudserb"
+  "2019|Poznan|Doubles|Main|R16|ndee / proudserb",
+  "2020|Aix en Provence|Singles|Main|R32|rafael reis",
+  "2020|Dallas|Singles|Main|R64|adder a216",
+  "2020|Monterrey|Doubles|Main|R16|spadea tt / stevieraymatt",
+  "2020|Monterrey|Doubles|Main|R16|supertom / wtatourfan",
+  "2020|Monterrey|Singles|Main|R32|goffan",
+  "2020|Monterrey|Singles|Main|R32|stevieraymatt",
+  "2020|Sibiu|Singles|Main|R32|rafael reis",
+  "2020|Dallas|Singles|Main|R64|jo95",
+  "2020|Monterrey|Singles|Main|R64|spadea tt",
+  "2020|Quimper|Singles|Main|R64|talktennis"
  ],
  "countryChecks": [
   {
