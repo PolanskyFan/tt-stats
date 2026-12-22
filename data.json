@@ -5892,22 +5892,6 @@
   },
   {
    "season": "2023",
-   "code": "11b",
-   "date": "2023-03-13",
-   "opened": "",
-   "name": "Szekesfehervar CH",
-   "event": "Szekesfehervar",
-   "country": "HUN",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "dinkulpus",
-   "challenger": true
-  },
-  {
-   "season": "2023",
    "code": "12a",
    "date": "2023-03-22",
    "opened": "",
@@ -5940,22 +5924,6 @@
     0
    ],
    "manager": "Snowwy",
-   "challenger": true
-  },
-  {
-   "season": "2023",
-   "code": "13b",
-   "date": "2023-03-27",
-   "opened": "",
-   "name": "Sanremo CH*",
-   "event": "Sanremo",
-   "country": "ITA",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "Normand",
    "challenger": true
   },
   {
@@ -6986,22 +6954,6 @@
   },
   {
    "season": "2023",
-   "code": "39c",
-   "date": "2023-09-25",
-   "opened": "",
-   "name": "Orleans CH*",
-   "event": "Orleans",
-   "country": "FRA",
-   "surface": "H",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "dinkulpus",
-   "challenger": true
-  },
-  {
-   "season": "2023",
    "code": "40a",
    "date": "2023-10-04",
    "opened": "",
@@ -7034,22 +6986,6 @@
     0
    ],
    "manager": "anny",
-   "challenger": true
-  },
-  {
-   "season": "2023",
-   "code": "41b",
-   "date": "2023-10-09",
-   "opened": "",
-   "name": "Malaga CH*",
-   "event": "Malaga",
-   "country": "ESP",
-   "surface": "H",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "Normand",
    "challenger": true
   },
   {
