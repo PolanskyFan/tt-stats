@@ -9391,8 +9391,10 @@
    "country": "ESP",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "enlightenedth",
    "challenger": true
@@ -9407,8 +9409,10 @@
    "country": "TUN",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -9423,8 +9427,10 @@
    "country": "TUR",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -9439,8 +9445,10 @@
    "country": "FRA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "enlightenedth",
    "challenger": true
@@ -9455,8 +9463,10 @@
    "country": "TUR",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -9471,8 +9481,10 @@
    "country": "FRA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "Shahrastani1986",
    "challenger": true
@@ -9554,8 +9566,10 @@
    "country": "CHI",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "a1canada",
    "challenger": true
@@ -9570,8 +9584,10 @@
    "country": "ITA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "enlightenedth",
    "challenger": true
@@ -9676,8 +9692,10 @@
    "country": "KAZ",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -9800,8 +9818,10 @@
    "country": "ESP",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -9852,8 +9872,10 @@
    "country": "CRO",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -9886,8 +9908,10 @@
    "country": "SRB",
    "surface": "IH",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -9974,8 +9998,10 @@
    "country": "ITA",
    "surface": "IH",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Shahrastani1986",
    "challenger": true
@@ -10008,8 +10034,10 @@
    "country": "CZE",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -10042,8 +10070,10 @@
    "country": "GER",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10094,8 +10124,10 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10146,8 +10178,10 @@
    "country": "POR",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10198,8 +10232,10 @@
    "country": "GBR",
    "surface": "G",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10250,8 +10286,10 @@
    "country": "GBR",
    "surface": "G",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10302,8 +10340,10 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10336,8 +10376,10 @@
    "country": "AUT",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "NDee",
    "challenger": true
@@ -10533,9 +10575,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Lazyking",
    "challenger": true
@@ -10569,9 +10611,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -10605,9 +10647,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Shahrastani1986",
    "challenger": true
@@ -10641,9 +10683,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10676,8 +10718,10 @@
    "country": "AUT",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -10692,8 +10736,10 @@
    "country": "POL",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10708,26 +10754,12 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "Lazyking",
-   "challenger": true
-  },
-  {
-   "season": "2021",
-   "code": "37c",
-   "date": "2021-09-13",
-   "opened": "",
-   "name": "Istanbul 2 CH",
-   "event": "Istanbul 2 CH",
-   "country": "TUR",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "dinkulpus",
    "challenger": true
   },
   {
@@ -10776,8 +10808,10 @@
    "country": "ECU",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    8,
+    0
    ],
    "manager": "Hidalgo",
    "challenger": true
@@ -10828,8 +10862,10 @@
    "country": "FRA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10862,8 +10898,10 @@
    "country": "CHI",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -10914,8 +10952,10 @@
    "country": "CRO",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -10966,8 +11006,10 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    8,
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -11000,8 +11042,10 @@
    "country": "GER",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    16,
+    0,
+    4,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -11050,8 +11094,10 @@
    "country": "FRA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    32,
+    0,
+    16,
+    0
    ],
    "manager": "Normand",
    "challenger": true
@@ -11082,8 +11128,10 @@
    "country": "FRA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -11098,8 +11146,10 @@
    "country": "USA",
    "surface": "H",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "Lazyking",
    "challenger": true
@@ -11114,8 +11164,10 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "Normand",
    "challenger": true
@@ -11130,8 +11182,10 @@
    "country": "BRA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "BMT360",
    "challenger": true
@@ -11146,8 +11200,10 @@
    "country": "BRA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    32,
+    0
    ],
    "manager": "alejan_milos",
    "challenger": true
@@ -11162,10 +11218,66 @@
    "country": "ITA",
    "surface": "CL",
    "draw": [
-    48,
-    24
+    64,
+    0,
+    16,
+    0
    ],
    "manager": "dinkulpus",
+   "challenger": true
+  },
+  {
+   "season": "2021",
+   "code": "49b",
+   "date": "2021-12-06",
+   "opened": "",
+   "name": "Florianopolis CH",
+   "event": "Florianopolis",
+   "country": "BRA",
+   "surface": "CL",
+   "draw": [
+    64,
+    0,
+    32,
+    0
+   ],
+   "manager": "a1canada",
+   "challenger": true
+  },
+  {
+   "season": "2021",
+   "code": "50a",
+   "date": "2021-12-13",
+   "opened": "",
+   "name": "Maia CH",
+   "event": "Maia",
+   "country": "POR",
+   "surface": "CL",
+   "draw": [
+    64,
+    0,
+    32,
+    0
+   ],
+   "manager": "alejan_milos",
+   "challenger": true
+  },
+  {
+   "season": "2021",
+   "code": "50b",
+   "date": "2021-12-13",
+   "opened": "",
+   "name": "Rio de Janeiro CH",
+   "event": "Rio de Janeiro",
+   "country": "BRA",
+   "surface": "CL",
+   "draw": [
+    64,
+    0,
+    32,
+    0
+   ],
+   "manager": "a1canada",
    "challenger": true
   },
   {
@@ -55788,7 +55900,19 @@
   "2020|Monterrey|Singles|Main|R64|spadea tt",
   "2020|Quimper|Singles|Main|R64|talktennis",
   "2026|Guanzete|Singles|Main|R32|mcbax",
-  "2026|Guanzete|Singles|Main|R32|wwt"
+  "2026|Guanzete|Singles|Main|R32|wwt",
+  "2021|Antalya CH|Singles|Main|R64|samib 187",
+  "2021|Rio de Janeiro|Doubles|Main|R32|murata-br / victorhaas",
+  "2021|Champaign|Singles|Main|R32|elmo jr",
+  "2021|Cary II|Singles|Main|R64|topo magico",
+  "2021|Maia|Doubles|Main|R32|a1canada / crux squall",
+  "2021|Brasilia|Singles|Main|R32|lucassilva",
+  "2021|Florianopolis|Doubles|Main|R16|anny / gux",
+  "2021|Florianopolis|Singles|Main|R32|anny",
+  "2021|Pau|Singles|Main|R32|sander.",
+  "2021|Rio de Janeiro|Singles|Main|R32|supertom",
+  "2021|Rio de Janeiro|Singles|Main|R32|anny",
+  "2021|Tulln|Singles|Main|R32|gux"
  ],
  "countryChecks": [
   {
