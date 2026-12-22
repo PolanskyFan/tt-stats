@@ -53840,8 +53840,8 @@
    "code": "50a",
    "date": "2026-12-13",
    "opened": "27/11/2026",
-   "name": "Nova Lima CH",
-   "event": "Nova Lima",
+   "name": "Blumenau CH",
+   "event": "Blumenau",
    "country": "BRA",
    "surface": "CL",
    "draw": [
@@ -53851,6 +53851,24 @@
     8
    ],
    "manager": "Fogmeister",
+   "challenger": true
+  },
+  {
+   "season": "2026",
+   "code": "50b",
+   "date": "2026-12-13",
+   "opened": "27/11/2026",
+   "name": "Guanzete CH",
+   "event": "Guanzete",
+   "country": "ITA",
+   "surface": "IH",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "dinkulpus",
    "challenger": true
   },
   {
@@ -55768,7 +55786,9 @@
   "2020|Sibiu|Singles|Main|R32|rafael reis",
   "2020|Dallas|Singles|Main|R64|jo95",
   "2020|Monterrey|Singles|Main|R64|spadea tt",
-  "2020|Quimper|Singles|Main|R64|talktennis"
+  "2020|Quimper|Singles|Main|R64|talktennis",
+  "2026|Guanzete|Singles|Main|R32|mcbax",
+  "2026|Guanzete|Singles|Main|R32|wwt"
  ],
  "countryChecks": [
   {
