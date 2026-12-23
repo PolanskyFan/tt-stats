@@ -1,6 +1,6 @@
 # Tennis Tipping — Results Desk
 
-The results, rankings and records of the Tennis Tipping game, from 2007 to
+The results, rankings and records of the Tennis Tipping game, from 2006 to
 today, as a static site on GitHub Pages: **polanskyfan.github.io/tt-stats**.
 No build step, no server, no database, nothing to pay for. Every figure on the
 site is worked out in the browser from the data files in this repository.
@@ -13,10 +13,11 @@ site is worked out in the browser from the data files in this repository.
 | `desk.html` | The editor: the same site plus the Add data and Issues tabs and the publish panel. Open it at `polanskyfan.github.io/tt-stats/desk.html`. |
 | `app.js` | The code both pages share. |
 | `data.json` | The index: which season files exist, the tournament calendar, name merges, pinned names and countries, team titles, and every "settled" decision from the Issues tab. It holds no matches. |
-| `matches-<year>.json` | One season of results (2007–2018 and 2023 on; 2019–2022 aren't on the site yet). |
-| `rankings-<year>.json` | One season of singles and doubles ranking lists (2007 on; 2007–2010 are estimates, marked "(est.)"). |
+| `matches-<year>.json` | One season of results (2006 on). 2022 and the 2023 tour events are still to be filled in; The Game → Coverage lists what's missing. |
+| `rankings-<year>.json` | One season of singles and doubles ranking lists (2006 on; 2007–2010 are estimates, marked "(est.)"). |
 | `awards.json` | The end-of-season Tennis Tipping Awards. Edited by hand; the editor never saves it. |
 | `rules.json` | The game's rules today and their history, for The Game tab. Edited by hand; the editor never saves it. |
+| `preview.png` | The picture shown when a link to the site is shared. Every page shares the same one. |
 | `README.md` | This file. |
 
 `index.html`, `desk.html` and `app.js` are the code and are always uploaded
@@ -30,8 +31,9 @@ together. Everything else is data.
 |---|---|
 | **Overview** | Season span and totals, the current top five on both tours, the latest champions, and **Milestones**: the most recent 100th/200th… wins, first titles and 5th/10th… titles, plus who is closest to their next one. |
 | **Seasons** | One page a year, with Singles/Doubles: year-end (or latest) top 10 against the first list of the year, weeks at no. 1, the Grand Slam, Masters and Finals champions, the season's leaders (titles, wins, win rate), biggest climbers, newcomers (first ranked that season), players who left the rankings that season with a career high in the top 100 (each opens to a short career summary: rankings, titles, best Grand Slam, last match, tournaments managed, awards), the awards, and every tournament with its champions and manager. Seasons with no results still show their rankings, awards and calendar. Season numbers on player pages open these. |
-| **Calendar** | Every tournament of a season with its surface, draw sizes and manager. Challengers are hidden unless you tick the box. Click a tournament for its event page. |
+| **Calendar** | Every tournament of a season with its surface, draw sizes and manager. Challengers and Futures are hidden unless you tick the box. A season that hasn't started yet shows its events as "not played yet". Click a tournament for its event page. |
 | **Event pages** | A proper draw sheet for each draw (singles, doubles, qualifying), the champions, draw luck, the round-robin groups for the year-end Finals, Hopman Cup and WTC Dusseldorf, and the same tournament in other seasons. |
+| **Tournament history** | From any event page: every edition of that tournament with its champions and finalists, most titles, most match wins, longest winning run and managers. |
 | **Matches** | Every match, searchable, with CSV download. |
 | **Players** / **Teams** | Career tables for singles players and doubles teams. Filters for event level (ATP main draw by default, Grand Slams, ATP qualifying, Challenger, Challenger qualifying or all events), a From/To season range, surface, and country for players. On the Teams tab, **Show: Players** gives each player's whole doubles record, whoever the partner was, with the number of partners. |
 | **Managers** | Tournaments run by each manager. |
@@ -46,6 +48,10 @@ together. Everything else is data.
 Every page has its own address (for example `#player/Snowwy`,
 `#event/Paris/2026`, `#season/2015` or `#game/coverage`), so any page can be
 linked to directly.
+
+**Copy for MTF**, on event pages, tournament history pages and every record table,
+copies what's on the screen as a forum post (bold headings and a link back). On
+a phone the tabs sit behind a **Menu** button.
 
 ### How things are counted
 

@@ -49,6 +49,34 @@ nav .pill{display:inline-block;margin-left:6px;background:var(--warn);color:#0B1
   border-radius:9px;padding:0 6px;font-size:9.5px;font-weight:600;letter-spacing:0}
 nav .pill:empty{display:none}
 
+/* phone menu */
+.navtoggle{display:none}
+@media(max-width:700px){
+  .navbar{display:flex;flex-wrap:wrap;gap:8px;padding:12px 0;margin:0 0 20px;border-bottom:1px solid var(--rule)}
+  .navtoggle{display:flex;align-items:center;gap:11px;order:1;flex:1 1 140px;min-width:0;min-height:46px;padding:5px 12px;
+    background:var(--panel);border:1px solid var(--rule-strong);color:var(--line);text-align:left;cursor:pointer}
+  .navtoggle .bars{flex:none;width:17px;height:12px;border-top:2px solid var(--ball);border-bottom:2px solid var(--ball);position:relative}
+  .navtoggle .bars::before{content:"";position:absolute;left:0;right:0;top:3px;height:2px;background:var(--ball)}
+  .navtoggle .lab{min-width:0;font-family:"IBM Plex Mono",monospace;font-size:9px;letter-spacing:.13em;text-transform:uppercase;
+    color:var(--slate);line-height:1.35}
+  .navtoggle .lab b{display:block;font-weight:500;font-size:13px;letter-spacing:.02em;text-transform:none;color:var(--line);
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .navbar.open .navtoggle{border-color:var(--ball)}
+  #nav{display:contents}
+  #nav>button{display:none}
+  .navbar.open #nav>button{display:block;order:3;flex:1 1 calc(50% - 4px);min-height:46px;padding:0 12px;text-align:left;
+    color:var(--line);background:var(--panel);border:1px solid var(--rule)}
+  .navbar.open #nav>button[aria-selected=true]{color:var(--ball);border-color:var(--ball)}
+  #nav .qs{order:2;flex:1 1 140px;width:auto;min-width:0;margin:0;padding:0}
+  #nav .qs input{height:46px;font-size:16px}
+  #nav .qsList{left:auto;right:0;width:min(346px,calc(100vw - 44px))}
+  #nav .modeflag{order:4;margin:0}
+  .scoreboard{width:100%}
+  .sb{flex:1 1 auto;min-width:0;padding:8px 7px}
+  .sb .n{font-size:20px}
+  .sb .k{letter-spacing:.06em}
+}
+
 .view{display:none}
 .view.on{display:block}
 .modeflag{margin-left:auto;align-self:center;font-family:"IBM Plex Mono",monospace;font-size:9.5px;
@@ -244,11 +272,14 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
     </div>
   </header>
 
+  <div class="navbar" id="navbar">
+  <button type="button" class="navtoggle" id="navToggle" aria-expanded="false" aria-controls="nav">
+    <span class="bars" aria-hidden="true"></span><span class="lab">Menu<b id="navCur"></b></span></button>
   <nav id="nav">
     <button data-view="add" aria-selected="true" data-edit>Add data</button>
     <button data-view="home" aria-selected="false">Overview</button>
     <button data-view="season" aria-selected="false">Seasons</button>
-    <button data-view="calendar" aria-selected="true">Calendar</button>
+    <button data-view="calendar" aria-selected="false">Calendar</button>
     <button data-view="matches" aria-selected="false">Matches</button>
     <button data-view="players" aria-selected="false">Players</button>
     <button data-view="teams" aria-selected="false">Teams</button>
@@ -263,6 +294,7 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
     <button data-view="issues" aria-selected="false" data-edit>Issues<span class="pill" id="pillIssues"></span></button>
     <span class="modeflag" id="modeFlag"></span>
   </nav>
+  </div>
 
   <!-- ADD ------------------------------------------------------------- -->
   <section class="view on" id="v-add">
@@ -549,7 +581,7 @@ Matches Remaining: 0
   </section>
 
 </div>
-<script src="app.js?v=2026-12-19a"></script>
+<script src="app.js?v=2026-12-23f"></script>
 
 <script>
 /* ==================================================================

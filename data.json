@@ -218,7 +218,7 @@
    "name": "Montpellier",
    "event": "Montpellier",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -272,7 +272,7 @@
    "name": "Rotterdam",
    "event": "Rotterdam",
    "country": "NED",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -290,7 +290,7 @@
    "name": "Dallas",
    "event": "Dallas",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -416,7 +416,7 @@
    "name": "Santiago",
    "event": "Santiago",
    "country": "CHI",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -524,7 +524,7 @@
    "name": "Naples CH*",
    "event": "Naples CH*",
    "country": "ITA",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -1460,7 +1460,7 @@
    "name": "Oeiras CH",
    "event": "Oeiras",
    "country": "POR",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -1496,7 +1496,7 @@
    "name": "Quimper CH*",
    "event": "Quimper",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -1514,7 +1514,7 @@
    "name": "Oeiras-2 CH*",
    "event": "Oeiras-2",
    "country": "POR",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -1532,7 +1532,7 @@
    "name": "Montpellier",
    "event": "Montpellier",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -1568,7 +1568,7 @@
    "name": "Cleveland CH",
    "event": "Cleveland",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -1730,7 +1730,7 @@
    "name": "Pau CH*",
    "event": "Pau",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -1982,7 +1982,7 @@
    "name": "Mexico City CH",
    "event": "Mexico City",
    "country": "MEX",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -2918,7 +2918,7 @@
    "name": "Shanghai",
    "event": "Shanghai",
    "country": "CHN",
-   "surface": "IH",
+   "surface": "H",
    "draw": [
     128,
     64,
@@ -3167,8 +3167,8 @@
    "code": "46a",
    "date": "2025-11-10",
    "opened": "",
-   "name": "WTF Turin",
-   "event": "WTF Turin",
+   "name": "ATP Finals",
+   "event": "ATP Finals",
    "country": "ITA",
    "surface": "IH",
    "draw": [
@@ -3294,7 +3294,7 @@
    "name": "Temuco CH",
    "event": "Temuco",
    "country": "CHI",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -3399,8 +3399,8 @@
    "code": "51a",
    "date": "2025-12-15",
    "opened": "",
-   "name": "Jeddah Finals",
-   "event": "Jeddah",
+   "name": "NextGen Finals",
+   "event": "NextGen Finals",
    "country": "SAU",
    "surface": "IH",
    "draw": [
@@ -3562,7 +3562,7 @@
    "name": "Oeiras CH",
    "event": "Oeiras",
    "country": "POR",
-   "surface": "CL",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -3598,7 +3598,7 @@
    "name": "Ottignies CH*",
    "event": "Ottignies",
    "country": "BEL",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     8,
@@ -3616,7 +3616,7 @@
    "name": "Quimper CH*",
    "event": "Quimper",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -3634,7 +3634,7 @@
    "name": "Montpellier",
    "event": "Montpellier",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -3652,7 +3652,7 @@
    "name": "Koblenz CH*",
    "event": "Koblenz",
    "country": "GER",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -3670,7 +3670,7 @@
    "name": "Cleveland CH",
    "event": "Cleveland",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -3706,7 +3706,7 @@
    "name": "Dallas",
    "event": "Dallas",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -3724,7 +3724,7 @@
    "name": "Marseille",
    "event": "Marseille",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -3742,7 +3742,7 @@
    "name": "Rotterdam",
    "event": "Rotterdam",
    "country": "NED",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -3886,7 +3886,7 @@
    "name": "Santiago",
    "event": "Santiago",
    "country": "CHI",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -4138,7 +4138,7 @@
    "name": "Bucharest",
    "event": "Bucharest",
    "country": "ROU",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -5020,7 +5020,7 @@
    "name": "Orleans CH*",
    "event": "Orleans",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -5092,7 +5092,7 @@
    "name": "Almaty",
    "event": "Almaty",
    "country": "KAZ",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5110,7 +5110,7 @@
    "name": "Antwerp",
    "event": "Antwerp",
    "country": "BEL",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5128,7 +5128,7 @@
    "name": "Stockholm",
    "event": "Stockholm",
    "country": "SWE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5146,7 +5146,7 @@
    "name": "Vienna",
    "event": "Vienna",
    "country": "AUT",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5164,7 +5164,7 @@
    "name": "Basel",
    "event": "Basel",
    "country": "SUI",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5182,7 +5182,7 @@
    "name": "Taipei CH*",
    "event": "Taipei",
    "country": "TPE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     16,
     0,
@@ -5200,7 +5200,7 @@
    "name": "Paris",
    "event": "Paris",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     32,
@@ -5218,7 +5218,7 @@
    "name": "Bratislava CH*",
    "event": "Bratislava",
    "country": "SVK",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     16,
     0,
@@ -5236,7 +5236,7 @@
    "name": "Belgrade",
    "event": "Belgrade",
    "country": "SRB",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5254,7 +5254,7 @@
    "name": "Metz",
    "event": "Metz",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5272,7 +5272,7 @@
    "name": "Helsinki CH*",
    "event": "Helsinki",
    "country": "FIN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -5288,9 +5288,9 @@
    "date": "2024-11-10",
    "opened": "",
    "name": "ATP Finals",
-   "event": "ATP",
+   "event": "ATP Finals",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     8,
     8
@@ -5306,7 +5306,7 @@
    "name": "Kobe CH",
    "event": "Kobe",
    "country": "JPN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -5342,7 +5342,7 @@
    "name": "Rovereto CH",
    "event": "Rovereto",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5411,10 +5411,10 @@
    "code": "51a",
    "date": "2024-12-18",
    "opened": "",
-   "name": "NextGenFinals",
-   "event": "NextGenFinals",
+   "name": "NextGen Finals",
+   "event": "NextGen Finals",
    "country": "SAU",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     8,
     8
@@ -5520,7 +5520,7 @@
    "name": "Oeiras CH",
    "event": "Oeiras",
    "country": "POR",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -5556,7 +5556,7 @@
    "name": "Ottignies CH*",
    "event": "Ottignies",
    "country": "BEL",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -5574,7 +5574,7 @@
    "name": "Quimper CH*",
    "event": "Quimper",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     0,
@@ -5592,7 +5592,7 @@
    "name": "Koblenz CH",
    "event": "Koblenz",
    "country": "GER",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     0,
@@ -5628,7 +5628,7 @@
    "name": "Cleveland CH",
    "event": "Cleveland",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     0,
@@ -5646,7 +5646,7 @@
    "name": "Dallas",
    "event": "Dallas",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5682,7 +5682,7 @@
    "name": "Montpellier",
    "event": "Montpellier",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5700,7 +5700,7 @@
    "name": "Rotterdam",
    "event": "Rotterdam",
    "country": "NED",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5790,7 +5790,7 @@
    "name": "Marseille",
    "event": "Marseille",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5916,7 +5916,7 @@
    "name": "Mexico City CH*",
    "event": "Mexico City",
    "country": "MEX",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     0,
@@ -6852,7 +6852,7 @@
    "name": "Rennes CH*",
    "event": "Rennes",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     0,
@@ -6942,7 +6942,7 @@
    "name": "Astana",
    "event": "Astana",
    "country": "KAZ",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -6978,7 +6978,7 @@
    "name": "Bratislava CH*",
    "event": "Bratislava",
    "country": "SVK",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -7014,7 +7014,7 @@
    "name": "Stockholm",
    "event": "Stockholm",
    "country": "SWE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7032,7 +7032,7 @@
    "name": "Antwerp",
    "event": "Antwerp",
    "country": "BEL",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7050,7 +7050,7 @@
    "name": "Vienna",
    "event": "Vienna",
    "country": "AUT",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7068,7 +7068,7 @@
    "name": "Basel",
    "event": "Basel",
    "country": "SUI",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7086,7 +7086,7 @@
    "name": "Brest CH",
    "event": "Brest",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     16,
     0,
@@ -7104,7 +7104,7 @@
    "name": "Paris",
    "event": "Paris",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     32,
@@ -7122,7 +7122,7 @@
    "name": "Charlottesville CH",
    "event": "Charlottesville",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     16,
     0,
@@ -7140,7 +7140,7 @@
    "name": "Metz",
    "event": "Metz",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7158,7 +7158,7 @@
    "name": "Sofia",
    "event": "Sofia",
    "country": "BUL",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7176,7 +7176,7 @@
    "name": "Helsinki CH*",
    "event": "Helsinki",
    "country": "FIN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     8,
     0,
@@ -7192,9 +7192,9 @@
    "date": "2023-11-13",
    "opened": "",
    "name": "ATP Finals",
-   "event": "ATP",
+   "event": "ATP Finals",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     8,
     8
@@ -7228,7 +7228,7 @@
    "name": "Danderyd CH",
    "event": "Danderyd",
    "country": "SWE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -7264,7 +7264,7 @@
    "name": "Valencia CH",
    "event": "Valencia",
    "country": "ESP",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     48,
     0,
@@ -7279,10 +7279,10 @@
    "code": "48a",
    "date": "2023-11-27",
    "opened": "",
-   "name": "Jeddah CH Finals",
-   "event": "Jeddah",
+   "name": "NextGen Finals",
+   "event": "NextGen Finals",
    "country": "SAU",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     8,
     8
@@ -7419,7 +7419,7 @@
    "name": "Forli CH",
    "event": "Forli",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -7453,7 +7453,7 @@
    "name": "Columbus CH",
    "event": "Columbus",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -7469,7 +7469,7 @@
    "name": "Quimper CH",
    "event": "Quimper",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -7485,7 +7485,7 @@
    "name": "Montpellier",
    "event": "Montpellier",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7539,7 +7539,7 @@
    "name": "Rotterdam",
    "event": "Rotterdam",
    "country": "NED",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7575,7 +7575,7 @@
    "name": "Dallas",
    "event": "Dallas",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7611,7 +7611,7 @@
    "name": "Marseille",
    "event": "Marseille",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -7701,7 +7701,7 @@
    "name": "Santiago",
    "event": "Santiago",
    "country": "CHI",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -7719,7 +7719,7 @@
    "name": "Moscow CH",
    "event": "Moscow",
    "country": "RUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -7835,7 +7835,7 @@
    "name": "Lugano CH",
    "event": "Lugano",
    "country": "SUI",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -8779,7 +8779,7 @@
    "name": "Metz",
    "event": "Metz",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -8831,7 +8831,7 @@
    "name": "Tel Aviv",
    "event": "Tel Aviv",
    "country": "ISR",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -8849,7 +8849,7 @@
    "name": "Sofia",
    "event": "Sofia",
    "country": "BUL",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -8903,7 +8903,7 @@
    "name": "Nur-Sultan",
    "event": "Nur-Sultan",
    "country": "KAZ",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -8937,7 +8937,7 @@
    "name": "Gijon",
    "event": "Gijon",
    "country": "ESP",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -8955,7 +8955,7 @@
    "name": "Florence",
    "event": "Florence",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -8989,7 +8989,7 @@
    "name": "Antwerp",
    "event": "Antwerp",
    "country": "BEL",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -9007,7 +9007,7 @@
    "name": "Stockholm",
    "event": "Stockholm",
    "country": "SWE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -9043,7 +9043,7 @@
    "name": "Basel",
    "event": "Basel",
    "country": "SUI",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -9061,7 +9061,7 @@
    "name": "Vienna",
    "event": "Vienna",
    "country": "AUT",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -9079,7 +9079,7 @@
    "name": "Brest CH",
    "event": "Brest",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -9095,7 +9095,7 @@
    "name": "Paris",
    "event": "Paris",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     32,
@@ -9113,7 +9113,7 @@
    "name": "Charlottesville CH",
    "event": "Charlottesville",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -9127,9 +9127,9 @@
    "date": "2022-11-08",
    "opened": "",
    "name": "NextGen Finals",
-   "event": "NextGen",
+   "event": "NextGen Finals",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     8,
     8
@@ -9145,7 +9145,7 @@
    "name": "Roanne CH",
    "event": "Roanne",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -9161,7 +9161,7 @@
    "name": "Knoxville CH",
    "event": "Knoxville",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -9175,9 +9175,9 @@
    "date": "2022-11-13",
    "opened": "",
    "name": "ATP Finals",
-   "event": "ATP",
+   "event": "ATP Finals",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     8,
     8
@@ -9193,7 +9193,7 @@
    "name": "Helsinki CH",
    "event": "Helsinki",
    "country": "FIN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -9209,7 +9209,7 @@
    "name": "Champaign CH",
    "event": "Champaign",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     48,
     24
@@ -9225,7 +9225,7 @@
    "name": "Temuco CH",
    "event": "Temuco",
    "country": "CHI",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     48,
     24
@@ -9307,7 +9307,7 @@
    "name": "Antalya",
    "event": "Antalya",
    "country": "TUR",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -9361,7 +9361,7 @@
    "name": "Istanbul CH*",
    "event": "Istanbul",
    "country": "TUR",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     0,
@@ -9379,7 +9379,7 @@
    "name": "Bressiure FUT",
    "event": "Bressiure",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -9415,7 +9415,7 @@
    "name": "Quimper CH",
    "event": "Quimper",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     0,
@@ -9518,7 +9518,7 @@
    "name": "Biella CH*",
    "event": "Biella",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     0,
@@ -9536,7 +9536,7 @@
    "name": "Montpellier",
    "event": "Montpellier",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -9572,7 +9572,7 @@
    "name": "Singapore",
    "event": "Singapore",
    "country": "SGP",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -9590,7 +9590,7 @@
    "name": "Rotterdam",
    "event": "Rotterdam",
    "country": "NED",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -9626,7 +9626,7 @@
    "name": "Nur-Sultan CH*",
    "event": "Nur-Sultan CH",
    "country": "KAZ",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -9662,7 +9662,7 @@
    "name": "Marseille",
    "event": "Marseille",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -9842,7 +9842,7 @@
    "name": "Belgrade CH*",
    "event": "Belgrade CH",
    "country": "SRB",
-   "surface": "IH",
+   "surface": "CL",
    "draw": [
     32,
     0,
@@ -9932,7 +9932,7 @@
    "name": "Rome CH",
    "event": "Rome CH",
    "country": "ITA",
-   "surface": "IH",
+   "surface": "CL",
    "draw": [
     32,
     0,
@@ -10796,7 +10796,7 @@
    "name": "Orleans CH*",
    "event": "Orleans",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     16,
     0,
@@ -10850,7 +10850,7 @@
    "name": "Moscow",
    "event": "Moscow",
    "country": "RUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -10868,7 +10868,7 @@
    "name": "Antwerp",
    "event": "Antwerp",
    "country": "BEL",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -10904,7 +10904,7 @@
    "name": "Vienna",
    "event": "Vienna",
    "country": "AUT",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -10922,7 +10922,7 @@
    "name": "St. Petersburg",
    "event": "St. Petersburg",
    "country": "RUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -10958,7 +10958,7 @@
    "name": "Paris",
    "event": "Paris",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     32,
@@ -10976,7 +10976,7 @@
    "name": "Eckental CH",
    "event": "Eckental",
    "country": "GER",
-   "surface": "CL",
+   "surface": "IH",
    "draw": [
     16,
     0,
@@ -10994,7 +10994,7 @@
    "name": "Stockholm",
    "event": "Stockholm",
    "country": "SWE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -11010,9 +11010,9 @@
    "date": "2021-11-09",
    "opened": "",
    "name": "NextGen Finals",
-   "event": "NextGen",
+   "event": "NextGen Finals",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     8,
     8
@@ -11028,7 +11028,7 @@
    "name": "Roanne CH",
    "event": "Roanne",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -11044,7 +11044,7 @@
    "date": "2021-11-14",
    "opened": "",
    "name": "ATP Finals",
-   "event": "ATP",
+   "event": "ATP Finals",
    "country": "ITA",
    "surface": "IH",
    "draw": [
@@ -11062,7 +11062,7 @@
    "name": "Pau CH",
    "event": "Pau",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     0,
@@ -11080,7 +11080,7 @@
    "name": "Champaign CH",
    "event": "Champaign",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     0,
@@ -11098,7 +11098,7 @@
    "name": "Bari CH",
    "event": "Bari",
    "country": "ITA",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     64,
     0,
@@ -11152,7 +11152,7 @@
    "name": "Forli CH",
    "event": "Forli",
    "country": "ITA",
-   "surface": "CL",
+   "surface": "IH",
    "draw": [
     64,
     0,
@@ -11206,7 +11206,7 @@
    "name": "Rio de Janeiro CH",
    "event": "Rio de Janeiro",
    "country": "BRA",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     64,
     0,
@@ -11399,7 +11399,7 @@
    "name": "Montpellier",
    "event": "Montpellier",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -11435,7 +11435,7 @@
    "name": "Dallas CH*",
    "event": "Dallas",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     0,
@@ -11453,7 +11453,7 @@
    "name": "Rotterdam",
    "event": "Rotterdam",
    "country": "NED",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -12204,7 +12204,7 @@
    "name": "Sao Paulo CH",
    "event": "Sao Paulo CH",
    "country": "BRA",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     64,
     0,
@@ -12397,7 +12397,7 @@
    "name": "Columbus CH",
    "event": "Columbus",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -13045,7 +13045,7 @@
    "name": "Taipei CH*",
    "event": "Taipei",
    "country": "TPE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     0,
@@ -13387,7 +13387,7 @@
    "name": "Jerusalem CH",
    "event": "Jerusalem",
    "country": "ISR",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     64,
     0,
@@ -14017,7 +14017,7 @@
    "name": "Genoa CH*",
    "event": "Genoa",
    "country": "ITA",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     0,
@@ -14143,7 +14143,7 @@
    "name": "Kaohsiung CH*",
    "event": "Kaohsiung",
    "country": "TPE",
-   "surface": "CL",
+   "surface": "IH",
    "draw": [
     64,
     0,
@@ -15370,7 +15370,7 @@
    "name": "Mexico City CH*",
    "event": "Mexico City",
    "country": "MEX",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -16648,7 +16648,7 @@
    "name": "Tokyo",
    "event": "Tokyo",
    "country": "JPN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -17052,7 +17052,7 @@
    "name": "USA F35 (Exhibition)",
    "event": "USA F35",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     8,
     16,
@@ -17088,7 +17088,7 @@
    "name": "Pakistan F3 (Exhibition)",
    "event": "Pakistan F3",
    "country": "PAK",
-   "surface": "C",
+   "surface": "CL",
    "draw": [
     4,
     16,
@@ -17808,7 +17808,7 @@
    "name": "Madrid FUT",
    "event": "Madrid FUT",
    "country": "ESP",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -19158,7 +19158,7 @@
    "name": "Kaohsiung CH*",
    "event": "Kaohsiung",
    "country": "TPE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -19616,7 +19616,7 @@
    "name": "Hopman Cup",
    "event": "Hopman Cup",
    "country": "AUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [],
    "manager": "Randy",
    "challenger": false
@@ -19971,7 +19971,7 @@
    "name": "Bergamo CH",
    "event": "Bergamo",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -21195,7 +21195,7 @@
    "name": "Tulsa FUT",
    "event": "Tulsa FUT",
    "country": "USA",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -22203,7 +22203,7 @@
    "name": "Bratislava CH*",
    "event": "Bratislava",
    "country": "SVK",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -22221,7 +22221,7 @@
    "name": "Mouilleron Le Captif CH*",
    "event": "Mouilleron Le Captif",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -22499,7 +22499,7 @@
    "name": "Hopman Cup",
    "event": "Hopman Cup",
    "country": "AUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [],
    "manager": "bry17may",
    "challenger": false
@@ -23160,7 +23160,7 @@
    "name": "Irving CH*",
    "event": "Irving",
    "country": "USA",
-   "surface": "IH",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -25302,7 +25302,7 @@
    "name": "Rennes CH*",
    "event": "Rennes",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -25802,7 +25802,7 @@
    "name": "Toyota CH",
    "event": "Toyota",
    "country": "JPN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -25946,7 +25946,7 @@
    "name": "Hopman Cup",
    "event": "Hopman Cup",
    "country": "AUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [],
    "manager": "bry17may",
    "challenger": false
@@ -26352,7 +26352,7 @@
    "name": "Dallas CH*",
    "event": "Dallas",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -27018,7 +27018,7 @@
    "name": "Sarasota CH*",
    "event": "Sarasota",
    "country": "USA",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -27810,7 +27810,7 @@
    "name": "Manta CH",
    "event": "Manta",
    "country": "ECU",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -28530,7 +28530,7 @@
    "name": "Istanbul CH",
    "event": "Istanbul",
    "country": "TUR",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -28638,7 +28638,7 @@
    "name": "Kuala Lumpur",
    "event": "Kuala Lumpur",
    "country": "MAS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -29248,7 +29248,7 @@
    "name": "Yokohama CH",
    "event": "Yokohama",
    "country": "JPN",
-   "surface": "IH",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -29387,7 +29387,7 @@
    "name": "Hopman Cup",
    "event": "Hopman Cup",
    "country": "AUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [],
    "manager": "abollo",
    "challenger": false
@@ -29685,7 +29685,7 @@
    "name": "Bressuire FUT",
    "event": "Bressuire",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -29703,7 +29703,7 @@
    "name": "Burnie CH",
    "event": "Burnie",
    "country": "AUS",
-   "surface": "IH",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -30801,7 +30801,7 @@
    "name": "Samarkand CH",
    "event": "Samarkand",
    "country": "UZB",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -31575,7 +31575,7 @@
    "name": "Segovia CH",
    "event": "Segovia",
    "country": "ESP",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -32241,7 +32241,7 @@
    "name": "Sao Paulo 2 CH",
    "event": "Sao Paulo 2",
    "country": "BRA",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -32295,7 +32295,7 @@
    "name": "San Juan CH",
    "event": "San Juan",
    "country": "ARG",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -32313,7 +32313,7 @@
    "name": "Rennes CH",
    "event": "Rennes",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32331,7 +32331,7 @@
    "name": "Moscow",
    "event": "Moscow",
    "country": "RUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32349,7 +32349,7 @@
    "name": "Stockholm",
    "event": "Stockholm",
    "country": "SWE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32367,7 +32367,7 @@
    "name": "Vienna",
    "event": "Vienna",
    "country": "AUT",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32385,7 +32385,7 @@
    "name": "Mouilleron Le Captif CH",
    "event": "Mouilleron Le Captif",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32421,7 +32421,7 @@
    "name": "Valencia",
    "event": "Valencia",
    "country": "ESP",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32439,7 +32439,7 @@
    "name": "Basel",
    "event": "Basel",
    "country": "SUI",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32475,7 +32475,7 @@
    "name": "Kazan 2 CH",
    "event": "Kazan 2",
    "country": "RUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32511,7 +32511,7 @@
    "name": "Paris",
    "event": "Paris",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     32,
@@ -32529,7 +32529,7 @@
    "name": "Geneva CH",
    "event": "Geneva",
    "country": "SUI",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32547,7 +32547,7 @@
    "name": "Charlottesville CH",
    "event": "Charlottesville",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32581,7 +32581,7 @@
    "date": "2013-11-04",
    "opened": "",
    "name": "ATP Finals",
-   "event": "World Tour Finals",
+   "event": "ATP Finals",
    "country": "GBR",
    "surface": "IH",
    "draw": [],
@@ -32614,7 +32614,7 @@
    "name": "Bratislava CH",
    "event": "Bratislava",
    "country": "SVK",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32632,7 +32632,7 @@
    "name": "Ortisei CH",
    "event": "Ortisei",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32681,7 +32681,7 @@
    "name": "Helsinki CH*",
    "event": "Helsinki",
    "country": "FIN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32699,7 +32699,7 @@
    "name": "Champaign CH",
    "event": "Champaign",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -32753,7 +32753,7 @@
    "name": "Toyota CH",
    "event": "Toyota",
    "country": "JPN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     32,
@@ -32771,7 +32771,7 @@
    "name": "Tyumen CH",
    "event": "Tyumen",
    "country": "RUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     32,
@@ -32825,7 +32825,7 @@
    "name": "Hopman Cup",
    "event": "Hopman Cup",
    "country": "AUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [],
    "manager": "keqtqiadv",
    "challenger": false
@@ -33015,7 +33015,7 @@
    "name": "GBR Futures 2",
    "event": "GBR Futures 2",
    "country": "GBR",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -33591,7 +33591,7 @@
    "name": "Pingguo CH",
    "event": "Pingguo",
    "country": "CHN",
-   "surface": "IH",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -34167,7 +34167,7 @@
    "name": "Rio Quente CH",
    "event": "Rio Quente",
    "country": "BRA",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -34287,7 +34287,7 @@
    "opened": "",
    "name": "Sobota FUT",
    "event": "Sobota",
-   "country": "SVN",
+   "country": "POL",
    "surface": "CL",
    "draw": [
     32,
@@ -35116,7 +35116,7 @@
    "name": "Pozoblanco CH",
    "event": "Pozoblanco",
    "country": "ESP",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -35242,7 +35242,7 @@
    "name": "Istanbul FUT",
    "event": "Istanbul",
    "country": "TUR",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -35674,7 +35674,7 @@
    "name": "Mons CH*",
    "event": "Mons",
    "country": "BEL",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -35710,7 +35710,7 @@
    "name": "Belem CH",
    "event": "Belem",
    "country": "BRA",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -35782,7 +35782,7 @@
    "name": "Rennes CH",
    "event": "Rennes",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -35800,7 +35800,7 @@
    "name": "Moscow",
    "event": "Moscow",
    "country": "RUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -35818,7 +35818,7 @@
    "name": "Stockholm",
    "event": "Stockholm",
    "country": "SWE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -35836,7 +35836,7 @@
    "name": "Vienna",
    "event": "Vienna",
    "country": "AUT",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -35890,7 +35890,7 @@
    "name": "Valencia",
    "event": "Valencia",
    "country": "ESP",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -35908,7 +35908,7 @@
    "name": "Basel",
    "event": "Basel",
    "country": "SUI",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -35980,7 +35980,7 @@
    "name": "Paris",
    "event": "Paris",
    "country": "FRA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     64,
     32,
@@ -35998,7 +35998,7 @@
    "name": "Geneva CH",
    "event": "Geneva",
    "country": "SUI",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -36016,7 +36016,7 @@
    "name": "Charlottesville CH",
    "event": "Charlottesville",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -36050,7 +36050,7 @@
    "date": "2012-11-05",
    "opened": "",
    "name": "ATP Finals",
-   "event": "World Tour Finals",
+   "event": "ATP Finals",
    "country": "GBR",
    "surface": "IH",
    "draw": [],
@@ -36065,7 +36065,7 @@
    "name": "Bratislava CH*",
    "event": "Bratislava",
    "country": "SVK",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -36083,7 +36083,7 @@
    "name": "Ortisei CH",
    "event": "Ortisei",
    "country": "ITA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -36119,7 +36119,7 @@
    "name": "Knoxville CH",
    "event": "Knoxville",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -36137,7 +36137,7 @@
    "name": "Helsinki CH*",
    "event": "Helsinki",
    "country": "FIN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -36155,7 +36155,7 @@
    "name": "Champaign CH",
    "event": "Champaign",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -36209,7 +36209,7 @@
    "name": "Toyota CH",
    "event": "Toyota",
    "country": "JPN",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     32,
@@ -36227,7 +36227,7 @@
    "name": "Tyumen CH",
    "event": "Tyumen",
    "country": "RUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     32,
@@ -36276,7 +36276,7 @@
    "name": "Hopman Cup",
    "event": "Hopman Cup",
    "country": "AUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [],
    "manager": "Labamba",
    "challenger": false
@@ -36916,7 +36916,7 @@
    "name": "Salinas CH",
    "event": "Salinas",
    "country": "ECU",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -37114,7 +37114,7 @@
    "name": "Barranquilla CH",
    "event": "Barranquilla",
    "country": "COL",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -38423,7 +38423,7 @@
    "name": "Samarkand CH",
    "event": "Samarkand",
    "country": "UZB",
-   "surface": "H",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -39460,7 +39460,7 @@
    "date": "2011-11-20",
    "opened": "",
    "name": "ATP Finals",
-   "event": "World Tour Finals",
+   "event": "ATP Finals",
    "country": "GBR",
    "surface": "IH",
    "draw": [],
@@ -39529,7 +39529,7 @@
    "name": "Hopman Cup",
    "event": "Hopman Cup",
    "country": "AUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [],
    "manager": "Luinir",
    "challenger": false
@@ -41910,7 +41910,7 @@
    "name": "Belo Horizonte CH",
    "event": "Belo Horizonte",
    "country": "BRA",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -42682,7 +42682,7 @@
    "date": "2010-11-21",
    "opened": "",
    "name": "ATP Finals",
-   "event": "World Tour Finals",
+   "event": "ATP Finals",
    "country": "GBR",
    "surface": "IH",
    "draw": [],
@@ -42751,7 +42751,7 @@
    "name": "Hopman Cup",
    "event": "Hopman Cup",
    "country": "AUS",
-   "surface": "H",
+   "surface": "IH",
    "draw": [],
    "manager": "Tankman",
    "challenger": false
@@ -43308,7 +43308,7 @@
     16,
     8
    ],
-   "manager": "Dwight Schrute",
+   "manager": "FilipeMB",
    "challenger": true
   },
   {
@@ -43589,7 +43589,7 @@
    "name": "Athens CH",
    "event": "Athens",
    "country": "GRE",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -45976,7 +45976,7 @@
    "date": "2009-11-22",
    "opened": "",
    "name": "ATP Finals",
-   "event": "World Tour Finals",
+   "event": "ATP Finals",
    "country": "GBR",
    "surface": "IH",
    "draw": [],
@@ -49149,7 +49149,7 @@
    "name": "Nashville CH",
    "event": "Nashville",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -49201,7 +49201,7 @@
    "date": "2008-11-09",
    "opened": "",
    "name": "ATP Finals",
-   "event": "World Tour Finals",
+   "event": "ATP Finals",
    "country": "GBR",
    "surface": "IH",
    "draw": [],
@@ -49306,7 +49306,7 @@
    "name": "Knoxville CH",
    "event": "Knoxville",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -51769,7 +51769,7 @@
    "date": "2007-11-05",
    "opened": "",
    "name": "ATP Finals",
-   "event": "World Tour Finals",
+   "event": "ATP Finals",
    "country": "GBR",
    "surface": "IH",
    "draw": [
@@ -53265,7 +53265,7 @@
    "name": "Naples CH",
    "event": "Naples",
    "country": "ITA",
-   "surface": "IH",
+   "surface": "CL",
    "draw": [
     32,
     16,
@@ -53643,7 +53643,7 @@
    "name": "Stockholm",
    "event": "Stockholm",
    "country": "SWE",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -53661,7 +53661,7 @@
    "name": "Knoxville CH",
    "event": "Knoxville",
    "country": "USA",
-   "surface": "H",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -53694,8 +53694,8 @@
    "code": "46a",
    "date": "2026-11-16",
    "opened": "30/10/2026",
-   "name": "Turin WTF",
-   "event": "Turin WTF",
+   "name": "ATP Finals",
+   "event": "ATP Finals",
    "country": "ITA",
    "surface": "IH",
    "draw": [
@@ -53767,7 +53767,7 @@
    "name": "Yokohama CH",
    "event": "Yokohama",
    "country": "JPN",
-   "surface": "IH",
+   "surface": "H",
    "draw": [
     16,
     0,
@@ -53839,7 +53839,7 @@
    "name": "Temuco CH",
    "event": "Temuco",
    "country": "CHI",
-   "surface": "CL",
+   "surface": "H",
    "draw": [
     32,
     16,
@@ -53855,7 +53855,7 @@
    "date": "2026-12-06",
    "opened": "20/11/2026",
    "name": "NextGen Finals",
-   "event": "NextGen",
+   "event": "NextGen Finals",
    "country": "ITA",
    "surface": "IH",
    "draw": [
@@ -53936,6 +53936,348 @@
    ],
    "manager": "sergiopoker6",
    "challenger": true
+  },
+  {
+   "season": "2027",
+   "code": "1a",
+   "date": "2027-01-04",
+   "opened": "18/12/2026",
+   "name": "Brisbane",
+   "event": "Brisbane",
+   "country": "AUS",
+   "surface": "H",
+   "draw": [
+    32,
+    16,
+    24,
+    12
+   ],
+   "manager": "Snowwy",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "1b",
+   "date": "2027-01-04",
+   "opened": "18/12/2026",
+   "name": "Hong Kong",
+   "event": "Hong Kong",
+   "country": "HKG",
+   "surface": "H",
+   "draw": [
+    32,
+    16,
+    24,
+    12
+   ],
+   "manager": "tommyboy0515",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "2a",
+   "date": "2027-01-11",
+   "opened": "25/12/2026",
+   "name": "Adelaide",
+   "event": "Adelaide",
+   "country": "AUS",
+   "surface": "H",
+   "draw": [
+    32,
+    16,
+    24,
+    12
+   ],
+   "manager": "",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "2b",
+   "date": "2027-01-11",
+   "opened": "25/12/2026",
+   "name": "Auckland",
+   "event": "Auckland",
+   "country": "NZL",
+   "surface": "H",
+   "draw": [
+    32,
+    16,
+    24,
+    12
+   ],
+   "manager": "",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "3a",
+   "date": "2027-01-17",
+   "opened": "01/01/2027",
+   "name": "Australian Open",
+   "event": "Australian Open",
+   "country": "AUS",
+   "surface": "H",
+   "draw": [
+    128,
+    64,
+    64,
+    32
+   ],
+   "manager": "",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "4a",
+   "date": "2027-01-25",
+   "opened": "08/1/2027",
+   "name": "Quimper CH*",
+   "event": "Quimper CH*",
+   "country": "FRA",
+   "surface": "IH",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "supertom",
+   "challenger": true
+  },
+  {
+   "season": "2027",
+   "code": "4b",
+   "date": "2027-01-25",
+   "opened": "08/1/2027",
+   "name": "Concepcion CH",
+   "event": "Concepcion CH",
+   "country": "CHI",
+   "surface": "CL",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "NDee",
+   "challenger": true
+  },
+  {
+   "season": "2027",
+   "code": "5a",
+   "date": "2027-02-01",
+   "opened": "15/1/2027",
+   "name": "Montpellier",
+   "event": "Montpellier",
+   "country": "FRA",
+   "surface": "IH",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "5b",
+   "date": "2027-02-01",
+   "opened": "15/1/2027",
+   "name": "Rosario CH*",
+   "event": "Rosario CH*",
+   "country": "ARG",
+   "surface": "CL",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "",
+   "challenger": true
+  },
+  {
+   "season": "2027",
+   "code": "5c",
+   "date": "2027-02-01",
+   "opened": "15/1/2027",
+   "name": "Bergamo CH*",
+   "event": "Bergamo CH*",
+   "country": "ITA",
+   "surface": "IH",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "NDee",
+   "challenger": true
+  },
+  {
+   "season": "2027",
+   "code": "6a",
+   "date": "2027-02-08",
+   "opened": "22/1/2027",
+   "name": "Rotterdam",
+   "event": "Rotterdam",
+   "country": "NED",
+   "surface": "IH",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "6b",
+   "date": "2027-02-08",
+   "opened": "22/1/2027",
+   "name": "Dallas",
+   "event": "Dallas",
+   "country": "USA",
+   "surface": "IH",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "tommyboy0515",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "6c",
+   "date": "2027-02-08",
+   "opened": "22/1/2027",
+   "name": "Buenos Aires",
+   "event": "Buenos Aires",
+   "country": "ARG",
+   "surface": "CL",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "supertom",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "7a",
+   "date": "2027-02-15",
+   "opened": "29/1/2027",
+   "name": "Rio de Janeiro",
+   "event": "Rio de Janeiro",
+   "country": "BRA",
+   "surface": "CL",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "Fogmeister",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "7b",
+   "date": "2027-02-15",
+   "opened": "29/1/2027",
+   "name": "Doha",
+   "event": "Doha",
+   "country": "QAT",
+   "surface": "H",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "dinkulpus",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "7c",
+   "date": "2027-02-15",
+   "opened": "29/1/2027",
+   "name": "Delray Beach",
+   "event": "Delray Beach",
+   "country": "USA",
+   "surface": "H",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "8a",
+   "date": "2027-02-22",
+   "opened": "5/2/2027",
+   "name": "Dubai",
+   "event": "Dubai",
+   "country": "UAE",
+   "surface": "H",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "8b",
+   "date": "2027-02-22",
+   "opened": "5/2/2027",
+   "name": "Acapulco",
+   "event": "Acapulco",
+   "country": "MEX",
+   "surface": "H",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "",
+   "challenger": false
+  },
+  {
+   "season": "2027",
+   "code": "8c",
+   "date": "2027-02-22",
+   "opened": "5/2/2027",
+   "name": "Santiago",
+   "event": "Santiago",
+   "country": "CHI",
+   "surface": "CL",
+   "draw": [
+    32,
+    16,
+    16,
+    8
+   ],
+   "manager": "",
+   "challenger": false
   }
  ],
  "aliases": [
@@ -55022,6 +55364,58 @@
   {
    "from": "hellas719",
    "to": "baghdatis#1"
+  },
+  {
+   "from": "kielian",
+   "to": "jens"
+  },
+  {
+   "from": "jeronimo",
+   "to": "tzar"
+  },
+  {
+   "from": "tennis2006",
+   "to": "rik."
+  },
+  {
+   "from": "kai soad",
+   "to": "kai."
+  },
+  {
+   "from": "savestheday91",
+   "to": "savesthedizzle"
+  },
+  {
+   "from": "gumoll",
+   "to": "tomek."
+  },
+  {
+   "from": "vilniete",
+   "to": "vilnietė"
+  },
+  {
+   "from": "troickitard",
+   "to": "savesthedizzle"
+  },
+  {
+   "from": "toribeté",
+   "to": "zirconek"
+  },
+  {
+   "from": "james craven",
+   "to": "craven91"
+  },
+  {
+   "from": "soltmann 89",
+   "to": "claudius"
+  },
+  {
+   "from": "tytta",
+   "to": "tytta!."
+  },
+  {
+   "from": "goblakego",
+   "to": "goblakego2"
   }
  ],
  "countryAccepted": [
