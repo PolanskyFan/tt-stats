@@ -3511,9 +3511,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Bublike",
    "challenger": true
@@ -3565,9 +3565,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -3601,9 +3601,9 @@
    "surface": "H",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -3621,7 +3621,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "Normand",
    "challenger": true
@@ -3655,9 +3655,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -3673,9 +3673,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -3925,9 +3925,9 @@
    "surface": "H",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "supertom",
    "challenger": true
@@ -3943,9 +3943,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "FilipoSVK",
    "challenger": true
@@ -3979,9 +3979,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Normand",
    "challenger": true
@@ -3997,9 +3997,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -4087,9 +4087,9 @@
    "surface": "H",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "Bublike",
    "challenger": true
@@ -4177,9 +4177,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -4195,9 +4195,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "FilipoSVK",
    "challenger": true
@@ -4231,9 +4231,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Randy",
    "challenger": true
@@ -4249,9 +4249,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -4303,9 +4303,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "Bublike",
    "challenger": true
@@ -4339,9 +4339,9 @@
    "surface": "G",
    "draw": [
     32,
+    4,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Bublike",
    "challenger": true
@@ -4357,9 +4357,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -4411,9 +4411,9 @@
    "surface": "G",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -4465,9 +4465,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "supertom",
    "challenger": true
@@ -4519,9 +4519,9 @@
    "surface": "CL",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -4555,9 +4555,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "FilipoSVK",
    "challenger": true
@@ -4573,9 +4573,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Walsall",
    "challenger": true
@@ -4747,15 +4747,15 @@
    "code": "32b",
    "date": "2024-08-05",
    "opened": "",
-   "name": "Banja Luka CH",
-   "event": "Banja Luka",
-   "country": "BIH",
-   "surface": "CL",
+   "name": "Lincoln CH",
+   "event": "Lincoln",
+   "country": "USA",
+   "surface": "H",
    "draw": [
-    32,
     16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -4788,10 +4788,10 @@
    "country": "DOM",
    "surface": "CL",
    "draw": [
-    32,
     16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "bry17may",
    "challenger": true
@@ -4825,9 +4825,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -4861,9 +4861,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "FilipoSVK",
    "challenger": true
@@ -4879,9 +4879,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": true
@@ -4915,9 +4915,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Snowwy",
    "challenger": true
@@ -4969,9 +4969,9 @@
    "surface": "H",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "dinkulpus",
    "challenger": true
@@ -5023,9 +5023,9 @@
    "surface": "H",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "NDee",
    "challenger": true
@@ -5059,9 +5059,9 @@
    "surface": "H",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -5077,9 +5077,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Bublike",
    "challenger": true
@@ -5184,10 +5184,10 @@
    "country": "TPE",
    "surface": "H",
    "draw": [
-    32,
     16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -5220,10 +5220,10 @@
    "country": "SVK",
    "surface": "H",
    "draw": [
-    32,
     16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "FilipoSVK",
    "challenger": true
@@ -5275,9 +5275,9 @@
    "surface": "H",
    "draw": [
     32,
-    16,
-    16,
-    8
+    0,
+    8,
+    0
    ],
    "manager": "supertom",
    "challenger": true
@@ -5309,9 +5309,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "bry17may",
    "challenger": true
@@ -5327,9 +5327,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Hidalgo",
    "challenger": true
@@ -5347,7 +5347,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "FilipoSVK",
    "challenger": true
@@ -5383,7 +5383,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": true
@@ -5393,15 +5393,15 @@
    "code": "48c",
    "date": "2024-11-25",
    "opened": "",
-   "name": "Maspalomas CH",
-   "event": "Maspalomas",
-   "country": "ESP",
+   "name": "Maia CH",
+   "event": "Maia",
+   "country": "POR",
    "surface": "CL",
    "draw": [
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "anny",
    "challenger": true
