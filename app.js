@@ -5654,6 +5654,9 @@ function applyHash(){
     case "season":
       if(a) SEASON_UI.season=a;
       seasonView(); renderSeason(); return !!$("v-season");
+    case "live":
+      if(!window.TTLive) return false;
+      TTLive.open(a); return true;
     case "awards":
       if(a) AWARDS_UI.season=a;
       renderAwards(); return go("awards");

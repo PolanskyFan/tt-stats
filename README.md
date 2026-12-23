@@ -12,6 +12,8 @@ site is worked out in the browser from the data files in this repository.
 | `index.html` | The public site. It has no way to change anything. |
 | `desk.html` | The editor: the same site plus the Add data and Issues tabs and the publish panel. Open it at `polanskyfan.github.io/tt-stats/desk.html`. |
 | `app.js` | The code both pages share. |
+| `live.js` | The Live page: the pick scoring and tie-break rules, reading ESPN's results, and the desk's set-up panel. |
+| `live.json` | The rounds on the Live page: order of play, draw, picks and any results typed in. Made by the desk's Live tab; it isn't there until the first live round is published. |
 | `data.json` | The index: which season files exist, the tournament calendar, name merges, pinned names and countries, team titles, and every "settled" decision from the Issues tab. It holds no matches. |
 | `matches-<year>.json` | One season of results (2006 on). 2022 and the 2023 tour events are still to be filled in; The Game → Coverage lists what's missing. |
 | `rankings-<year>.json` | One season of singles and doubles ranking lists (2006 on; 2007–2010 are estimates, marked "(est.)"). |
@@ -20,8 +22,8 @@ site is worked out in the browser from the data files in this repository.
 | `preview.png` | The picture shown when a link to the site is shared. Every page shares the same one. |
 | `README.md` | This file. |
 
-`index.html`, `desk.html` and `app.js` are the code and are always uploaded
-together. Everything else is data.
+`index.html`, `desk.html`, `app.js` and `live.js` are the code and are always
+uploaded together. Everything else is data.
 
 ---
 
@@ -33,6 +35,7 @@ together. Everything else is data.
 | **Seasons** | One page a year, with Singles/Doubles: year-end (or latest) top 10 against the first list of the year, weeks at no. 1, the Grand Slam, Masters and Finals champions, the season's leaders (titles, wins, win rate), biggest climbers, newcomers (first ranked that season), players who left the rankings that season with a career high in the top 100 (each opens to a short career summary: rankings, titles, best Grand Slam, last match, tournaments managed, awards), the awards, and every tournament with its champions and manager. Seasons with no results still show their rankings, awards and calendar. Season numbers on player pages open these. |
 | **Calendar** | Every tournament of a season with its surface, draw sizes and manager. Challengers and Futures are hidden unless you tick the box. A season that hasn't started yet shows its events as "not played yet". Click a tournament for its event page. |
 | **Event pages** | A proper draw sheet for each draw (singles, doubles, qualifying), the champions, draw luck, the round-robin groups for the year-end Finals, Hopman Cup and WTC Dusseldorf, and the same tournament in other seasons. |
+| **Live** | Only on match days: a round's picks scored as the real matches finish, with who can still be caught, both sets of picks for each match-up, and the matches themselves. |
 | **Tournament history** | From any event page: every edition of that tournament with its champions and finalists, most titles, most match wins, longest winning run and managers. |
 | **Matches** | Every match, searchable, with CSV download. |
 | **Players** / **Teams** | Career tables for singles players and doubles teams. Filters for event level (ATP main draw by default, Grand Slams, ATP qualifying, Challenger, Challenger qualifying or all events), a From/To season range, surface, and country for players. On the Teams tab, **Show: Players** gives each player's whole doubles record, whoever the partner was, with the number of partners. |
@@ -52,6 +55,25 @@ linked to directly.
 **Copy for MTF**, on event pages, tournament history pages and every record table,
 copies what's on the screen as a forum post (bold headings and a link back). On
 a phone the tabs sit behind a **Menu** button.
+
+### Live rounds
+
+1. After the deadline, save the Tennis Tipping sheet as .xlsx, open the desk's
+   **Live** tab and choose the file. It reads the Singles and Doubles tabs.
+2. Pick the tournament, the round and the first day of the matches, press
+   **Show it below**, look through what it found, then **Publish live round**.
+   Everyone's picks are public from then on.
+3. The public page reads ESPN's results once a minute while someone has it open.
+   ESPN covers tour events and Grand Slams, not Challengers. It isn't an official
+   service and can stop working; any result can be typed in on the Live tab
+   instead, and a typed one always wins.
+4. When the round is over: **Keep ESPN's results for good**, **Publish live
+   round**, then **Send to Add data** to file it like a pasted draw.
+
+For a round over two days, choose the sheet again on day two; it updates the same
+round. Ties are settled by the tie-break rules in order: SRs, sets to the winner,
+PTS, GD, then the countbacks if every earlier round was a live round too.
+A retirement counts for the winner but not for SRs.
 
 ### How things are counted
 
@@ -155,7 +177,7 @@ one.
 
 ### Updating the code
 
-Upload `index.html`, `desk.html` and `app.js` together, and nothing else: the
+Upload `index.html`, `desk.html`, `app.js` and `live.js` together, and nothing else: the
 data files are yours and should only ever be replaced by files saved from the
 editor. The pages check that the three match; if they don't, a banner says
 *These files are from different versions*. GitHub Pages takes a minute or two to
@@ -240,7 +262,7 @@ The page says why, in a banner under the menu.
 | Banner | Fix |
 |---|---|
 | *data.json returned 404* | The file isn't beside `index.html`, or the name isn't lower-case `data.json`. |
-| *These files are from different versions* | Upload `index.html`, `desk.html` and `app.js` as a set, then hard-refresh. |
+| *These files are from different versions* | Upload `index.html`, `desk.html`, `app.js` and `live.js` as a set, then hard-refresh. |
 | *This page is older than app.js* | Same cause: re-upload the HTML files. |
 | *Opened straight from your hard drive* | Expected for a local file. Use **Load a whole folder** in the editor. |
 | *data.json isn't valid JSON* | Re-save from the editor and upload again. |

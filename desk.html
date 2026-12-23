@@ -277,6 +277,7 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
     <span class="bars" aria-hidden="true"></span><span class="lab">Menu<b id="navCur"></b></span></button>
   <nav id="nav">
     <button data-view="add" aria-selected="true" data-edit>Add data</button>
+    <button data-view="live" aria-selected="false">Live</button>
     <button data-view="home" aria-selected="false">Overview</button>
     <button data-view="season" aria-selected="false">Seasons</button>
     <button data-view="calendar" aria-selected="false">Calendar</button>
@@ -460,6 +461,7 @@ Matches Remaining: 0
   <!-- CALENDAR ------------------------------------------------------- -->
   <section class="view" id="v-home"><div id="homeMount"></div></section>
   <section class="view" id="v-season"><div id="seasonMount"></div></section>
+  <section class="view" id="v-live"><div id="liveMount"></div></section>
   <section class="view" id="v-game"><div id="gameMount"></div></section>
   <section class="view" id="v-records"><div id="recordsMount"></div></section>
   <section class="view" id="v-awards"><div id="awardsMount"></div></section>
@@ -581,7 +583,8 @@ Matches Remaining: 0
   </section>
 
 </div>
-<script src="app.js?v=2026-12-23f"></script>
+<script src="app.js?v=2026-12-23g"></script>
+<script src="live.js?v=2026-12-23g"></script>
 
 <script>
 /* ==================================================================
@@ -826,6 +829,18 @@ async function publish(onlyChanged){
       missing.length ? "warn" : "");
   }
 }
+
+/* The live round is one small file of its own (live.js), so it goes up by
+   itself, with the same settings and the same check for someone else's change. */
+window.deskPut=async function(name, text, message){
+  var c=cfg();
+  if(!c.user || !c.repo || !c.token) throw new Error("Fill in the publish settings at the bottom of the Add data tab first: username, repository and token.");
+  var shas=readLS(LS_SHA,{}), key=shaKey(c,name), remote=await remoteSha(c,name), known=shas[key];
+  if(remote && known && remote!==known && !confirm(name+" has changed on GitHub since this page last published it.\n\nPublishing now replaces it. Go ahead?"))
+    throw new Error("Not published. Reload the desk to get the newer version first.");
+  var sha=await put(c, name, text, message, remote);
+  if(sha){ shas=readLS(LS_SHA,{}); shas[key]=sha; writeLS(LS_SHA, shas); }
+};
 
 async function check(){
   var c=cfg();
