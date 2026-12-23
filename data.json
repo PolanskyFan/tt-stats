@@ -5739,9 +5739,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Randy",
    "challenger": false
@@ -5775,9 +5775,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -5813,7 +5813,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -5975,7 +5975,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -6513,9 +6513,9 @@
    "surface": "G",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "alejan_milos",
    "challenger": false
@@ -6531,9 +6531,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": false
@@ -6549,9 +6549,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -6585,9 +6585,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Hidalgo",
    "challenger": false
@@ -6603,9 +6603,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": false
@@ -6621,9 +6621,9 @@
    "surface": "H",
    "draw": [
     48,
+    8,
     24,
-    24,
-    12
+    0
    ],
    "manager": "supertom",
    "challenger": false
@@ -6639,9 +6639,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": false
@@ -6657,9 +6657,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Normand",
    "challenger": false
@@ -6783,9 +6783,9 @@
    "surface": "H",
    "draw": [
     128,
+    0,
     64,
-    64,
-    32
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": false
@@ -6947,7 +6947,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "NDee",
    "challenger": false
@@ -6963,9 +6963,9 @@
    "surface": "H",
    "draw": [
     128,
+    0,
     64,
-    64,
-    32
+    0
    ],
    "manager": "a1canada",
    "challenger": false
@@ -7017,9 +7017,9 @@
    "surface": "IH",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "NDee",
    "challenger": false
@@ -7035,9 +7035,9 @@
    "surface": "IH",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -56242,7 +56242,8 @@
   "2021|Pau|Singles|Main|R32|sander.",
   "2021|Rio de Janeiro|Singles|Main|R32|supertom",
   "2021|Rio de Janeiro|Singles|Main|R32|anny",
-  "2021|Tulln|Singles|Main|R32|gux"
+  "2021|Tulln|Singles|Main|R32|gux",
+  "2023|Astana|Singles|Qualifying|QR2|björki"
  ],
  "countryChecks": [
   {
