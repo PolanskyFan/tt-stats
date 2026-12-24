@@ -160,6 +160,10 @@ button.btn.sm{padding:5px 9px;font-size:10px}
 .msg code{font-family:"IBM Plex Mono",monospace;font-size:12px}
 
 /* controls */
+.nowmark{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--slate);white-space:nowrap}
+.nowmark::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;border:1px solid var(--rule-strong);vertical-align:1px}
+.nowmark.on{color:var(--line)}
+.nowmark.on::before{background:var(--ball);border-color:var(--ball)}
 .controls{display:flex;flex-wrap:wrap;gap:11px;align-items:flex-end;margin:0 0 0;
   padding-bottom:14px;border-bottom:2px solid var(--rule-strong)}
 .controls .field{margin:0}
@@ -368,6 +372,8 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
         <select id="mDisc"><option value="">All</option></select></div>
       <div class="field sm"><label for="mStage">Stage</label>
         <select id="mStage"><option value="">All</option></select></div>
+      <div class="field" style="width:152px"><label for="mType">Event type</label>
+        <select id="mType"><option value="">All</option><option value="atp">ATP</option><option value="ch">Challenger</option><option value="team">Team/Exhibition</option></select></div>
       <div class="field sm"><label for="mEvent">Event</label>
         <select id="mEvent"><option value="">All</option></select></div>
       <div class="field xs"><label for="mRound">Round</label>
@@ -395,6 +401,8 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
         <select id="pTo"><option value="">Latest season</option></select></div>
       <div class="field sm"><label for="pCtry">Country</label>
         <select id="pCtry"><option value="">All</option></select></div>
+      <div class="field sm"><label for="pNow">Ranking</label>
+        <select id="pNow"><option value="">All</option><option value="1">Ranked now</option><option value="0">Not ranked</option></select></div>
       <div class="field sm"><label for="pSurf">Surface</label>
         <select id="pSurf"><option value="">All surfaces</option></select></div>
       <div class="field"><label>&nbsp;</label>
@@ -421,6 +429,8 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
         <select id="tFrom"><option value="">First season</option></select></div>
       <div class="field sm"><label for="tTo">To</label>
         <select id="tTo"><option value="">Latest season</option></select></div>
+      <div class="field" style="width:152px"><label for="tNow" id="tNowLabel">Past year</label>
+        <select id="tNow"><option value="">All</option><option value="1">Played together</option><option value="0">Didn’t play</option></select></div>
       <div class="field sm"><label for="tSurf">Surface</label>
         <select id="tSurf"><option value="">All surfaces</option></select></div>
       <div class="field"><label>&nbsp;</label>
@@ -453,7 +463,7 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
   
 
 </div>
-<script src="app.js?v=2026-12-23h"></script>
+<script src="app.js?v=2026-12-23k"></script>
 <script src="live.js?v=2026-12-23g"></script>
 </body>
 </html>
