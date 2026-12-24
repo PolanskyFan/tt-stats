@@ -5132,6 +5132,8 @@ function renderProfile(){
   const awards=playerAwards(name);
   if(awards.length) cards.push(["Awards", String(awards.length),
     awards[0].award+" "+awards[0].season]);
+  const board=staffCard(name);
+  if(board) cards.push(board);
   if(stats) cards.push(
     ["Ranking", live?"#"+stats.current.rank:"NR", live?histLabel(stats.current):"not ranked since "+histLabel(stats.current)],
     ["Career high", "#"+stats.careerHigh.rank, histLabel(stats.careerHigh)]);
@@ -5148,6 +5150,7 @@ function renderProfile(){
   mount.appendChild(grid);
 
   awardsSection(mount, awards);
+  staffSection(mount, name);
 
   /* Grand Slams, Masters and the Finals, season by season */
   const tl=slamTimeline(name, disc, ms);
@@ -5649,7 +5652,7 @@ function applyHash(){
       REC_UI.level = (b==="ch" || b==="atp") ? b : "all";
       return go("records");
     case "game":
-      GAME_UI.page = ["coverage","rules"].includes(a) ? a : "state";
+      GAME_UI.page = ["coverage","rules","board"].includes(a) ? a : "state";
       viewOnly("game"); renderGame(); return !!$("v-game");
     case "season":
       if(a) SEASON_UI.season=a;
@@ -7052,7 +7055,7 @@ function renderGame(){
   const h=document.createElement("h3"); h.className="sec"; h.style.marginTop="0";
   h.textContent="The game"; mount.appendChild(h);
   const nav=document.createElement("div"); nav.className="subnav";
-  [["state","State of the game"],["coverage","Coverage"],["rules","Rules"]].forEach(([k,label])=>{
+  [["state","State of the game"],["coverage","Coverage"],["rules","Rules"],["board","Board & staff"]].forEach(([k,label])=>{
     const b=document.createElement("button"); b.textContent=label;
     b.setAttribute("aria-pressed", String(GAME_UI.page===k));
     b.addEventListener("click",()=>showGame(k));
@@ -7061,6 +7064,7 @@ function renderGame(){
   mount.appendChild(nav);
   if(GAME_UI.page==="coverage") renderCoverage(mount);
   else if(GAME_UI.page==="rules") renderRules(mount);
+  else if(GAME_UI.page==="board") renderBoard(mount);
   else renderGameState(mount);
 }
 
@@ -7265,6 +7269,191 @@ function fmtDate(d){
   if(!m) return String(d);
   const names=["January","February","March","April","May","June","July","August","September","October","November","December"];
   return `${+m[3]} ${names[+m[2]-1]} ${m[1]}`;
+}
+
+/* ---------- the board and staff, read from staff.json ---------- */
+/* Who has run the game: board members, the Manager's Thread and the
+   rankings. staff.json is edited by hand; each term is {name, from, to}
+   with "YYYY-MM" or "YYYY", and to "present" for someone still serving. */
+let STAFF = null;
+
+async function loadStaff(){
+  try{
+    const r = await fetch("staff.json", {cache:"no-cache"});
+    if(!r.ok) return;
+    const j = await r.json();
+    STAFF = {
+      note: typeof j.note==="string" ? j.note : "",
+      groups: (Array.isArray(j.groups) ? j.groups : [])
+        .filter(g=>g && g.group && Array.isArray(g.terms))
+        .map(g=>({group:String(g.group), role:String(g.role||g.group),
+          terms:g.terms.filter(t=>t && t.name && t.from).map(t=>({name:String(t.name), from:String(t.from), to:String(t.to||t.from)}))}))
+    };
+  }catch(e){ STAFF=null; }
+  renderGame(); renderProfile(); renderManagerPage();
+}
+
+const STAFF_MONTHS=["January","February","March","April","May","June","July","August","September","October","November","December"];
+/* months counted from January 2000; a year alone starts in January and ends in December */
+function staffMonth(s, end){
+  const m=/^(\d{4})(?:-(\d{2}))?$/.exec(String(s));
+  if(!m) return null;
+  return (+m[1]-2000)*12 + (m[2] ? +m[2]-1 : (end ? 11 : 0));
+}
+const staffNow = () => { const d=new Date(); return (d.getFullYear()-2000)*12 + d.getMonth(); };
+function staffWhen(s){
+  if(s==="present") return "present";
+  const m=/^(\d{4})(?:-(\d{2}))?$/.exec(String(s));
+  return !m ? String(s) : (m[2] ? STAFF_MONTHS[+m[2]-1]+" " : "")+m[1];
+}
+const staffYearsOnly = t => !/-/.test(t.from) && (t.to==="present" || !/-/.test(t.to));
+/* {a, b, started}: first and last month of the term, the last one this month
+   while it runs; started is false for a term that hasn't begun yet */
+function staffSpan(t){
+  const now=staffNow(), a=staffMonth(t.from, false);
+  const b = t.to==="present" ? Math.max(now, a) : staffMonth(t.to, true);
+  return {a, b, started:a<=now, current:a<=now && (t.to==="present" || b>=now)};
+}
+function staffLength(t){
+  const s=staffSpan(t);
+  if(s.a==null || s.b==null) return "";
+  if(!s.started) return "starts "+staffWhen(t.from);
+  if(staffYearsOnly(t)){
+    const n=Math.floor(Math.min(s.b, staffNow())/12)-Math.floor(s.a/12)+1;
+    return n+(n===1?" season":" seasons");
+  }
+  return monthsText(Math.min(s.b, staffNow())-s.a+1);
+}
+function monthsText(n){
+  const y=Math.floor(n/12), m=n%12;
+  return [y?y+(y===1?" yr":" yrs"):"", m?m+" mo":""].filter(Boolean).join(" ")||"0 mo";
+}
+
+/* every role a person has held, oldest first */
+function staffTerms(name){
+  if(!STAFF) return [];
+  const k=keyOf(name), out=[];
+  STAFF.groups.forEach(g=>g.terms.forEach(t=>{ if(keyOf(t.name)===k) out.push({...t, role:g.role, group:g.group}); }));
+  return out.sort((x,y)=>staffMonth(x.from)-staffMonth(y.from));
+}
+
+/* a name that opens the player's page, on whichever side they have matches */
+/* a name that opens the player's page, on whichever side they have matches;
+   a player who has since changed name shows as now, with the name of the time */
+function staffName(nm){
+  const n=canonName(nm), wrap=document.createElement("span");
+  if(!playerMatches(n,"Singles").length && !playerMatches(n,"Doubles").length){
+    wrap.textContent=n;
+  } else {
+    const b=document.createElement("button"); b.className="linkish"; b.textContent=n;
+    b.addEventListener("click",()=>showPlayer(n, playerMatches(n,"Singles").length ? "Singles" : "Doubles"));
+    wrap.appendChild(b);
+  }
+  if(rawKey(n)!==rawKey(nm)){ const a=document.createElement("span"); a.className="dim"; a.textContent=" (as "+nm+")"; wrap.appendChild(a); }
+  return wrap;
+}
+
+function staffCss(){
+  if($("staffCss")) return;
+  const st=document.createElement("style"); st.id="staffCss";
+  st.textContent=`
+.sttrack{position:relative;display:block;width:240px;max-width:100%;height:8px;background:var(--rule);border-radius:4px}
+.sttrack span{position:absolute;top:0;bottom:0;min-width:3px;background:var(--slate);border-radius:4px}
+.sttrack span.now{background:var(--ball)}
+.sttrack span.soon{background:transparent;border:1px dashed var(--ball)}
+.stnow{display:inline-block;margin-left:7px;font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--ball)}
+.stnames{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:14px}
+.stscale{display:flex;justify-content:space-between;width:240px;max-width:100%;font-family:"IBM Plex Mono",monospace;
+  font-size:10px;color:var(--slate);font-weight:400;text-transform:none;letter-spacing:0}`;
+  document.head.appendChild(st);
+}
+
+function renderBoard(mount){
+  staffCss();
+  if(!STAFF || !STAFF.groups.length){
+    const p=document.createElement("p"); p.className="hint"; p.style.marginTop="0";
+    p.textContent="The board and staff aren't on the site yet.";
+    mount.appendChild(p); return;
+  }
+  const intro=document.createElement("p"); intro.className="hint"; intro.style.marginTop="0";
+  intro.textContent="The people who run Tennis Tipping: the board, the Manager's Thread and the rankings.";
+  mount.appendChild(intro);
+
+  /* who holds each role now, and who is about to start */
+  const grid=document.createElement("div"); grid.className="gbgrid2";
+  STAFF.groups.forEach(g=>{
+    const now=g.terms.filter(t=>staffSpan(t).current), soon=g.terms.filter(t=>!staffSpan(t).started);
+    const d=document.createElement("div"); d.className="gbcard";
+    const h4=document.createElement("h4"); h4.textContent=g.group+" now"; d.appendChild(h4);
+    const row=document.createElement("div"); row.className="stnames";
+    now.forEach(t=>row.appendChild(staffName(t.name)));
+    if(!now.length){ const s=document.createElement("span"); s.className="dim"; s.textContent="—"; row.appendChild(s); }
+    d.appendChild(row);
+    if(soon.length){
+      const p=document.createElement("p"); p.className="gbnote";
+      p.append("From "+staffWhen(soon[0].from)+": ");
+      soon.forEach((t,i)=>{ if(i) p.append(", "); p.appendChild(staffName(t.name)); });
+      d.appendChild(p);
+    }
+    grid.appendChild(d);
+  });
+  mount.appendChild(grid);
+
+  /* the timeline scale: the first term to the end of the latest year in the list */
+  const spans=STAFF.groups.flatMap(g=>g.terms.map(staffSpan)).filter(s=>s.a!=null);
+  const lo=Math.floor(Math.min(...spans.map(s=>s.a))/12)*12;
+  const hi=Math.floor(Math.max(...spans.map(s=>s.b), staffNow())/12)*12+12;
+  const track=t=>{
+    const s=staffSpan(t), tr=document.createElement("span"); tr.className="sttrack";
+    const bar=document.createElement("span");
+    bar.className=!s.started ? "soon" : s.current ? "now" : "";
+    bar.style.left=((s.a-lo)/(hi-lo)*100)+"%";
+    bar.style.width=((s.b-s.a+1)/(hi-lo)*100)+"%";
+    tr.title=`${staffWhen(t.from)} – ${staffWhen(t.to)}`;
+    tr.appendChild(bar); return tr;
+  };
+
+  STAFF.groups.forEach(g=>{
+    const h=document.createElement("h3"); h.className="sec"; h.textContent=g.group; mount.appendChild(h);
+    const rows=g.terms.map(t=>({...t, len:staffLength(t)}));
+    const tbl=tableOf([
+      {k:"name",h:"Name",render:r=>{
+        const w=document.createElement("span"); w.appendChild(staffName(r.name));
+        if(staffSpan(r).current){ const n=document.createElement("span"); n.className="stnow"; n.textContent="now"; w.appendChild(n); }
+        return w; }},
+      {k:"from",h:"From",render:r=>esc(staffWhen(r.from))},
+      {k:"to",h:"To",render:r=>esc(staffWhen(r.to))},
+      {k:"len",h:"Length",cls:"mono"},
+      {k:"bar",h:`${2000+lo/12} – ${2000+hi/12-1}`,render:r=>track(r)}
+    ], rows);
+    mount.appendChild(tbl);
+  });
+}
+
+/* the roles table on a player's or a manager's page */
+function staffSection(mount, name){
+  const list=staffTerms(name);
+  if(!list.length) return;
+  const h=document.createElement("h3"); h.className="sec"; h.textContent="Running the game";
+  mount.appendChild(h);
+  mount.appendChild(tableOf([
+    {k:"role",h:"Role",render:r=>esc(r.role)+(rawKey(canonName(r.name))!==rawKey(r.name) ? ` <span class="dim">as ${esc(r.name)}</span>` : "")},
+    {k:"from",h:"From",render:r=>esc(staffWhen(r.from))},
+    {k:"to",h:"To",render:r=>esc(staffWhen(r.to))},
+    {k:"len",h:"Length",cls:"mono"}
+  ], list.map(t=>({...t, len:staffLength(t)}))));
+}
+
+/* the board card on a player's page: time on the board, all spells together */
+function staffCard(name){
+  const b=staffTerms(name).filter(t=>t.group==="Board members" && staffSpan(t).started);
+  if(!b.length) return null;
+  const now=staffNow();
+  const months=b.reduce((n,t)=>{ const s=staffSpan(t); return n+Math.min(s.b,now)-s.a+1; },0);
+  const cur=b.some(t=>staffSpan(t).current);
+  return ["Board member", monthsText(months).replace(/ \d+ mo$/,"").replace(/^0 yrs$/,"") || monthsText(months),
+    (cur ? "on the board now" : "until "+staffWhen(b[b.length-1].to)) + (b.length>1 ? ", "+b.length+" spells" : "")];
 }
 
 function gameCss(){
@@ -8279,6 +8468,7 @@ function renderManagerPage(){
   mount.appendChild(grid);
 
   awardsSection(mount, playerAwards(name).filter(a=>a.role==="Manager" || a.role==="Tournament manager"));
+  staffSection(mount, name);
 
   /* by season, so a long steady run reads differently from one heavy year */
   const perSeason=seasons.slice().reverse().map(s=>({
@@ -10567,3 +10757,4 @@ checkVersion();
 autoload().then(()=>{ if(location.hash) applyHash(); });
 loadAwards();
 loadRules();
+loadStaff();
