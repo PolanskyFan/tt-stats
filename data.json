@@ -1889,8 +1889,8 @@
    "code": "13b",
    "date": "2025-03-24",
    "opened": "",
-   "name": "Queretaro CH*",
-   "event": "Queretaro",
+   "name": "Morelia CH*",
+   "event": "Morelia",
    "country": "MEX",
    "surface": "H",
    "draw": [
@@ -2087,8 +2087,8 @@
    "code": "18b",
    "date": "2025-04-28",
    "opened": "",
-   "name": "Oeiras CH",
-   "event": "Oeiras-3",
+   "name": "Estoril CH*",
+   "event": "Estoril",
    "country": "POR",
    "surface": "CL",
    "draw": [
@@ -2385,7 +2385,7 @@
     16,
     8
    ],
-   "manager": "dinkulpus",
+   "manager": "Bublike",
    "challenger": false
   },
   {
@@ -2637,7 +2637,7 @@
     16,
     8
    ],
-   "manager": "dinkulpus",
+   "manager": "tommyboy0515",
    "challenger": true
   },
   {
@@ -3059,8 +3059,8 @@
    "code": "43c",
    "date": "2025-10-20",
    "opened": "",
-   "name": "Sauipe CH",
-   "event": "Sauipe",
+   "name": "Costa do Sauipe CH",
+   "event": "Costa do Sauipe",
    "country": "BRA",
    "surface": "CL",
    "draw": [
@@ -3087,7 +3087,7 @@
     32,
     16
    ],
-   "manager": "supertom",
+   "manager": "dinkulpus",
    "challenger": false
   },
   {
@@ -3149,10 +3149,10 @@
    "code": "45c",
    "date": "2025-11-03",
    "opened": "",
-   "name": "Lima 2 CH",
-   "event": "Lima 2 CH",
-   "country": "PER",
-   "surface": "CL",
+   "name": "Taipei CH",
+   "event": "Taipei",
+   "country": "TPE",
+   "surface": "IH",
    "draw": [
     32,
     16,
@@ -5313,7 +5313,7 @@
     16,
     0
    ],
-   "manager": "bry17may",
+   "manager": "Bublike",
    "challenger": true
   },
   {
@@ -5372,7 +5372,7 @@
   },
   {
    "season": "2024",
-   "code": "48b",
+   "code": "48a",
    "date": "2024-11-25",
    "opened": "",
    "name": "Temuco CH",
@@ -5390,7 +5390,7 @@
   },
   {
    "season": "2024",
-   "code": "48c",
+   "code": "48b",
    "date": "2024-11-25",
    "opened": "",
    "name": "Maia CH",
@@ -5959,7 +5959,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "Normand",
    "challenger": false
   },
   {
@@ -7614,9 +7614,9 @@
    "surface": "IH",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Shahrastani1986",
    "challenger": false
@@ -7632,29 +7632,11 @@
    "surface": "H",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "BMT360",
-   "challenger": false
-  },
-  {
-   "season": "2022",
-   "code": "7d",
-   "date": "2022-02-14",
-   "opened": "",
-   "name": "Doha",
-   "event": "Doha",
-   "country": "QAT",
-   "surface": "H",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "supertom",
    "challenger": false
   },
   {
@@ -7670,7 +7652,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "NDee",
    "challenger": false
@@ -7704,9 +7686,9 @@
    "surface": "CL",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "bry17may",
    "challenger": false
@@ -7716,9 +7698,9 @@
    "code": "9b",
    "date": "2022-02-28",
    "opened": "",
-   "name": "Moscow CH",
-   "event": "Moscow",
-   "country": "RUS",
+   "name": "Turin CH",
+   "event": "Turin",
+   "country": "ITA",
    "surface": "IH",
    "draw": [
     48,
@@ -7754,9 +7736,9 @@
    "surface": "H",
    "draw": [
     128,
+    0,
     64,
-    64,
-    32
+    0
    ],
    "manager": "BMT360",
    "challenger": false
@@ -7779,22 +7761,6 @@
   },
   {
    "season": "2022",
-   "code": "11b",
-   "date": "2022-03-14",
-   "opened": "",
-   "name": "Concepcion CH",
-   "event": "Concepcion",
-   "country": "CHI",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "anny",
-   "challenger": true
-  },
-  {
-   "season": "2022",
    "code": "12a",
    "date": "2022-03-23",
    "opened": "",
@@ -7804,9 +7770,9 @@
    "surface": "H",
    "draw": [
     128,
+    0,
     64,
-    64,
-    32
+    0
    ],
    "manager": "Randy",
    "challenger": false
@@ -7816,23 +7782,7 @@
    "code": "13a",
    "date": "2022-03-28",
    "opened": "",
-   "name": "Marbella CH*",
-   "event": "Marbella",
-   "country": "ESP",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "Shahrastani1986",
-   "challenger": true
-  },
-  {
-   "season": "2022",
-   "code": "13b",
-   "date": "2022-03-28",
-   "opened": "",
-   "name": "Lugano CH",
+   "name": "Lugano CH*",
    "event": "Lugano",
    "country": "SUI",
    "surface": "IH",
@@ -7840,7 +7790,7 @@
     48,
     24
    ],
-   "manager": "dinkulpus",
+   "manager": "Shahrastani1986",
    "challenger": true
   },
   {
@@ -7878,22 +7828,6 @@
    ],
    "manager": "dinkulpus",
    "challenger": false
-  },
-  {
-   "season": "2022",
-   "code": "14c",
-   "date": "2022-04-04",
-   "opened": "",
-   "name": "Murcia CH",
-   "event": "Murcia",
-   "country": "ESP",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "Normand",
-   "challenger": true
   },
   {
    "season": "2022",
@@ -7940,9 +7874,9 @@
    "surface": "CL",
    "draw": [
     64,
+    16,
     32,
-    32,
-    16
+    0
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -7960,7 +7894,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": false
@@ -8148,9 +8082,9 @@
    "surface": "CL",
    "draw": [
     128,
+    0,
     64,
-    64,
-    32
+    0
    ],
    "manager": "Normand",
    "challenger": false
@@ -8200,7 +8134,7 @@
     32,
     16,
     16,
-    8
+    2
    ],
    "manager": "NDee",
    "challenger": false
@@ -8268,9 +8202,9 @@
    "surface": "G",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Shahrastani1986",
    "challenger": false
@@ -8354,9 +8288,9 @@
    "surface": "G",
    "draw": [
     128,
+    0,
     64,
-    64,
-    32
+    0
    ],
    "manager": "Normand",
    "challenger": false
@@ -8431,6 +8365,22 @@
   },
   {
    "season": "2022",
+   "code": "28c",
+   "date": "2022-07-11",
+   "opened": "",
+   "name": "Iasi CH",
+   "event": "Iasi",
+   "country": "ROU",
+   "surface": "CL",
+   "draw": [
+    48,
+    24
+   ],
+   "manager": "anny",
+   "challenger": true
+  },
+  {
+   "season": "2022",
    "code": "29a",
    "date": "2022-07-18",
    "opened": "",
@@ -8458,44 +8408,12 @@
    "surface": "CL",
    "draw": [
     32,
+    32,
     16,
-    16,
-    8
+    16
    ],
    "manager": "anny",
    "challenger": false
-  },
-  {
-   "season": "2022",
-   "code": "29c",
-   "date": "2022-07-18",
-   "opened": "",
-   "name": "Iasi CH",
-   "event": "Iasi",
-   "country": "ROU",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "anny",
-   "challenger": true
-  },
-  {
-   "season": "2022",
-   "code": "29d",
-   "date": "2022-07-18",
-   "opened": "",
-   "name": "Trieste CH",
-   "event": "Trieste",
-   "country": "ITA",
-   "surface": "CL",
-   "draw": [
-    48,
-    24
-   ],
-   "manager": "alejan_milos",
-   "challenger": true
   },
   {
    "season": "2022",
@@ -8508,9 +8426,9 @@
    "surface": "H",
    "draw": [
     32,
+    0,
     16,
-    16,
-    8
+    0
    ],
    "manager": "Randy",
    "challenger": false
@@ -8526,9 +8444,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "alejan_milos",
    "challenger": false
@@ -8544,9 +8462,9 @@
    "surface": "CL",
    "draw": [
     32,
+    8,
     16,
-    16,
-    8
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": false
@@ -8564,7 +8482,7 @@
     64,
     32,
     32,
-    16
+    2
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -8582,7 +8500,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "tommyboy0515",
    "challenger": false
@@ -8700,9 +8618,9 @@
    "surface": "H",
    "draw": [
     128,
+    8,
     64,
-    64,
-    32
+    0
    ],
    "manager": "anny",
    "challenger": false
@@ -8736,7 +8654,7 @@
     48,
     24
    ],
-   "manager": "dinkulpus",
+   "manager": "Randy",
    "challenger": true
   },
   {
@@ -8802,7 +8720,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "Snowwy",
    "challenger": false
@@ -8836,7 +8754,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "NDee",
    "challenger": false
@@ -8854,7 +8772,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": false
@@ -8872,7 +8790,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "BMT360",
    "challenger": false
@@ -8942,7 +8860,7 @@
     32,
     16,
     16,
-    8
+    4
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -8960,7 +8878,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "kingroger",
    "challenger": false
@@ -8994,7 +8912,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": false
@@ -9012,7 +8930,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "Normand",
    "challenger": false
@@ -9028,9 +8946,9 @@
    "surface": "H",
    "draw": [
     32,
+    4,
     16,
-    16,
-    8
+    0
    ],
    "manager": "dinkulpus",
    "challenger": false
@@ -9048,7 +8966,7 @@
     32,
     16,
     16,
-    8
+    0
    ],
    "manager": "anny",
    "challenger": false
@@ -9118,7 +9036,7 @@
     48,
     24
    ],
-   "manager": "BMT360",
+   "manager": "Randy",
    "challenger": true
   },
   {
@@ -9219,7 +9137,7 @@
   },
   {
    "season": "2022",
-   "code": "47b",
+   "code": "47a",
    "date": "2022-11-21",
    "opened": "",
    "name": "Temuco CH",
@@ -9235,7 +9153,7 @@
   },
   {
    "season": "2022",
-   "code": "47c",
+   "code": "47b",
    "date": "2022-11-21",
    "opened": "",
    "name": "Yokkaichi CH",
@@ -9251,7 +9169,7 @@
   },
   {
    "season": "2022",
-   "code": "48b",
+   "code": "48a",
    "date": "2022-11-28",
    "opened": "",
    "name": "Maia CH",
@@ -9267,7 +9185,7 @@
   },
   {
    "season": "2022",
-   "code": "48c",
+   "code": "48b",
    "date": "2022-11-28",
    "opened": "",
    "name": "Maspalomas CH",
@@ -9561,7 +9479,7 @@
     16,
     4
    ],
-   "manager": "nachotuerto",
+   "manager": "cowgomoo239",
    "challenger": false
   },
   {
@@ -10011,7 +9929,7 @@
     16,
     0
    ],
-   "manager": "dinkulpus",
+   "manager": "anny",
    "challenger": true
   },
   {
@@ -10227,7 +10145,7 @@
     8,
     0
    ],
-   "manager": "dinkulpus",
+   "manager": "Randy",
    "challenger": true
   },
   {
@@ -10317,7 +10235,7 @@
     32,
     0
    ],
-   "manager": "NDee",
+   "manager": "dinkulpus",
    "challenger": true
   },
   {
@@ -10497,7 +10415,7 @@
     32,
     16
    ],
-   "manager": "Lazyking",
+   "manager": "supertom",
    "challenger": false
   },
   {
@@ -11151,6 +11069,24 @@
    "opened": "",
    "name": "Forli CH",
    "event": "Forli",
+   "country": "ITA",
+   "surface": "IH",
+   "draw": [
+    64,
+    0,
+    16,
+    2
+   ],
+   "manager": "dinkulpus",
+   "challenger": true
+  },
+  {
+   "season": "2021",
+   "code": "49a",
+   "date": "2021-12-06",
+   "opened": "",
+   "name": "Forli 2 CH",
+   "event": "Forli 2",
    "country": "ITA",
    "surface": "IH",
    "draw": [
@@ -56243,7 +56179,10 @@
   "2021|Rio de Janeiro|Singles|Main|R32|supertom",
   "2021|Rio de Janeiro|Singles|Main|R32|anny",
   "2021|Tulln|Singles|Main|R32|gux",
-  "2023|Astana|Singles|Qualifying|QR2|björki"
+  "2023|Astana|Singles|Qualifying|QR2|björki",
+  "2022|Lyon|Doubles|Main|R16|twice-freshi / szymon",
+  "2025|Bratislava|Doubles|Main|QF|andrepeixe / noah2",
+  "2025|Bratislava|Doubles|Main|QF|mcbax / slice and dice"
  ],
  "countryChecks": [
   {
@@ -57171,6 +57110,21 @@
     "ThomieK"
    ],
    "score": "2-1"
+  },
+  {
+   "season": "2022",
+   "event": "ATP Cup",
+   "team": "CHN",
+   "players": [
+    "Shaddad",
+    "chenhw"
+   ],
+   "runnerUp": "RUS",
+   "beat": [
+    "Hidalgo",
+    "doghater"
+   ],
+   "score": "3-0"
   }
  ],
  "teamGroups": [
@@ -59278,6 +59232,129 @@
        "players": [
         "RHB1993",
         "Euroquitter"
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "season": "2022",
+   "event": "ATP Cup",
+   "source": "posted results",
+   "groups": [
+    {
+     "name": "Group 1",
+     "teams": [
+      {
+       "team": "FRA",
+       "name": "France",
+       "players": [
+        "Normand",
+        "supertom"
+       ]
+      },
+      {
+       "team": "USA",
+       "name": "United States",
+       "players": [
+        "BMT360",
+        "Hellcat"
+       ]
+      },
+      {
+       "team": "LAT",
+       "name": "Latvia",
+       "players": [
+        "72Winners",
+        "Latvian"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group 2",
+     "teams": [
+      {
+       "team": "CHN",
+       "name": "China",
+       "players": [
+        "chenhw",
+        "Shaddad"
+       ]
+      },
+      {
+       "team": "GER",
+       "name": "Germany",
+       "players": [
+        "Herzeleid",
+        "Kirilenko-Fan"
+       ]
+      },
+      {
+       "team": "ARG",
+       "name": "Argentina",
+       "players": [
+        "Ezequiel Pereyra",
+        "rjd"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group 3",
+     "teams": [
+      {
+       "team": "RUS",
+       "name": "Russia",
+       "players": [
+        "doghater",
+        "Hidalgo"
+       ]
+      },
+      {
+       "team": "NED",
+       "name": "Netherlands",
+       "players": [
+        "Himalaya",
+        "PDK"
+       ]
+      },
+      {
+       "team": "CAN",
+       "name": "Canada",
+       "players": [
+        "Jaker",
+        "Snowwy"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "Group 4",
+     "teams": [
+      {
+       "team": "EGY",
+       "name": "Egypt",
+       "players": [
+        "abollo",
+        "batates"
+       ]
+      },
+      {
+       "team": "GBR",
+       "name": "Great Britain",
+       "players": [
+        "guitarra",
+        "Shahrastani1986"
+       ]
+      },
+      {
+       "team": "BRA",
+       "name": "Brazil",
+       "players": [
+        "Liedson_CH",
+        "Murata-BR"
        ]
       }
      ]
