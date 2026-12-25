@@ -36446,7 +36446,9 @@
     8
    ],
    "manager": "abollo",
-   "challenger": true
+   "challenger": true,
+   "stoppedAt": "SF",
+   "stoppedWhy": "rain"
   },
   {
    "season": "2011",
@@ -55342,6 +55344,10 @@
   {
    "from": "robus",
    "to": "robuś"
+  },
+  {
+   "from": "bhf-db",
+   "to": "el legenda"
   }
  ],
  "countryAccepted": [
@@ -56805,6 +56811,44 @@
   "maxmirnyi|ARG",
   "mr brightside|GBR",
   "ufokart|RUS"
+ ],
+ "countryUnknown": [
+  "disqualified",
+  "david yokoviss",
+  "el legenda",
+  "prettypimpin",
+  "taavi191",
+  "tenerife1922",
+  "yayomassa",
+  "agape",
+  "barneypassense",
+  "bjonte",
+  "canas",
+  "dcirone",
+  "frelmander",
+  "jtammer",
+  "l james",
+  "pogok",
+  "raphsalmi",
+  "zacklray",
+  "alcazarr",
+  "cervantes",
+  "charanbv",
+  "courtsider",
+  "din123",
+  "drifter10149",
+  "foger rederer",
+  "freestyler",
+  "ghost player",
+  "grigor dimitrov",
+  "hian",
+  "keanogoals",
+  "mortend",
+  "polmonleon",
+  "rymaruk",
+  "spikey52489",
+  "saumon",
+  "stroszek"
  ],
  "teamTitles": [
   {
@@ -61313,7 +61357,7 @@
   },
   {
    "key": "wwt",
-   "country": "BLR"
+   "country": "BEL"
   },
   {
    "key": "1987518lpf",
@@ -61955,6 +61999,10 @@
   {
    "key": "robuś",
    "name": "robuś"
+  },
+  {
+   "key": "el legenda",
+   "name": "El Legenda"
   }
  ]
 }

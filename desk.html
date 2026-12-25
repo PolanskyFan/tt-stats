@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
 <title>Results Desk — editor</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -288,6 +289,7 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
     <button data-view="rankings" aria-selected="false">Singles Rankings</button>
     <button data-view="drankings" aria-selected="false">Doubles Rankings</button>
     <button data-view="game" aria-selected="false">The Game</button>
+    <button data-view="ours" aria-selected="false" data-edit>Our Rankings</button>
     <button data-view="issues" aria-selected="false" data-edit>Issues<span class="pill" id="pillIssues"></span></button>
     <span class="modeflag" id="modeFlag"></span>
   </nav>
@@ -457,6 +459,7 @@ Matches Remaining: 0
   <!-- CALENDAR ------------------------------------------------------- -->
   <section class="view" id="v-home"><div id="homeMount"></div></section>
   <section class="view" id="v-season"><div id="seasonMount"></div></section>
+  <section class="view" id="v-year"><div id="yearMount"></div></section>
   <section class="view" id="v-live"><div id="liveMount"></div></section>
   <section class="view" id="v-game"><div id="gameMount"></div></section>
   <section class="view" id="v-records"><div id="recordsMount"></div></section>
@@ -543,23 +546,20 @@ Matches Remaining: 0
   </section>
 
   <!-- TITLES ----------------------------------------------------------- -->
-  <section class="view" id="v-titles">
-    <p class="lede">Winner, finalist and both semi-finalists for every event, singles and doubles.</p>
-    <div class="controls">
-      <div class="field grow"><label for="ttQ">Search</label>
-        <input type="text" id="ttQ" placeholder="Event or player…"></div>
-      <div class="field"><label>&nbsp;</label>
-        <button class="btn" id="btnTtcsv">Download CSV</button></div>
-    </div>
-    <div class="tablescroll"><table><thead><tr id="ttHead"></tr></thead><tbody id="ttBody"></tbody></table></div>
-    <div class="empty" id="ttEmpty"><strong>No finished events yet</strong>Titles appear once an event has a final.</div>
-  </section>
+  <section class="view" id="v-titles"><div id="titlesMount"></div></section>
 
   <!-- RANKINGS --------------------------------------------------------- -->
   <section class="view" id="v-rankings"><div id="rankMount"></div></section>
 
   <!-- DOUBLES RANKINGS -------------------------------------------------- -->
   <section class="view" id="v-drankings"><div id="drankMount"></div></section>
+
+  <!-- OUR RANKINGS (ranks.js, this page only) --------------------------- -->
+  <section class="view" id="v-ours">
+    <p class="lede">The rankings worked out from the results on the site, beside the lists as posted.
+      Only this page has it, and nothing here is saved or published.</p>
+    <div id="oursMount"></div>
+  </section>
 
   <!-- ISSUES ----------------------------------------------------------- -->
   <section class="view" id="v-issues">
@@ -569,8 +569,9 @@ Matches Remaining: 0
   </section>
 
 </div>
-<script src="app.js?v=2026-12-24r"></script>
+<script src="app.js?v=2026-12-25c"></script>
 <script src="live.js?v=2026-12-23g"></script>
+<script src="ranks.js?v=2026-12-24a"></script>
 
 <script>
 /* ==================================================================

@@ -1,0 +1,12 @@
+{
+ "format": "tt-hall/1",
+ "note": "The Hall of Fame's rules, edited by hand; the desk never saves this file. The site works out who is in from the results. points: what a title is worth (big = Grand Slam or ATP Finals; doubles = the share each partner gets of a doubles title). mark and seasons: what a player needs. pairMark: what a pair needs, with doubles titles at full value. tournaments or years: what a builder needs. vote: who can be voted in, once they haven't played for 'away' seasons and have at least 'points'. voted: people voted in, one entry each, e.g. {\"name\": \"somebody\", \"class\": \"2027\", \"votes\": 21, \"note\": \"why\"}; a pair is \"A/B\"; add \"kind\": \"builder\" for a builder.",
+ "points": {"big": 4, "masters": 2, "atp": 1, "doubles": 0.5},
+ "mark": 30,
+ "seasons": 10,
+ "pairMark": 30,
+ "tournaments": 100,
+ "years": 10,
+ "vote": {"away": 3, "points": 15},
+ "voted": []
+}

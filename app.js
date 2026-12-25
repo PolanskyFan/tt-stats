@@ -1268,10 +1268,12 @@ function deriveIssues(){
 /* Players with no country at all — every row they're in left it blank and
    no ranking list gives one. They don't conflict with anything, so they'd
    never show up under "Conflicting countries"; this lists them so a code can
-   be typed in. Saving pins it, the same as choosing a code for a conflict. */
+   be typed in. Saving pins it, the same as choosing a code for a conflict.
+   "Unknown" is the other answer: nobody knows, so stop asking. */
+const NO_COUNTRY_OK = new Set();
 function deriveNoCountry(){
   const want=new Map();
-  for(const e of REG.values()) if(!e.country) want.set(e.key,{e, n:0, seasons:new Set(), events:new Set()});
+  for(const e of REG.values()) if(!e.country && !NO_COUNTRY_OK.has(e.key)) want.set(e.key,{e, n:0, seasons:new Set(), events:new Set()});
   if(!want.size) return [];
   const see=(name,r)=>{ const it=want.get(keyOf(String(name).trim())); if(!it) return;
     it.n++; it.seasons.add(r.season||"?"); it.events.add(r.event); };
@@ -2608,7 +2610,7 @@ const PLAYER_COLS = [
 ];
 
 const TEAM_COLS = [
-  {k:"team",h:"Team",render:r=>nameLinks(r.team,"Doubles"), csv:r=>r.team},
+  {k:"team",h:"Team",render:r=>teamLink(r.team), csv:r=>r.team},
   LAST_COL,
   ...RECORD_COLS, ...PICK_COLS, ...QUALIFYING_COLS, ...SURFACE_COLS,
   LAST_TITLE_COL
@@ -2645,24 +2647,6 @@ const teamLevel   = () => val("tLevel") || "atp";
 const teamView    = () => val("tView") || "teams";
 const playerCols  = () => colsFor(PLAYER_COLS, playerLevel(), val("pSurf"), yearSpan("pFrom","pTo"));
 const teamCols    = () => colsFor(teamView()==="players" ? DPLAYER_COLS : TEAM_COLS, teamLevel(), val("tSurf"), yearSpan("tFrom","tTo"));
-
-const TITLE_COLS = [
-  {k:"event",h:"Event",render:r=>{
-      const b=document.createElement("button"); b.className="linkish"; b.textContent=r.event;
-      b.addEventListener("click",()=>showEvent(r.event, r.season)); return b;
-    }, csv:r=>r.event},
-  {k:"season",h:"Season",cls:"mono"},
-  {k:"surface",h:"Surface",render:r=>r.surface
-    ? `<span class="surf ${esc(r.surface)}">${esc(r.surface)}</span> ${esc(SURFACE_NAME[r.surface]||"")}`
-    : "\u2014", csv:r=>SURFACE_NAME[r.surface]||""},
-  {k:"sWinner",h:"Singles Winner",cls:"win",
-    render:r=>r.sWinner?nameLinks(r.sWinner,"Singles"):"\u2014", csv:r=>r.sWinner}, {k:"sFinalist",h:"Singles Finalist"},
-  {k:"sSF1",h:"Singles SF",cls:"dim"}, {k:"sSF2",h:"Singles SF",cls:"dim"},
-  {k:"dWinner",h:"Doubles Winner",cls:"win",
-    render:r=>r.dWinner?nameLinks(r.dWinner,"Doubles"):"\u2014", csv:r=>r.dWinner}, {k:"dFinalist",h:"Doubles Finalist"},
-  {k:"dSF1",h:"Doubles SF",cls:"dim"}, {k:"dSF2",h:"Doubles SF",cls:"dim"}
-];
-
 
 /* ==================================================================
    RANKINGS
@@ -3655,8 +3639,10 @@ on("btnCal","click",()=>{
   const before=CALENDAR.length;
   /* A row pasted again keeps the event name it already had, which may have
      been set by hand to keep it apart from another tournament. */
-  const had=new Map(CALENDAR.map(c=>[c.season+"|"+c.code+"|"+c.name, c.event]));
-  rows.forEach(r=>{ const e=had.get(r.season+"|"+r.code+"|"+r.name); if(e) r.event=e; });
+  const had=new Map(CALENDAR.map(c=>[c.season+"|"+c.code+"|"+c.name, c]));
+  rows.forEach(r=>{ const c=had.get(r.season+"|"+r.code+"|"+r.name); if(!c) return;
+    if(c.event) r.event=c.event;
+    if(c.stoppedAt){ r.stoppedAt=c.stoppedAt; if(c.stoppedWhy) r.stoppedWhy=c.stoppedWhy; } });
   /* a replaced row keeps its place in the file; new ones go at the end */
   const slot=r=>r.season+"|"+r.code, put=new Set();
   CALENDAR = CALENDAR.flatMap(c=>{ const k=slot(c); if(!incoming.has(k)) return [c];
@@ -3962,7 +3948,7 @@ function calRow(c, w, el){
     if(won.cup) row.append(el("span","cw cup",el("span","ph","Winners "),won.cup));
     else {
       const cell=(m,disc,none)=>m ? el("span","cw",el("span","ph",disc+" "),nameLinks(calWon(m),disc)) : el("span","cw dim",...(none?[none]:[]));
-      row.append(cell(won.s,"Singles",blank||(won.d?"\u2014":"no final on the site")), cell(won.d,"Doubles",won.s?"\u2014":""));
+      row.append(cell(won.s,"Singles",blank||(won.d?"\u2014":stopNote(c)||"no final on the site")), cell(won.d,"Doubles",won.s?"\u2014":""));
     }
   }
   const mg=el("span","cm");
@@ -4654,7 +4640,7 @@ function championRun(event, season, disc, all, t){
   const say=[], seed=String(fin.winnerSeed||"").trim(), rank=evRank(fin,"winner"); if(seed) say.push(isQ(seed)?"a qualifier":isLL(seed)?"a lucky loser":seedNum(seed)?`seeded ${seedNum(seed)}`:seed); if(rank && !dbl) say.push(`ranked #${rank}`);
   let count=""; if(msAllLoaded()){ const ix=seasonIndex(), ty=ix.typeOf(fin), mine=ix.finals.filter(m=>m.disc===disc && titleFinal(m) && ix.typeOf(m)===ty && idOf(m.winner,disc)===k), n=mine.indexOf(fin)+1, here=t ? mine.slice(0,n).filter(m=>t.rows.some(r=>r.event===m.event && r.season===m.season)).length : 0;
     if(n) count=`${ordinal(n)} ${ty==="ch"?"Challenger":"ATP"} title${dbl?" as a pair":""}${t && t.rows.length>1 && here>1 ? `, ${ordinal(here)} here` : ""}`; }
-  const p=rkEl("p","rnote evrun"); p.append(nameLinks(sideOf(fin,"winner"),disc), (say.length?", "+say.join(", "):"")+(count?` \u00b7 ${count}`:""));
+  const p=rkEl("p","rnote evrun"); p.append(dbl ? teamLink(sideOf(fin,"winner")) : nameLinks(sideOf(fin,"winner"),disc), (say.length?", "+say.join(", "):"")+(count?` \u00b7 ${count}`:""));
   const tab=tableOf([{k:"r",h:"Round",cls:"rnd",render:r=>esc(r.m.stage==="Main"?r.m.round:"RR")},
     {k:"o",h:"Opponent",render:r=>{ const s=r.won?"loser":"winner", w=rkEl("span",""); if(r.m.isBye || isByeSide(r.m[s])) return '<span class="dim">bye</span>'; const g=evTag(r.m[s+"Seed"]); if(!r.won) w.append(rkEl("span","dim","lost to ")); if(g) w.append(rkEl("span","dim",g)); w.append(nameLinks(sideOf(r.m,s),disc)); const n=evRank(r.m,s); if(n && !dbl) w.append(rkEl("span","dim"," #"+n)); return w; }},
     {k:"s",h:"Score",cls:"mono",render:r=>{ if(r.m.isBye) return ""; const x=evScore(r.m); return esc(r.won ? x : x.replace(/(\d+)\u2013(\d+)/g,"$2\u2013$1")); }}], rows);
@@ -4828,7 +4814,7 @@ function renderEvent(){
   } else {
     const sides=d=>new Set(ms.filter(m=>m.disc===d).flatMap(m=>[m.winner,m.loser]).filter(s=>!isByeSide(s)).map(s=>idOf(s,d))).size, a=sides("Singles"), b=sides("Doubles"), q=real.filter(m=>m.stage==="Qualifying").length;
     evTiles(mount,[...["Singles","Doubles"].map(d=>{ const f=real.find(m=>m.disc===d && m.stage==="Main" && m.round==="F"); if(!f && ex) return null; const s=f?evScore(f):"";
-        return [`${d} champion${d==="Doubles"?"s":""}${ex?" (exhibition)":""}`, f?sideOf(f,"winner"):"\u2014", f?`beat ${sideOf(f,"loser")}${s?" "+s:""}`:"no final on the site"]; }),
+        return [`${d} champion${d==="Doubles"?"s":""}${ex?" (exhibition)":""}`, f?sideOf(f,"winner"):"\u2014", f?`beat ${sideOf(f,"loser")}${s?" "+s:""}`:stopNote(c)||"no final on the site"]; }),
       ["Entries", [a?`${a} players`:"", b?`${b} teams`:""].filter(Boolean).join(", "), /Finals$/.test(event) ? "in the groups" : "qualifying included", true],
       ["Matches", real.length.toLocaleString(), !q ? "main draws" : /Finals$/.test(event) ? q+" in the round robin" : q+" in qualifying", true]]);
   }
@@ -5027,7 +5013,7 @@ function mtfTourney(t, disc){
   } else {
     const st=tourneyStats(t, disc), multi=t.id==="Canada" || t.id==="Olympics";
     list("Champions", past.map(r=>{ const m=st.finals.get(r.event+"|"+r.season);
-      return `${r.season}${multi?" ("+r.cal.name.replace(/ \d+$/,"")+")":""}: ${m ? `${sideOf(m,"winner")} d. ${sideOf(m,"loser")} ${seasonScore(m)}`.trim() : "not on the site"}`; }));
+      return `${r.season}${multi?" ("+r.cal.name.replace(/ \d+$/,"")+")":""}: ${m ? `${sideOf(m,"winner")} d. ${sideOf(m,"loser")} ${seasonScore(m)}`.trim() : stopNote(r.cal)||"not on the site"}`; }));
     const years=x=>x.map(r=>r.season).sort().join(", ");
     const titles=(head,l)=>list(head, l.filter(x=>x.titles.length>1)
       .sort((a,b)=>b.titles.length-a.titles.length || b.lost.length-a.lost.length || b.w-a.w || a.name.localeCompare(b.name))
@@ -5155,8 +5141,10 @@ async function picPaint(make){
 /* the headline figures come from the page itself, so the two always agree */
 const PIC_TILES = ["Record","Win rate","Titles","Career high","Ranking","season","Longest run","Best win","Picks vs average",
   "Awards","Finals lost","Semis lost","Team titles"];
+const PIC_PAIR = ["Record","Win rate","Titles","Big titles","season","Longest run","Finals lost","Tournaments","Picks vs average","Awards","Semis lost"];
 const PIC_WORTH = {F:.6, SF:.36, QF:.18, R16:.09, R32:.045};
-function picBest(name, disc, ms){
+/* every tournament of these matches with how it went, the biggest first */
+function bestResults(name, disc, ms){
   const ix=tlIndex(), by=new Map();
   ms.forEach(m=>{ if(m.stage!=="Main" || allOnly(m.event)) return;
     const k=m.event+"|"+m.season; if(!by.has(k)) by.set(k,[]); by.get(k).push(m); });
@@ -5165,29 +5153,23 @@ function picBest(name, disc, ms){
     const r=tlResult(list, name, ix, k+"|"+disc, yef);
     return {event:m0.event, season:m0.season, date:(calFor(m0.event,m0.season)||{}).date||"", label:r.label, m:r.m,
       worth:tier*(r.label==="W" ? 1 : PIC_WORTH[r.label]||.01)};
-  }).sort((a,b)=>b.worth-a.worth || String(b.season).localeCompare(String(a.season)) || b.date.localeCompare(a.date)).slice(0,6);
+  }).sort((a,b)=>b.worth-a.worth || String(b.season).localeCompare(String(a.season)) || b.date.localeCompare(a.date));
 }
-function playerPicture(name, disc, ms, cards, hist){
-  const yrs=[...new Set(ms.map(m=>m.season))].filter(s=>/^\d{4}$/.test(s)).sort(), last=seasonRows(name, disc)[0];
-  const have=new Map(cards.map(c=>[c[0],c]));
+const picBest = (name, disc, ms) => bestResults(name, disc, ms).slice(0,6);
+function playerPicture(F, cards){
+  const {name, disc, level, ms, hist}=F, yrs=F.seasons, last=seasonRows(name, ms)[0], have=new Map(cards.map(c=>[c[0],c]));
   if(last && /^\d{4}$/.test(last.season)) have.set("season", [last.season+" season", `${last.w}\u2013${last.l}`,
-    last.titles ? `${last.titles} ${last.titles===1?"title":"titles"} from ${last.events} ${last.events===1?"tournament":"tournaments"}`
-      : `${last.events} ${last.events===1?"tournament":"tournaments"}`]);
-  const run=longestStreak(name, disc), bw=bestWin(name, disc), t=have.get("Titles");
-  if(t && t[2]) have.set("Titles", [t[0], t[1], "latest: "+t[2]]);
-  if(have.has("Longest run") && run.from) have.set("Longest run", ["Longest run", run.length+" wins",
-    `${run.from.event}${run.from.season!==run.to.season?" "+run.from.season:""} to ${run.to.event} ${run.to.season}`]);
-  if(bw) have.set("Best win", ["Best win", "#"+bw.rank, `${bw.over}, ${bw.event} ${bw.season}`]);
+    last.titles ? `${pfCount(last.titles,"title")} from ${pfCount(last.events,"main draw")}` : pfCount(last.events,"main draw")]);
   if(have.has("Picks vs average")) have.set("Picks vs average", ["Picks vs average", have.get("Picks vs average")[1], "right picks against the rest of the round"]);
-  let tiles=PIC_TILES.filter(k=>have.has(k)).map(k=>have.get(k)).slice(0,9);
+  let tiles=(F.pair ? PIC_PAIR : PIC_TILES).filter(k=>have.has(k)).map(k=>have.get(k)).slice(0,9);
   tiles=tiles.slice(0, tiles.length-tiles.length%3);
-  const best=picBest(name, disc, ms), ctry=canonCountry(name);
+  const best=picBest(name, disc, ms), ctry=F.pair ? "" : canonCountry(name);
   const graph=hist.length>1 && hist.every(h=>h.date), TH=190, dbl=disc==="Doubles", RH=dbl?88:58, GH=290;
   const rowsOf=Math.ceil(tiles.length/3);
   const height=rowsOf*TH + (graph?70+GH:0) + (best.length?74+best.length*RH:0);
   const RES={W:"Won", F:"Final", SF:"Semifinal", QF:"Quarterfinal", RR:"Round robin"};
   return picSheet({
-    eyebrow:`${disc} \u00b7 ${yrs.length>1?yrs[0]+"\u2013"+yrs[yrs.length-1]:yrs[0]||""}`, title:name, titleSize:132, side:ctry?130:0, height,
+    eyebrow:`${F.pair?"Doubles pair":disc} \u00b7 ${level==="all"?"":pfLevelSays[level]+" \u00b7 "}${yrs.length>1?yrs[0]+"\u2013"+yrs[yrs.length-1]:yrs[0]||""}`, title:pfSays(name), titleSize:F.pair?112:132, side:ctry?130:0, height,
     beside:(c,x,w,y)=>{ if(ctry) picText(c, ctry, x+w, y, {font:PIC.mono(44), color:PIC.slate, align:"right"}); },
     body:(c,x,top,w)=>{
       let y=top;
@@ -5510,8 +5492,10 @@ function tourneyStats(t, disc){
   const blanks=t.rows.filter(r=>!seen.has(r.event+"|"+r.season) && r.cal.date && r.cal.date<=today)
     .sort((a,b)=>a.cal.date.localeCompare(b.cal.date));
   const blankAfter=(from,to)=>blanks.find(r=>r.cal.date>matchDate(from) && (!to || r.cal.date<matchDate(to)));
+  /* still in when the tournament was cancelled: the round it stopped at is how far they got */
+  const LEVEL={F:0,SF:1,QF:2,R16:3,R32:4}, stopped=m=>{ const at=keys.get(m.event+"|"+m.season).cal.stoppedAt; return m.stage==="Main" && at && LEVEL[at]===m.level-1 ? at : ""; };
   ms.forEach(m=>{
-    const ed=m.event+"|"+m.season, fin=m.stage==="Main" && titleFinal(m);
+    const ed=m.event+"|"+m.season, fin=m.stage==="Main" && titleFinal(m), stop=stopped(m);
     if(fin) finals.set(ed, m);
     [["winner",true],["loser",false]].forEach(([side,won])=>{
       if(isByeSide(m[side])) return;
@@ -5524,8 +5508,8 @@ function tourneyStats(t, disc){
         const e=get(map,k,name);
         e.editions.add(ed); e[won?"w":"l"]++;
         if(fin) (won?e.titles:e.lost).push(keys.get(ed));
-        const lv = m.stage!=="Main" ? 50 : fin && won ? -1 : won ? 98 : m.level;   // F is level 0, SF 1
-        if(lv<e.best){ e.best=lv; e.bestRound = m.stage!=="Main" ? "Round robin" : m.round; }
+        const lv = m.stage!=="Main" ? 50 : fin && won ? -1 : won ? (stop ? LEVEL[stop] : 98) : m.level;   // F is level 0, SF 1
+        if(lv<e.best){ e.best=lv; e.bestRound = m.stage!=="Main" ? "Round robin" : won && stop || m.round; }
         if(!isSide) return;
         if(e.run){ const gap=blankAfter(e.run.to, m); if(gap){ e.run.gap=gap; e.run=null; } }
         if(won){
@@ -5538,8 +5522,8 @@ function tourneyStats(t, disc){
           if(!tagged.has(tk)) tagged.set(tk,{name, row:keys.get(ed), as:"", lv:99, round:""});
           const g=tagged.get(tk);
           if(isQ(tag)) g.as="Qualifier"; else if(isLL(tag)) g.as="Lucky loser";
-          const at = fin && won ? -1 : won ? 98 : m.level;
-          if(at<g.lv){ g.lv=at; g.round=m.round; }
+          const at = fin && won ? -1 : won ? (stop ? LEVEL[stop] : 98) : m.level;
+          if(at<g.lv){ g.lv=at; g.round=won && stop || m.round; }
         }
       });
     });
@@ -5672,7 +5656,7 @@ function renderTourney(mount){
     if(ranked.length>1){ const m=ranked.reduce((a,b)=>rankNum(b.winnerRank)>rankNum(a.winnerRank)?b:a);
       cards.push(["Lowest-ranked champion", "#"+rankNum(m.winnerRank), `${canonName(m.winner)}, ${m.season}`]); }
   }
-  cards.push(["Matches", st.ms.length.toLocaleString(), `${TOURNEY_RR.test(t.id)?"with the round robin":"main draw"}, ${st.finals.size} of ${t.rows.filter(r=>(r.cal.date||"")<=today).length} finals on the site`]);
+  cards.push(["Matches", st.ms.length.toLocaleString(), `${TOURNEY_RR.test(t.id)?"with the round robin":"main draw"}, ${st.finals.size} of ${t.rows.filter(r=>(r.cal.date||"")<=today && !r.cal.stoppedAt).length} finals on the site`]);
   const grid=document.createElement("div"); grid.className="statgrid";
   cards.forEach(([k,v,note])=>{ const c=document.createElement("div"); c.className="stat";
     c.innerHTML=`<span class="k">${esc(k)}</span><span class="v" style="font-size:20px;line-height:1.25;overflow-wrap:anywhere">${esc(v)}</span>
@@ -5680,7 +5664,7 @@ function renderTourney(mount){
   mount.appendChild(grid);
 
   section("Champions");
-  const fin=r=>st.finals.get(r.event+"|"+r.season), score=r=>fin(r)?evScore(fin(r)):"", none=r=>(r.cal.date||"")>today?"not played yet":"not on the site";
+  const fin=r=>st.finals.get(r.event+"|"+r.season), score=r=>fin(r)?evScore(fin(r)):"", none=r=>(r.cal.date||"")>today?"not played yet":stopNote(r.cal)||"not on the site";
   const mgr=r=>{ const n=mgrName(r.cal.manager); return n ? evBtn(n, ()=>showManager(n)) : "\u2014"; }, rk=r=>fin(r)&&rankNum(fin(r).winnerRank)?"#"+rankNum(fin(r).winnerRank):"", place=r=>multi?r.cal.name.replace(/ \d+$/,""):"";
   const cols=[
     {k:"y",h:"Season",render:r=>yearLink(r),csv:r=>r.season},
@@ -5700,7 +5684,7 @@ function renderTourney(mount){
     evBtn("Download CSV", ()=>downloadCsv(cols, t.rows, file+".csv"), "btn sm"));
 
   const who=(h,asTeam)=>({k:"n",h,render:r=>{
-    if(asTeam) return nameLinks(r.name,"Doubles");
+    if(asTeam) return teamLink(r.name);
     const b=document.createElement("button"); b.className="linkish"; b.textContent=r.name;
     b.addEventListener("click",()=>showPlayer(r.name,disc)); return b; }});
   const titleTable=(head,list,asTeam)=>{
@@ -6175,7 +6159,7 @@ function h2hPair(mount, A, B){
   const now=new Map(((latestWeek(disc)||{}).list||[]).map(r=>[keyOf(r.name), r.rank]));
   const card=e=>{ const d=document.createElement("div"); d.className="nm"+(e.pair?" pair":""); d.appendChild(nameLinks(e.name,disc));
     const c=e.pair ? "" : canonCountry(e.name)||"", rk=e.pair ? "" : now.has(e.key) ? "#"+now.get(e.key)+" now" : "not ranked";
-    if(c||rk){ const sm=document.createElement("small"); sm.textContent=[c,rk].filter(Boolean).join(" \u00b7 "); d.appendChild(sm); } return d; };
+    if(c||rk||e.pair){ const sm=document.createElement("small"); if(e.pair) sm.append(teamLink(e.name,"their own page")); else sm.textContent=[c,rk].filter(Boolean).join(" \u00b7 "); d.appendChild(sm); } return d; };
   const sc=document.createElement("div"); sc.className="sc";
   sc.innerHTML=`<b class="a${s.aw>s.bw?" up":""}">${s.aw}</b><i>\u2013</i><b class="b${s.bw>s.aw?" up":""}">${s.bw}</b>`;
   head.append(card(A), sc, card(B));
@@ -6239,7 +6223,7 @@ function h2hPair(mount, A, B){
     const q=document.createElement("p"); q.className="h2hsay";
     q.append(`${w}\u2013${l} together, qualifying included, ${ys.length>1?`from ${ys[0]} to ${ys[ys.length-1]}`:`in ${ys[0]}`}. `
       +(ti.length ? `${ti.length} title${ti.length===1?"":"s"}: ${ti.slice().reverse().slice(0,6).map(x=>h2hAt(x.m)).join(", ")}${ti.length>6?` and ${ti.length-6} more`:""}. ` : "No titles. "));
-    q.append(link("See the team against everyone", {a:canonTeam(A.name+"/"+B.name), b:""})); mount.appendChild(q);
+    q.append(teamLink(A.name+"/"+B.name,"Their own page"), " \u00b7 ", link("the team against everyone", {a:canonTeam(A.name+"/"+B.name), b:""})); mount.appendChild(q);
   }
 }
 
@@ -6547,15 +6531,6 @@ function luckTable(season){
   return out.sort((a,b)=>a.pct-b.pct || a.event.localeCompare(b.event));
 }
 
-/* ==================================================================
-   PLAYER PROFILE
-   Everything about one player on a single page: record, surfaces,
-   titles, ranking, opponents and recent matches.
-   ================================================================== */
-/* year, type and open belong to the "Tournaments by year" section: the season
-   shown ("" is the latest), the event type, and which tournaments are unfolded. */
-const PROFILE = {name:null, disc:"Singles", year:"", type:"", open:new Set()};
-
 /* Player and tournament pages have no tab in the nav, so clicking a button
    that isn't there did nothing at all: the page rendered behind whatever you
    were already looking at. */
@@ -6586,296 +6561,576 @@ function openView(name){
   if(EDIT) refreshAll(); else refreshView();
 }
 
-function showPlayer(name, disc){
-  setHash(`player/${enc(canonName(name))}${disc&&disc!=="Singles"?"/"+enc(disc):""}`);
-  if(PROFILE.name!==canonName(name)){ PROFILE.year=""; PROFILE.type=""; PROFILE.open.clear(); }
-  PROFILE.name = canonName(name);
-  PROFILE.disc = disc || "Singles";
-  renderProfile();
-  openView("player");
-}
+/* ==================================================================
+   PLAYER PAGES
+   Everything about one person, singles or doubles, in parts: Overview,
+   Tournaments, Titles, Partners & rivals and Rankings. The Events choice is
+   the one on the Seasons and Records pages, and W–L is main-draw matches, so
+   the figures are those of the Players and Teams tabs; qualifying is given
+   beside it. The career story counts every level.
+     #player/Snowwy, #player/Snowwy/Doubles/all/titles, #player/Snowwy/2015
+   A doubles pair has the same page, for what they've done together:
+     #team/Jaker/Snowwy, #team/Jaker/Snowwy/all/titles
+   ================================================================== */
+const PF_PARTS = [["","Overview"],["tournaments","Tournaments"],["titles","Titles"],["rivals","Partners & rivals"],["rankings","Rankings"]];
+/* disc and level "" are the usual ones: singles if they play any, ATP events
+   if they've played any. year "" is the latest; open: the tournaments unfolded;
+   all: the lists shown in full. */
+const PROFILE = {name:null, disc:"", level:"", part:"", year:"", jump:false, open:new Set(), all:new Set()};
+const pfName = n => isPair(n) ? canonTeam(n) : canonName(n);
+const pfSays = n => recWide(n);                                       // "Jaker / Snowwy"
+const pfTwo  = pair => pair.split("/");
+const pfUsualDisc  = name => { if(isPair(name)) return "Doubles"; const ix=ycIndex(), k=keyOf(name); return ix.Singles.has(k) || !ix.Doubles.has(k) ? "Singles" : "Doubles"; };
+const pfUsualLevel = (name, disc) => playerMatches(name,disc).some(m=>eventType(m)==="atp") ? "atp" : "all";
+const pfLevelSays = {atp:"ATP events", ch:"Challengers", all:"all events"};
 
-/* Every match a player appears in, either alone or as part of a team. */
+/* Every match of somebody's, in playing order, on their own or in a team. A
+   pair ("Jaker/Snowwy") has only the matches they played with each other. */
 function playerMatches(name, disc){
-  const k=keyOf(name);
-  return MATCHES.filter(m=>{
-    if(m.disc!==disc || m.isBye) return false;
-    const inSide = s => disc==="Doubles"
-      ? String(m[s]).split("/").some(p=>keyOf(p.trim())===k)
-      : keyOf(m[s])===k;
-    return inSide("winner") || inSide("loser");
-  });
+  const l=(isPair(name) ? ycIndex().Teams.get(teamKeyOf(name)) : (ycIndex()[disc]||new Map()).get(keyOf(name))) || [];
+  return l.filter((x,i)=>!i || l[i-1].m!==x.m).map(x=>x.m);            // once, where a name is on both sides
 }
 const wonBy = (m, name) => {
+  if(isPair(name)) return teamKeyOf(m.winner)===teamKeyOf(name);
   const k=keyOf(name);
   return m.disc==="Doubles"
     ? String(m.winner).split("/").some(p=>keyOf(p.trim())===k)
     : keyOf(m.winner)===k;
 };
 
+/* ---- addresses ---- */
+function pfHash(){
+  const u=PROFILE, pair=isPair(u.name), disc=pair ? "Doubles" : u.disc||pfUsualDisc(u.name), p=pair ? ["team", ...pfTwo(u.name).map(enc)] : ["player", enc(u.name)];
+  if(disc!=="Singles" && !pair) p.push(disc);
+  if(u.level && u.level!==pfUsualLevel(u.name,disc)) p.push(u.level);
+  if(u.part==="tournaments" && u.year) p.push(u.year); else if(u.part) p.push(u.part);
+  return p.join("/");
+}
+/* what follows the name can come in any order: Doubles, atp/ch/all, a part, a year */
+function pfFromHash(name, rest){
+  const was=PROFILE.name, to={name:pfName(name), disc:"", level:"", part:"", year:""};
+  rest.forEach(x=>{ const s=String(x).toLowerCase();
+    if(s==="singles" || s==="doubles") to.disc=s==="singles"?"Singles":"Doubles";
+    else if(REC_LEVELS.some(l=>l[0]===s)) to.level=s;
+    else if(/^\d{4}$/.test(s)){ to.year=s; to.part="tournaments"; }
+    else if(s==="partners") to.part="rivals";
+    else if(PF_PARTS.some(p=>p[0]===s)) to.part=s; });
+  if(was!==to.name){ PROFILE.open.clear(); PROFILE.all.clear(); }
+  Object.assign(PROFILE, to, {jump:!!to.year && !PLACE.get(HERE)});            // a link to a year goes to that year
+}
+function showPlayer(name, disc, to){
+  if(PROFILE.name!==pfName(name)){ PROFILE.open.clear(); PROFILE.all.clear(); }
+  Object.assign(PROFILE, {name:pfName(name), disc:disc||"", level:"", part:"", year:""}, to);
+  setHash(pfHash()); openView("player");
+  scrollTo(0,0);
+}
+const showTeam = (pair, to) => showPlayer(pair, "Doubles", to);
+/* a pair as one link, to their own page */
+const teamLink = (raw, text) => isPair(raw) ? evBtn(text||pfSays(canonTeam(raw)), ()=>showTeam(raw)) : nameLinks(raw,"Doubles");
+/* another part, discipline or level of the page that's open */
+function pfGo(to){
+  const bar=document.querySelector("#playerMount .recbar"), stuck=bar && bar.getBoundingClientRect().top<=1;
+  Object.assign(PROFILE, to);
+  setHash(pfHash()); renderProfile();
+  const now=document.querySelector("#playerMount .recbar");
+  if(stuck && now){ now.style.position="static"; const y=now.getBoundingClientRect().top+scrollY; now.style.position=""; scrollTo(0,y); }
+}
+
+/* ---- words ---- */
+/* A score from one side: nothing for a 1–0, which only says who went through,
+   and the SRs where the picks were level. */
+const pfScore = (m, won) => { const t=seasonScore(m); return won ? t : t.replace(/(\d+)(\D?\u2013\D?)(\d+)/g,"$3$2$1"); };
+const pfKeep  = t => String(t).replace(/(\d)\u2013(\d)/g,"$1\u2060\u2013\u2060$2").replace(/SRs (\d)/g,"SRs\u00a0$1");           // on the page, a score isn't split over two lines
+const pfCount = (n, one, many) => `${n.toLocaleString()} ${n===1?one:many||one+"s"}`;
+const pfWhen  = m => `${evLabel(m.event,m.season)} ${m.season}`;
+const pfDraw  = m => isMainDraw(m) ? "Main" : "Qualifying";
+const pfEvent = (m, disc, text) => evBtn(text||evLabel(m.event,m.season), ()=>showEvent(m.event, m.season, disc, pfDraw(m)));
+const pfTier  = m => seasonTier(m.event, m.season, tlIndex());
+/* A line of the story: text, {n:name}, {m:match, t:text} for a tournament, or
+   {go, t} for anything else that opens. */
+const pfPart = (p, disc) => typeof p==="string" ? document.createTextNode(pfKeep(p)) : p.m ? rkEl("span","ssnw",pfEvent(p.m,disc,p.t)) : p.go ? evBtn(p.t,p.go) : nameLinks(p.n,p.d||disc);
+const pfText = parts => parts.map(p=>typeof p==="string" ? p : p.t || p.n).join("");
+
+/* ---- the career, at one level ---- */
+function pfFigures(name, disc, level){
+  const every=playerMatches(name,disc), ms=level==="all" ? every : every.filter(m=>eventType(m)===level), main=ms.filter(isMainDraw);
+  const W=new Set(ms.filter(m=>wonBy(m,name))), count=l=>{ const w=l.filter(m=>W.has(m)).length; return [w, l.length-w]; };
+  const fin=ms.filter(m=>m.stage==="Main" && titleFinal(m));
+  return {name, disc, level, pair:isPair(name), every, ms, main, W, rec:count(main), qual:count(ms.filter(m=>!isMainDraw(m))),
+    titles:newestFirst(fin.filter(m=>W.has(m))), finals:newestFirst(fin.filter(m=>!W.has(m))), semis:main.filter(m=>m.round==="SF" && !W.has(m)),
+    events:new Set(main.map(m=>m.event+"|"+m.season)).size, seasons:[...new Set(ms.map(m=>m.season))].filter(s=>/^\d{4}$/.test(s)).sort()};
+}
+/* the best win and the longest run (qualifying counts, as on the Records page) */
+function bestWin(name, ms){
+  let best=null;
+  newestFirst(ms).forEach(m=>{ const r=parseInt(m.loserRank,10); if(isNaN(r) || !wonBy(m,name)) return;
+    if(!best || r<best.rank) best={rank:r, over:sideOf(m,"loser"), event:m.event, season:m.season, round:m.round, m}; });
+  return best;
+}
+function longestStreak(name, ms){
+  let run=0, best=0, from=null, bestFrom=null, bestTo=null, prevYr=null;
+  inOrder(ms).forEach(m=>{
+    const yr=parseInt(m.season,10);
+    if(seasonGap(prevYr, yr)) run=0;
+    if(!isNaN(yr)) prevYr=yr;
+    if(!wonBy(m,name)){ run=0; return; }
+    if(!run) from=m;
+    if(++run>best){ best=run; bestFrom=from; bestTo=m; }
+  });
+  return {length:best, from:bestFrom, to:bestTo};
+}
+const pfRun = (a,b) => a.event===b.event && a.season===b.season ? pfWhen(a) : a.season===b.season ? `${evLabel(a.event,a.season)} to ${pfWhen(b)}` : `${pfWhen(a)} to ${pfWhen(b)}`;
+
+/* one line a season: main draws, with qualifying beside them */
+function seasonRows(name, ms){
+  const by=new Map(), picks=pickIndex();
+  ms.forEach(m=>{
+    const s=m.season||"\u2014", won=wonBy(m,name), main=isMainDraw(m);
+    if(!by.has(s)) by.set(s,{season:s, w:0, l:0, qw:0, ql:0, titles:0, finals:0, sfs:0, events:new Set(), entered:new Set(), pk:newPicks()});
+    const e=by.get(s); e.entered.add(m.event);
+    if(!main){ won ? e.qw++ : e.ql++; return; }
+    const p=picks.get(m); if(p) addPicks(e.pk, p[won?0:1], won);
+    won ? e.w++ : e.l++;
+    e.events.add(m.event);
+    if(m.stage==="Main" && titleFinal(m)) won ? e.titles++ : e.finals++;
+    if(m.round==="SF" && !won) e.sfs++;
+  });
+  return [...by.values()].map(e=>({...e, events:e.events.size, entered:e.entered.size, picks:pickPct(e.pk, 10), pct:recPct(e.w,e.l)}))
+    .sort((a,b)=>String(b.season).localeCompare(String(a.season)));
+}
+
+/* the headline figures */
+function pfCards(F){
+  const {name, disc, level}=F, [w,l]=F.rec, [qw,ql]=F.qual, all=F.every.filter(m=>m.stage==="Main" && titleFinal(m) && wonBy(m,name)).length, out=[];
+  out.push(["Record", `${w}\u2013${l}`, pfCount(w+l,"main-draw match","main-draw matches")+(qw+ql?`; ${qw}\u2013${ql} in qualifying`:"")]);
+  out.push(["Win rate", w+l ? recPct(w,l) : "\u2014", ""]);
+  out.push(["Titles", String(F.titles.length), [F.titles.length?"latest: "+pfWhen(F.titles[0]):"", all>F.titles.length?`${all} at every level`:""].filter(Boolean).join("; ")]);
+  if(level!=="ch"){ const n={}; F.titles.forEach(m=>{ const t=pfTier(m); if(t) n[t]=(n[t]||0)+1; }); const sum=Object.values(n).reduce((a,b)=>a+b,0);
+    if(sum) out.push(["Big titles", String(sum), [n["Grand Slam"]&&pfCount(n["Grand Slam"],"Grand Slam"), n.Finals&&`${n.Finals} year-end Finals`, n.Masters&&`${n.Masters} Masters`].filter(Boolean).join(", ")]); }
+  out.push(["Finals lost", String(F.finals.length), ""], ["Semis lost", String(F.semis.length), ""], ["Tournaments", F.events.toLocaleString(), `main draws, in ${pfCount(F.seasons.length,"season")}`]);
+  if(level==="all" && !F.pair){ const cups=teamTitles().filter(t=>t.players.some(p=>keyOf(p)===keyOf(name))); if(cups.length) out.push(["Team titles", String(cups.length), cups.map(t=>t.event+" "+t.season).join(", ")]); }
+  const won=(F.pair ? pairAwards(name) : playerAwards(name)).filter(a=>!a.sour); if(won.length) out.push(["Awards", String(won.length), won[0].award+" "+won[0].season]);
+  const board=F.pair ? null : staffCard(name); if(board) out.push(board);
+  if(F.pair) pfTwo(name).forEach(n=>{ const h=playerHistory("Doubles",n); if(!h.length) return; const s=historyStats(h), nw=latestWeek("Doubles"), on=nw && s.current.week===nw.name && s.current.season===nw.season;
+    out.push([n, on?"#"+s.current.rank:"NR", `doubles ranking ${on?"now":"(not ranked now)"}; career high #${s.careerHigh.rank}`]); });
+  const hist=F.hist, stats=hist.length?historyStats(hist):null, newest=latestWeek(disc);
+  if(stats){ const live=newest && stats.current.week===newest.name && (stats.current.season||"")===(newest.season||"");
+    out.push(["Ranking", live?"#"+stats.current.rank:"NR", live?histLabel(stats.current):"not ranked since "+histLabel(stats.current)], ["Career high", "#"+stats.careerHigh.rank, histLabel(stats.careerHigh)]); }
+  const pk=newPicks(), pix=pickIndex(); F.main.forEach(m=>{ const p=pix.get(m), v=F.W.has(m); if(p) addPicks(pk, p[v?0:1], v); });
+  if(pk.n>=PICK_MIN){
+    out.push(["Picks vs average", signed(pickPct(pk)), `right picks against the rest of the round, over ${pk.n.toLocaleString()} rounds`]);
+    if(pk.sn>=PICK_MIN) out.push(["Set scores vs average", signed(setsPct(pk)), `over ${pk.sn.toLocaleString()} rounds with SRs saved`]);
+    out.push(["Hard luck", String(pk.unlucky), `losses with an above-average score, against ${pk.lucky} ${pk.lucky===1?"win":"wins"} with a below-average one`]);
+  }
+  const bw=bestWin(name, F.ms); if(bw) out.push(["Best win", "#"+bw.rank, `${bw.over}, ${pfWhen(bw.m)} ${isMainDraw(bw.m)?seasonRound(bw.m):"qualifying"}`]);
+  const st=longestStreak(name, F.ms); if(st.length>1) out.push(["Longest run", st.length+" wins", pfRun(st.from,st.to)]);
+  return out;
+}
+
+/* ---- the career story ----
+   Every level counts, whatever the Events choice says. */
+let PF_NAMES = null;
+/* Names somebody has played or been ranked under before, left out where it's
+   the same name spelled another way. */
+function pfFormerNames(name){
+  const key=[MATCHES.length, WEEKS.length, REG.size, ALIAS.size].join("|");
+  if(!PF_NAMES || PF_NAMES.key!==key){
+    const n=new Map(), add=(p,i)=>{ let e=n.get(p); if(!e) n.set(p,e=[0,0]); e[i]++; };
+    MATCHES.forEach(m=>[m.winner,m.loser].forEach(s=>String(s).split("/").forEach(p=>add(p.trim(),0))));
+    WEEKS.forEach(w=>(w.list||[]).forEach(r=>add(String(r.name).trim(),1)));
+    const by=new Map(), bare=s=>{ const r=rawKey(s); return r.replace(/[^\p{L}\p{N}]/gu,"") || r; };
+    const far=(a,b)=>{ let p=[...Array(b.length+1).keys()]; for(let i=1;i<=a.length;i++){ const c=[i]; for(let j=1;j<=b.length;j++) c.push(Math.min(p[j]+1,c[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]?1:0))); p=c; } return p[b.length]; };
+    n.forEach(([m,w],p)=>{ if(!p || isByeName(p) || (m<10 && w<8)) return; const k=keyOf(p), a=bare(p), b=bare(canonName(p)); if(a===b || far(a,b)<=Math.max(2,Math.floor(b.length/4))) return;
+      const l=by.get(k)||[]; if(!l.some(x=>bare(x.p)===a)) l.push({p, n:m+w}); by.set(k,l); });
+    PF_NAMES={key, by};
+  }
+  return (PF_NAMES.by.get(keyOf(name))||[]).slice().sort((a,b)=>b.n-a.n).slice(0,4).map(x=>x.p);
+}
+function pfStory(F){
+  const {name, disc, every, hist}=F, out=[], add=(label,...p)=>out.push([label,p.filter(x=>x!=="")]), won=m=>wonBy(m,name), low=disc.toLowerCase();
+  if(!every.length) return out;
+  const yrs=[...new Set(every.map(m=>m.season))].filter(s=>/^\d{4}$/.test(s)).sort(), y0=yrs[0], y1=yrs[yrs.length-1], newest=String(Math.max(...loadedYears())), first0=String(Math.min(...loadedYears()));
+  add(F.pair?"Together":"Playing", `${y1===newest?`since ${y0}${y0===first0?" or earlier":""}`:y0===y1?`in ${y0}`:`${y0} to ${y1}`}: ${pfCount(yrs.length,"season")}, ${pfCount(new Set(every.map(m=>m.event+"|"+m.season)).size,"tournament")}, ${pfCount(every.length,"match","matches")}`);
+  if(F.pair){ const m=every[0], v=won(m), n=pfTwo(name).map(p=>[p,playerMatches(p,"Doubles").length]).sort((a,b)=>every.length/b[1]-every.length/a[1]);
+    add("First match", {m,t:pfWhen(m)}, v?", beating ":", lost to ", {n:sideOf(m,v?"loser":"winner")});
+    add("Their doubles", n.map(([p,t],i)=>`${Math.round(every.length/t*100)}% of ${p}\u2019s${i?"":" doubles matches"}`).join(" and ")+" have been together"); }
+  const was=F.pair ? [] : pfFormerNames(name); if(was.length) add("Also played as", joinNames(was,4));
+  const titles=every.filter(m=>m.stage==="Main" && titleFinal(m) && won(m)), mate=m=>disc==="Doubles" && !F.pair ? [" with ",{n:partnerIn(m,"winner",name)||"a partner"}] : [], beat=m=>[", beating ",{n:sideOf(m,"loser")}];
+  const t0=titles[0], a0=titles.find(m=>eventType(m)==="atp");
+  if(t0) add("First title", {m:t0,t:pfWhen(t0)}, ...mate(t0), ...beat(t0));
+  if(a0 && a0!==t0) add("First ATP title", {m:a0,t:pfWhen(a0)}, ...mate(a0), ...beat(a0));
+  [["Grand Slam","Grand Slams"],["Finals","Year-end Finals"],["Masters","Masters"]].forEach(([t,label])=>{
+    const at=new Map(); titles.filter(m=>pfTier(m)===t).forEach(m=>{ const k=evLabel(m.event,m.season); at.set(k,[...(at.get(k)||[]),m]); }); if(!at.size) return;
+    const n=[...at.values()].flat().length;
+    add(label, `${pfCount(n,"title")}: `, ...[...at].flatMap(([ev,l],i)=>[...(i?["; "]:[]), ...l.flatMap((m,j)=>[...(j?[j===l.length-1?" and ":", "]:[]), {m,t:j?m.season:`${ev} ${m.season}`}])])); });
+  /* the best season: the highest year-end ranking, then the most titles; with no year-end ranking, the most titles, then wins */
+  const S=seasonRows(name, every).filter(s=>/^\d{4}$/.test(s.season)), end=new Map(pfYearEnds(disc,hist).map(e=>[e.season,e]));
+  const best=S.slice().sort((a,b)=>{ const x=end.get(a.season), y=end.get(b.season); return (x?x.rank:1e6)-(y?y.rank:1e6) || b.titles-a.titles || b.w-a.w || b.season.localeCompare(a.season); })[0];
+  if(best && S.length>1){ const e=end.get(best.season); add("Best season", {t:best.season, go:()=>F.pair ? pfGo({level:"all", part:"tournaments", year:best.season, jump:true}) : showYear(name,best.season)}, `: ${[e?`#${e.rank} at year-end${e.est?" (est.)":""}`:"", best.titles?pfCount(best.titles,"title"):"", `${best.w}\u2013${best.l}`].filter(Boolean).join(", ")}`); }
+  const st=hist.length ? historyStats(hist) : null;
+  if(st && st.inTop10) add("At the top", [st.atNo1?`${pfCount(st.atNo1,"week")} at no. 1`:"", `${pfCount(st.inTop10,"week")} in the top 10`].filter(Boolean).join(", ")+(hist.some(h=>h.est && h.rank<=10)?" (some of them est.)":""));
+  if(F.pair){ const T=pairTop(name, y0, y1); if(T.ten) add("At the top", [T.one?`${pfCount(T.one,"week")} both at no. 1`:"", `${pfCount(T.ten,"week")} both in the top 10`].filter(Boolean).join(", ")+(T.est?" (some of them est.)":"")); return pairMilestones(F, titles, y1===newest, add), out; }
+  const D=milestoneData(), k=keyOf(name), hit=D.hits.find(h=>h.disc===disc && keyOf(h.name)===k && (h.kind==="win" || h.n>1)), u=D.units.find(x=>x.disc===disc && keyOf(x.name)===k);
+  if(hit) add("Latest milestone", `${msLabel(hit.kind,hit.n)}${hit.kind==="win"?" in a main draw":""}: `, {m:hit.m,t:pfWhen(hit.m)});
+  if(u && u.last===D.latest && y1===newest){ const nw=(Math.floor(u.w/MS_WINS)+1)*MS_WINS, nt=u.titles ? (Math.floor(u.titles/MS_TITLES)+1)*MS_TITLES : 1, gap=nt-u.titles;
+    add("Next", `${msLabel("win",nw)} in a main draw, ${nw-u.w} to go${gap<=2 ? `; ${u.titles?ordinal(nt)+" title":"a first title"}, ${gap} to go` : ""}`); }
+  return out;
+}
+/* ---- a pair ---- */
+/* Awards the two won as a team, or were both named in. */
+function pairAwards(name){
+  const k=teamKeyOf(name), [a,b]=pfTwo(name), both=playerAwards(b);
+  return playerAwards(a).filter(x=>x.role==="Doubles team" ? AWARDS.some(s=>s.season===x.season && s.awards.some(w=>w.type==="team" && recSlug(w.award)===x.slug && w.winners.some(t=>teamKeyOf(t)===k)))
+    : x.role==="Named in it" && both.some(y=>y.role===x.role && y.season===x.season && y.slug===x.slug && y.note.split(" \u2013 ")[0]===x.note.split(" \u2013 ")[0])).map(x=>x.role==="Doubles team" ? {...x, note:""} : x);
+}
+/* Weeks they were both at no. 1, or both in the top 10, between their first
+   season together and their last. */
+function pairTop(name, y0, y1){
+  const [a,b]=pfTwo(name).map(n=>new Map(playerHistory("Doubles",n).map(h=>[h.i,h]))), T={one:0, ten:0, est:false};
+  a.forEach((h,i)=>{ const o=b.get(i); if(!o || h.season<y0 || h.season>y1 || h.rank>10 || o.rank>10) return; const w=h.span==null?1:h.span; T.ten+=w; if(h.rank===1 && o.rank===1) T.one+=w; if(h.est) T.est=true; });
+  return T;
+}
+/* every 100th main-draw win and every 5th title, as for a player */
+function pairMilestones(F, titles, still, add){
+  const wins=F.every.filter(m=>isMainDraw(m) && wonBy(m,F.name)), hits=[...wins.filter((m,i)=>(i+1)%MS_WINS===0).map((m,i)=>({m,t:msLabel("win",(i+1)*MS_WINS)+" in a main draw"})), ...titles.filter((m,i)=>(i+1)%MS_TITLES===0).map((m,i)=>({m,t:msLabel("title",(i+1)*MS_TITLES)}))];
+  const at=new Map(F.every.map((m,i)=>[m,i])), last=hits.sort((x,y)=>at.get(y.m)-at.get(x.m))[0]; if(last) add("Latest milestone", last.t+" together: ", {m:last.m,t:pfWhen(last.m)});
+  if(!still) return; const nw=(Math.floor(wins.length/MS_WINS)+1)*MS_WINS, nt=titles.length ? (Math.floor(titles.length/MS_TITLES)+1)*MS_TITLES : 1, gap=nt-titles.length;
+  const w=wins.length>=50 || nw-wins.length<=10 ? `${msLabel("win",nw)} in a main draw, ${nw-wins.length} to go` : "", t=gap<=2 && wins.length>=10 ? `${titles.length?ordinal(nt)+" title":"a first title"}, ${gap} to go` : "";
+  if(w||t) add("Next", [w,t].filter(Boolean).join("; "));
+}
+/* since when, under the names */
+function pfPairSays(F){ const l=F.every, a=l[0], z=l[l.length-1], p=rkEl("p","hint pfpair"); p.append(l.length===1 ? "One match together, " : a.season===z.season ? `Together in ${a.season}, last at ` : `Together ${a.season}\u2013${z.season}, last at `, pfEvent(z,"Doubles",pfWhen(z)), "."); return p; }
+/* how each of them does with somebody else */
+function pfApart(mount, F){
+  const k=teamKeyOf(F.name), rows=[["Together",F.main,m=>F.W.has(m)]], pix=pickIndex();
+  pfTwo(F.name).forEach(n=>{ const P=pfFigures(n,"Doubles",F.level), l=P.main.filter(m=>teamKeyOf(P.W.has(m)?m.winner:m.loser)!==k); rows.push([`${n} with others`, l, m=>P.W.has(m)]); });
+  if(!rows.slice(1).some(r=>r[1].length)) return []; const out=rows.map(([label,l,won])=>{ const w=l.filter(won).length, pk=newPicks(); l.forEach(m=>{ const p=pix.get(m), v=won(m); if(p) addPicks(pk,p[v?0:1],v); });
+    return {label, w, l:l.length-w, pct:recPct(w,l.length-w), titles:l.filter(m=>won(m) && m.stage==="Main" && titleFinal(m)).length, picks:pickPct(pk,20)}; });
+  pfHead(mount,"Together and apart"); const t=tableOf([{k:"label",h:"Doubles"},{h:"W\u2013L",cls:"mono num",render:r=>esc(pfWL(r.w,r.l)||"\u2014")},{h:"Win rate",cls:"num",render:r=>esc(r.pct||"\u2014")},{k:"titles",h:"Titles",cls:"num"},{h:"Picks vs avg",cls:"num pfx",render:r=>esc(signed(r.picks))}], out); t.classList.add("pfwrap","pfapart"); t.querySelectorAll("th")[4].classList.add("pfx"); mount.appendChild(t);
+  rkNote(mount,`Main-draw matches, ${pfLevelSays[F.level]}.`).style.margin="8px 0 0"; return out;
+}
+/* both of them on the doubles lists, for the seasons they played together */
+function pfPairRankings(mount, F){
+  const two=pfTwo(F.name), y0=F.every[0].season, y1=F.every[F.every.length-1].season, H=two.map(n=>playerHistory("Doubles",n)), I=H.map(h=>h.filter(x=>x.season>=y0 && x.season<=y1)), ends=H.map(h=>pfYearEnds("Doubles",h)), newest=latestWeek("Doubles"), T=pairTop(F.name,y0,y1);
+  rkNote(mount,`Rankings are for each player. These are their doubles rankings ${y0===y1?`in ${y0}, the season`:`from ${y0} to ${y1}, the seasons`} they played together. The lists count every event.`);
+  if(!I.some(h=>h.length)){ mount.appendChild(rkEl("div","empty",rkEl("strong","","Neither was ranked in doubles in those seasons"))); return {}; }
+  const best=h=>h.reduce((a,x)=>x.rank<a.rank?x:a), tiles=two.flatMap((n,i)=>{ const h=H[i]; if(!h.length) return [[n,"NR","never ranked in doubles"]]; const c=h[h.length-1], on=newest && c.week===newest.name && c.season===newest.season; return [[n, on?"#"+c.rank:"NR", on?"ranked now":`not ranked since ${histLabel(c)}`], I[i].length?[`${n}\u2019s best`,"#"+best(I[i]).rank,histLabel(best(I[i]))]:null]; });
+  rkTiles(mount,[...tiles, T.one?["Both at no. 1",rkWeeks(T.one),""]:null, T.ten?["Both in the top 10",rkWeeks(T.ten),""]:null]);
+  const series=two.map((n,i)=>({name:n, data:I[i]})).filter(x=>x.data.length>1); if(series.length){ const box=rkEl("div","chartbox"); box.style.marginTop="16px"; box.appendChild(lineChart(series,"rank")); mount.appendChild(box); }
+  const yrs=[...new Set(I.flat().map(h=>h.season))].sort().reverse(), end=(i,y)=>{ const e=ends[i].find(x=>x.season===y); return e ? "#"+e.rank : ""; }, high=(i,y)=>{ const l=I[i].filter(x=>x.season===y); return l.length ? "#"+best(l).rank : ""; };
+  const rows=yrs.map(y=>({season:y, est:I.flat().some(h=>h.season===y && h.est), a:end(0,y), b:end(1,y), ha:high(0,y), hb:high(1,y)}));
+  pfHead(mount,"Season by season"); const t=tableOf([{k:"season",h:"Season",cls:"mono",render:r=>esc(r.season+(r.est?" (est.)":""))},{k:"a",h:two[0],cls:"mono num"},{k:"ha",h:"Best",cls:"mono num pfx"},{k:"b",h:two[1],cls:"mono num"},{k:"hb",h:"Best",cls:"mono num pfx"}],rows); [2,4].forEach(i=>t.querySelectorAll("th")[i].classList.add("pfx")); t.classList.add("pfwrap"); mount.appendChild(t); rkNote(mount,"At year-end.").style.margin="8px 0 0";
+  const p=rkEl("p","hint"); p.style.margin="12px 0 0"; p.append("Full history: ", evBtn(two[0],()=>showRanking("Doubles",two[0])), ", ", evBtn(two[1],()=>showRanking("Doubles",two[1])), " or ", evBtn("the two compared",()=>rankGo("Doubles",{sub:"compare",player:null,cmp:two.slice(),pSeason:""},"Doubles")), "."); mount.appendChild(p);
+  const says=two.map((n,i)=>I[i].length?`${n} best #${best(I[i]).rank}`:"").filter(Boolean).join(", ")+(T.ten?`; both in the top 10 for ${rkWeeks(T.ten)}`:"");
+  return {title:"rankings", post:()=>[says+".","",...rows.map(r=>`${r.season}: ${two[0]} ${r.a||"\u2013"}, ${two[1]} ${r.b||"\u2013"}${r.est?" (est.)":""}`)],
+    pic:()=>({title:`${pfSays(F.name)}: rankings`, file:[F.name,"rankings"], make:()=>chartPicture({eyebrow:`Doubles rankings \u00b7 ${y0===y1?y0:y0+"\u2013"+y1}`, title:pfSays(F.name), sub:says, metric:"rank", series})}),
+    csv:()=>downloadCsv([{k:"season",h:"Season"},{k:"week",h:"List"},{h:"Date",csv:d=>d.date?isoOf(d.date):""},{k:"who",h:"Player"},{k:"rank",h:"Rank"},{k:"points",h:"Points"},{h:"Estimated",csv:d=>d.est?"yes":""}], two.flatMap((n,i)=>I[i].map(h=>({...h,who:n}))), `${recSlug(F.name)}-rankings.csv`)};
+}
+/* where they stood at the end of each season that is over */
+function pfYearEnds(disc, hist){
+  return yearEndWeeks(disc).filter(w=>rankYearOver(disc,w.season)).map(w=>hist.find(h=>h.season===w.season && h.week===w.name)).filter(Boolean);
+}
+
+/* ---- on the Records page ----
+   Every top 10 they are in at this level, the best places first. */
+const PF_NOT = new Set(["noTitle","losing","countries","surface","rivals","oneSided","upsets","lowBig","lowChamps"]);
+function pfRecords(name, disc, level){
+  const pair=isPair(name), R=recData(level), at=pair ? "Teams" : disc, key=pair ? teamKeyOf : keyOf;
+  if(!R.places) R.places={};
+  if(!R.places[at]){
+    const by=new Map(), T=recTables(pair ? R.team() : disc==="Singles" ? R.solo() : R.member(), R.ctx), wk=pair ? null : recWeeks(R, disc);
+    [...Object.entries(T).filter(([k])=>!PF_NOT.has(k)).map(e=>e[1]), ...(wk?wk.specs:[])].forEach(s=>{
+      if(!s || s.norank || !s.rows.length || !s.by) return; const rk=recRanks(s), seen=new Set();
+      s.rows.forEach((r,i)=>{ if(rk[i]>10 || r.name===undefined) return; const k=key(r.name); if(seen.has(k)) return; seen.add(k);
+        const l=by.get(k)||[]; l.push({title:s.title, id:recSlug(s.title), at:rk[i], tie:rk.filter(x=>x===rk[i]).length>1, v:r[s.by[0]]}); by.set(k,l); }); });
+    R.places[at]=by;
+  }
+  return (R.places[at].get(key(name))||[]).slice().sort((a,b)=>a.at-b.at);
+}
+function openRecord(disc, level, id){ Object.assign(REC_UI, {tab:disc, level, at:id, focus:true}); setHash(recHash()); openView("records"); }
+
+/* ---- the page ---- */
+const pfHead = (mount, text) => mount.appendChild(rkEl("h3","sec",text));
+/* a long list, cut short until asked for */
+function pfMore(mount, key, n, top, noun, draw){
+  if(n<=top || PROFILE.all.has(key)) return;
+  mount.appendChild(evBtn(`All ${n.toLocaleString()} ${noun}`, ()=>{ PROFILE.all.add(key); draw(); }, "btn sm pfmore"));
+}
+const pfCut = (key, list, top) => PROFILE.all.has(key) ? list : list.slice(0,top);
+
 function renderProfile(){
   if(!viewOn("v-player")) return;
   const mount=$("playerMount"); if(!mount) return;
-  mount.innerHTML="";
-  const name=PROFILE.name;
-  if(!name){
-    mount.innerHTML=`<div class="empty"><strong>No player chosen</strong>Click a name anywhere on the site.</div>`;
-    return;
+  mount.innerHTML=""; recCss(); tabCss(); seasonCss(); ycCss(); awardsCss(); pfCss();
+  const u=PROFILE, name=u.name;
+  if(!name){ mount.innerHTML=`<div class="empty"><strong>No player chosen</strong>Click a name anywhere on the site.</div>`; return; }
+  const pair=isPair(name), h=rkEl("h3","sec pfname"); (pair ? pfTwo(name) : [name]).forEach((n,i)=>h.append(i?rkEl("span","dim"," / "):"", pair ? evBtn(n,()=>showPlayer(n,"Doubles")) : n, " ", rkEl("span","ctry",canonCountry(n)))); mount.appendChild(h);
+  /* half a career would look like the whole of it */
+  if(!msAllLoaded() && (OLDER || LOADING)){ mount.appendChild(rkEl("p","hint","Loading the older seasons\u2026 The figures appear once every season is in.")); return; }
+
+  if(pair && !playerMatches(name,"Doubles").length) return pfNoPair(mount, name);
+  const played={Singles:pair?0:playerMatches(name,"Singles").length, Doubles:playerMatches(name,"Doubles").length}, disc=pair?"Doubles":u.disc||pfUsualDisc(name), hist=pair?[]:playerHistory(disc,name);
+  const ran=pair ? 0 : CALENDAR.filter(c=>c.manager && !toCome(c) && keyOf(c.manager)===keyOf(name)).length;
+  if(!played.Singles && !played.Doubles && !hist.length && !playerHistory(disc==="Singles"?"Doubles":"Singles",name).length) return pfNobody(mount, name, ran);
+  if(!EDIT && /^#(player|team)\//.test(location.hash)){ const x="#"+pfHash(); if(location.hash!==x) try{ history.replaceState(history.state,"",x); }catch(e){} }      // no extra step for the back button
+
+  hallChips(mount, name);
+  const usual=pfUsualLevel(name,disc), level=u.level||usual, F=pfFigures(name, disc, level); F.hist=hist;
+  const row=rkEl("div","rectop ssrow"), nav=rkEl("div","subnav"), tools=rkEl("div","ttools yctools pftools");
+  if(!pair) ["Singles","Doubles"].forEach(d=>{ const b=rkEl("button","",d); b.type="button"; b.setAttribute("aria-pressed",String(d===disc)); if(!played[d]){ b.disabled=true; b.style.opacity=".45"; } b.addEventListener("click",()=>pfGo({disc:d})); nav.appendChild(b); });
+  row.append(pair ? pfPairSays(F) : nav, field("Events", selectOf(REC_LEVELS, level, v=>pfGo({level:v})))); mount.append(row, tools);
+  if(ran){ const q=rkEl("p","hint","Also a manager: has run "); q.style.margin="0 0 6px"; q.append(evBtn(pfCount(ran,"tournament"),()=>showManager(name)), "."); mount.appendChild(q); }
+
+  const bar=rkEl("div","recbar"); bar.setAttribute("role","group"); bar.setAttribute("aria-label","Parts of the page"); let on1=null;
+  PF_PARTS.forEach(([k,label])=>{ const b=rkEl("button","",k==="rivals" && (pair || disc==="Singles") ? "Rivals" : label); b.type="button"; b.setAttribute("aria-pressed",String(k===u.part)); if(k===u.part) on1=b; b.addEventListener("click",()=>pfGo({part:k, year:""})); bar.appendChild(b); });
+  mount.appendChild(bar); if(on1) bar.scrollLeft=on1.offsetLeft-bar.offsetLeft-(bar.clientWidth-on1.offsetWidth)/2;
+  const body=rkEl("div",""); mount.appendChild(body);
+
+  const none=!F.ms.length && u.part!=="rankings";
+  if(none){ const e=rkEl("div","empty",rkEl("strong","",`No ${{atp:"ATP ",ch:"Challenger ",all:""}[level]}${disc.toLowerCase()} matches`)), other=disc==="Singles"?"Doubles":"Singles";
+    if(F.every.length) e.append(evBtn("Show all events",()=>pfGo({level:"all"}))); else if(played[other]) e.append(evBtn(`See ${other.toLowerCase()}`,()=>pfGo({disc:other, level:""}))); body.appendChild(e); }
+  const page=none ? {} : u.part==="tournaments" ? pfTournaments(body,F) : u.part==="titles" ? pfTitles(body,F) : u.part==="rivals" ? pfRivals(body,F) : u.part==="rankings" ? (pair ? pfPairRankings : pfRankings)(body,F) : pfOverview(body,F);
+  const says=`${disc.toLowerCase()}, ${pfLevelSays[level]}`;
+  if(page.pic) tools.append(pictureButton(page.pic,"",undefined,true));
+  if(page.post) tools.append(mtfButton(()=>[bb(`${pfSays(name)}: ${u.part==="rankings"?disc.toLowerCase()+" ranking":page.title?`${page.title} (${says})`:says}`), ...page.post(), "", siteLink(pfHash())].join("\n")));
+  const link=evBtn("Copy link",()=>copyText(siteLink(pfHash())).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ link.textContent="Copy link"; },1800)),"btn sm"); tools.append(link);
+  if(page.csv) tools.append(evBtn("CSV",page.csv,"btn sm"));
+  if(pair) tools.append(evBtn("Head to head",()=>openH2H(name,"","Doubles"),"btn sm"));
+  const last=pair ? "" : ["Singles","Doubles"].flatMap(d=>playerMatches(name,d).slice(-1)).reduce((a,m)=>m.season>a?m.season:a,""); if(/^\d{4}$/.test(last)) tools.append(evBtn(`${last} card`,()=>showYear(name,last),"btn sm"));
+  if(u.jump){ u.jump=false; requestAnimationFrame(()=>{ const y=body.querySelector(".yrnav"); if(y) scrollTo(0, y.getBoundingClientRect().top+scrollY-110); }); }
+}
+/* two names that never played together, or a slip in one of them */
+function pfNoPair(mount, name){
+  const two=pfTwo(name), who=h2hIndex("Doubles").who, lost=two.filter(n=>!who.has(keyOf(n))), e=rkEl("div","empty"); mount.replaceChildren(e);
+  if(!lost.length){ e.append(rkEl("strong","",`${two[0]} and ${two[1]||""} have never played together`), evBtn(two[0]+"\u2019s partners",()=>showPlayer(two[0],"Doubles",{part:"rivals"})), " \u00b7 ", evBtn(two[1]+"\u2019s partners",()=>showPlayer(two[1],"Doubles",{part:"rivals"})), " \u00b7 ", evBtn("against each other",()=>openH2H(two[0],two[1],"Doubles"))); return; }
+  e.append(rkEl("strong","",`Nobody called \u201c${lost[0]}\u201d has played doubles`)); const near=h2hNear(lost[0],"Doubles").slice(0,5), rest=two.filter(n=>n!==lost[0])[0];
+  if(near.length) e.append("Did you mean "); else e.append("Try the search box at the top of the page.");
+  near.forEach((x,i,a)=>e.append(i?(i===a.length-1?" or ":", "):"", evBtn(x.name,()=>rest ? showTeam(x.name+"/"+rest) : showPlayer(x.name,"Doubles")), i===a.length-1?"?":""));
+}
+/* a name nobody has played under */
+function pfNobody(mount, name, ran){
+  const e=rkEl("div","empty",rkEl("strong","",`There is no player called \u201c${name}\u201d`)), near=[], seen=new Set();
+  if(ran){ e.append("They have run ", evBtn(pfCount(ran,"tournament"),()=>showManager(name)), "."); mount.replaceChildren(e); return; }
+  ["Singles","Doubles"].forEach(d=>h2hNear(name,d).forEach(x=>{ if(!seen.has(x.key)){ seen.add(x.key); near.push(x); } }));
+  const few=near.slice(0,5); if(few.length) e.append("Did you mean "); else e.append("Try the search box at the top of the page.");
+  few.forEach((x,i,a)=>e.append(i?(i===a.length-1?" or ":", "):"", evBtn(x.name,()=>showPlayer(x.name)), i===a.length-1?"?":""));
+  mount.replaceChildren(e);
+}
+
+function pfOverview(mount, F){
+  const {name, disc, level}=F, cards=pfCards(F), story=pfStory(F);
+  const grid=rkEl("div","statgrid ycgrid"); cards.forEach(([k,v,note])=>grid.appendChild(rkEl("div","stat",rkEl("span","k",k),rkEl("span","v"+(v.length>9?" long":""),v),rkEl("span","note",note||"")))); mount.appendChild(grid);
+  if(story.length){ pfHead(mount,F.pair?"Their story":"Career story"); const l=rkEl("dl","pfstory"); story.forEach(([k,p])=>l.append(rkEl("dt","",k), rkEl("dd","",...p.map(x=>pfPart(x,disc))))); mount.appendChild(l); rkNote(mount,"Counts every level, whichever events are chosen above.").style.margin="8px 0 0"; }
+  const apart=F.pair ? pfApart(mount,F) : [];
+  /* looked up once the page is on the screen: the first time takes a moment */
+  const rec=rkEl("div",""); mount.appendChild(rec);
+  const fill=()=>{ const l=pfRecords(name, disc, level); rec.replaceChildren(); if(!l.length) return; pfHead(rec,"On the Records page"); const g=rkEl("div","pfrecs");
+    const show=PROFILE.all.has("records") ? l : l.slice(0,8);
+    show.forEach(r=>{ const b=evBtn("",()=>openRecord(F.pair?"Teams":disc,level,r.id),"pfrec"); b.append(rkEl("b",r.at===1?"on":"",`${r.tie?"=":""}${ordinal(r.at)}`), rkEl("span","",r.title), rkEl("i","",String(r.v))); g.appendChild(b); });
+    rec.appendChild(g); pfMore(rec,"records",l.length,8,"places",fill); rkNote(rec,`Their places in the top 10s, ${pfLevelSays[level]}.`).style.margin="8px 0 0"; };
+  const R=REC_CACHE && REC_CACHE.levels[level]; if(R && R.places && R.places[F.pair?"Teams":disc] && REC_CACHE.key===recKey()) fill(); else { const me=rec; setTimeout(()=>{ if(me.isConnected) fill(); },30); }
+
+  if(level!=="ch"){ const tl=slamTimeline(name, disc, F.every);
+    if(tl){ pfHead(mount,"Grand Slam & Masters timeline"); mount.appendChild(tl);
+      mount.appendChild(rkEl("p","hint tllegend","W won the title \u00b7 F, SF, QF, R16\u2026 the round lost in \u00b7 RR round robin \u00b7 Q1\u2013Q3 lost in qualifying \u00b7 \u2013 didn't play \u00b7 \u00b7 no results on the site. Titles and W\u2013L count the main draw (and the Finals round robin). Click a result to open the draw."));
+      requestAnimationFrame(()=>{ tl.scrollLeft=tl.scrollWidth; }); } }
+  pfAwards(mount, F.pair ? pairAwards(name) : playerAwards(name)); if(!F.pair) pfStaff(mount, name);
+  const S=seasonRows(name, F.ms);
+  return {post:()=>[...cards.map(([k,v,n])=>`${k}: ${v}${n?` (${n.replace(/ \((.*?)\)/g,", $1")})`:""}`), ...(story.length?["",bb(F.pair?"Their story":"Career story"),...story.map(([k,p])=>`${k}: ${pfText(p)}`)]:[]), ...(apart.length?["",bb("Together and apart"),...apart.map(r=>`${r.label}: ${pfWL(r.w,r.l)} (${r.pct})${r.titles?`, ${pfCount(r.titles,"title")}`:""}`)]:[])],
+    pic:()=>({title:F.pair ? pfSays(name) : `${name}, ${disc.toLowerCase()}`, file:[name,disc,level==="all"?"":level], make:()=>playerPicture(F, cards)}),
+    csv:()=>pfSeasonCsv(F, S)};
+}
+/* what they won, and what for: one line each */
+function pfRows(mount, list){ const g=rkEl("div","pfrows"); list.forEach(([a,b,c])=>g.append(rkEl("div","pfrow",rkEl("span","mono",a),rkEl("div","",b),rkEl("div","dim",...[].concat(c||""))))); mount.appendChild(g); }
+function pfAwards(mount, list){
+  if(!list.length) return; pfHead(mount,"Awards");
+  pfRows(mount, list.map(r=>{ const ev=r.event && awardEvent(r.event,r.season), role={"Tournament manager":"as manager of ","Named in it":""}[r.role];
+    return [r.season, awLink(r.award,{view:"season",season:r.season,at:r.slug}), r.event ? [role||"", ev?evBtn(r.event,()=>showEvent(ev,r.season)):r.event] : r.note||""]; }));
+}
+function pfStaff(mount, name){
+  const list=staffTerms(name); if(!list.length) return; pfHead(mount,"Running the game");
+  pfRows(mount, list.map(t=>[staffLength(t), t.role, `${staffWhen(t.from)} to ${staffWhen(t.to)}${rawKey(canonName(t.name))!==rawKey(t.name)?`, as ${t.name}`:""}`]));
+}
+
+/* ---- Tournaments ---- */
+const pfWL = (w,l) => w+l ? `${w}\u2013${l}` : "";
+function pfSeasonCsv(F, S){ downloadCsv([{k:"season",h:"Season"},{k:"w",h:"W"},{k:"l",h:"L"},{k:"pct",h:"Win rate"},{k:"qw",h:"Qualifying W"},{k:"ql",h:"Qualifying L"},{k:"titles",h:"Titles"},{k:"finals",h:"Finals lost"},{k:"sfs",h:"Semis lost"},{k:"events",h:"Main draws"},{k:"entered",h:"Tournaments"},{h:"Picks vs avg",csv:r=>r.picks===""?"":r.picks+"%"}], S, `${recSlug(F.name)||"player"}-${F.disc.toLowerCase()}-${F.level}-seasons.csv`); }
+function pfTournaments(mount, F){
+  const {name, disc, ms}=F, S=seasonRows(name, ms), sum=k=>S.reduce((n,r)=>n+r[k],0);
+  if(S.length>1){
+    pfHead(mount,"Season by season");
+    const all={season:"Career", w:sum("w"), l:sum("l"), qw:sum("qw"), ql:sum("ql"), titles:sum("titles"), finals:sum("finals"), sfs:sum("sfs"), events:sum("events"), picks:""}; all.pct=recPct(all.w,all.l);
+    const pk=newPicks(), pix=pickIndex(); F.main.forEach(m=>{ const p=pix.get(m), v=F.W.has(m); if(p) addPicks(pk,p[v?0:1],v); }); all.picks=pickPct(pk,10);
+    const cols=[{k:"season",h:"Season",cls:"mono",render:r=>/^\d{4}$/.test(r.season) ? evBtn(r.season,()=>pick(r.season)) : document.createTextNode(r.season)}, {k:"wl",h:"W\u2013L",cls:"mono num",render:r=>esc(pfWL(r.w,r.l)||"\u2014")}, {k:"pct",h:"Win rate",cls:"num"},
+      {k:"titles",h:"Titles",cls:"num"},{k:"finals",h:"Finals lost",cls:"num pfx"},{k:"sfs",h:"Semis lost",cls:"num pfx"},{k:"events",h:"Main draws",cls:"num"},{k:"q",h:"Qualifying",cls:"mono num pfx",render:r=>esc(pfWL(r.qw,r.ql)||"\u2014")},{k:"picks",h:"Picks vs avg",cls:"num pfx",render:r=>esc(signed(r.picks))}];
+    const t=tableOf(cols, [...S, all]); t.classList.add("pfse"); cols.forEach((c,i)=>{ if(/pfx/.test(c.cls)) t.querySelectorAll("th")[i].classList.add("pfx"); }); mount.appendChild(t);
   }
-  const disc=PROFILE.disc;
-  const ms=playerMatches(name, disc);
+  const box=rkEl("div",""); mount.appendChild(box);
+  const pick=y=>{ PROFILE.year=y; PROFILE.open.clear(); PROFILE.all.delete("year"); setHash(pfHash()); yearSection(box, F, S); box.scrollIntoView({block:"start"}); scrollBy(0,-60); };
+  yearSection(box, F, S);
 
-  const h=document.createElement("h3"); h.className="sec"; h.style.margin="0 0 2px";
-  h.innerHTML=`${esc(name)} <span class="ctry" style="font-size:14px">${esc(canonCountry(name))}</span>`;
-  mount.appendChild(h);
+  const by=new Map(); F.main.forEach(m=>{ const s=surfaceOf(m)||"?"; let e=by.get(s); if(!e) by.set(s,e={s,surface:SURFACE_NAME[s]||"Not known", w:0, l:0, titles:0}); F.W.has(m) ? e.w++ : e.l++; }); F.titles.forEach(m=>{ by.get(surfaceOf(m)||"?").titles++; });
+  if(by.size){ pfHead(mount,"By surface"); mount.appendChild(tableOf([{k:"surface",h:"Surface"},{k:"wl",h:"W\u2013L",cls:"mono num",render:r=>esc(pfWL(r.w,r.l))},{h:"Win rate",cls:"num",render:r=>esc(recPct(r.w,r.l))},{k:"titles",h:"Titles",cls:"num"}], [...by.values()].sort((a,b)=>b.w+b.l-a.w-a.l))); }
+  const p=rkEl("p","hint"); p.style.margin="14px 0 0"; p.append(evBtn(`All ${pfCount(ms.length,"match","matches")} on the Matches page`,()=>openMatches({q:name, game:disc, events:F.level==="all"?"":F.level})), `. W\u2013L is main-draw matches, as on the ${disc==="Singles"?"Players":"Teams"} tab.${F.qual[0]+F.qual[1]?` In qualifying: ${F.qual.join("\u2060\u2013\u2060")}.`:""}`); mount.appendChild(p);
 
-  /* Singles/Doubles on the left, the buttons on the right or, on a phone, below */
-  const bar=document.createElement("div"); bar.style.cssText="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:0 16px";
-  const tools=document.createElement("div"); tools.style.cssText="display:flex;gap:8px;margin-bottom:14px";
-  const share=document.createElement("button");
-  share.className="btn sm";
-  share.textContent="Copy link";
-  share.addEventListener("click",()=>{
-    const url=location.origin+location.pathname+"#player/"+enc(name);
-    navigator.clipboard?.writeText(url);
-    share.textContent="Copied"; setTimeout(()=>share.textContent="Copy link",1500);
+  const y=()=>PROFILE.year && S.some(s=>s.season===PROFILE.year) ? PROFILE.year : S[0].season;
+  const list=yr=>pfYear(F,yr).rows;
+  return {title:"tournaments", post:()=>{ const l=list(y()), s=S.find(x=>x.season===y()); return [`${y()}: ${pfWL(s.w+s.qw,s.l+s.ql)} in ${pfCount(l.length,"tournament")}${s.titles?`, ${pfCount(s.titles,"title")}`:""}`, "", ...l.map(t=>{ const r=t.res.say, say=[r.lead, r.who&&recWide(r.who), r.score].filter(Boolean).join(" "); return `${t.res.label}: ${evLabel(t.event,t.season)} (${say.charAt(0).toLowerCase()+say.slice(1)}${t.mates.length?`, with ${t.mates.join(", ")}`:""})`; })]; },
+    csv:()=>downloadCsv([{k:"season",h:"Season"},{h:"Date",csv:t=>(calFor(t.event,t.season)||{}).date||""},{h:"Tournament",csv:t=>evLabel(t.event,t.season)},{h:"Type",csv:t=>TYPE_NAME[t.type]},{h:"Surface",csv:t=>SURFACE_NAME[(calFor(t.event,t.season)||{}).surface]||""},{h:"Result",csv:t=>t.res.label},{h:"Against",csv:t=>t.res.say.who||""},
+      ...(disc==="Doubles"&&!F.pair?[{h:"Partner",csv:t=>t.mates.join(", ")}]:[]),{k:"w",h:"W"},{k:"l",h:"L"}], S.flatMap(s=>list(s.season)), `${recSlug(name)||"player"}-${disc.toLowerCase()}-${F.level}-tournaments.csv`)};
+}
+/* a year's tournaments, latest first, with how each one went */
+function pfYear(F, year){
+  const {name, disc, ms}=F, by=new Map(), k=keyOf(name);
+  newestFirst(ms.filter(m=>m.season===year)).forEach(m=>{ if(!by.has(m.event)) by.set(m.event,{event:m.event, season:year, type:eventType(m), list:[], unplayed:[]}); by.get(m.event).list.push(m); });
+  (ycIndex().byes[disc+"|"+year]||[]).forEach(m=>{ if(by.has(m.event) && String(m.loser).split("/").some(p=>keyOf(p.trim())===k)) by.get(m.event).unplayed.push(m); });
+  const rows=[...by.values()]; rows.forEach(t=>{ t.w=t.list.filter(m=>wonBy(m,name)).length; t.l=t.list.length-t.w; t.res=yearResult(t, name, disc);
+    t.mates=disc==="Doubles" ? [...new Set(t.list.map(m=>partnerIn(m, wonBy(m,name)?"winner":"loser", name)).filter(Boolean))] : []; });
+  return {rows};
+}
+function yearSection(box, F, S){
+  yearCss(); box.innerHTML="";
+  const {name, disc}=F, years=S.map(s=>s.season), year=years.includes(PROFILE.year) ? PROFILE.year : years[0], again=()=>yearSection(box, F, S), TOP=12;
+  if(!year) return;
+  pfHead(box,"Tournaments by year");
+  const nav=rkEl("div","subnav yrnav");
+  years.forEach(y=>{ const b=rkEl("button","",y); b.type="button"; b.setAttribute("aria-pressed",String(y===year));
+    b.addEventListener("click",()=>{ const x=nav.scrollLeft; PROFILE.year=y; PROFILE.open.clear(); PROFILE.all.delete("year"); setHash(pfHash()); again(); const n=box.querySelector(".yrnav"); if(n) n.scrollLeft=x; }); nav.appendChild(b); });
+  box.appendChild(nav); const on=nav.querySelector("[aria-pressed=true]"); if(on && !nav.scrollLeft) nav.scrollLeft=Math.max(0,on.offsetLeft-nav.offsetLeft-nav.clientWidth/2);
+
+  const {rows}=pfYear(F, year), shown=pfCut("year", rows, TOP), w=rows.reduce((s,t)=>s+t.w,0), l=rows.reduce((s,t)=>s+t.l,0), n=(x,one,many)=>x+"\u00a0"+(x===1?one:many||one+"s");
+  const won=rows.filter(t=>t.list.some(m=>m.stage==="Main" && titleFinal(m) && wonBy(m,name))).length, cups=rows.filter(t=>isTeamEvent(t.event) && t.res.label==="W").length, only=rows.filter(t=>!t.list.some(isMainDraw)).length;
+  /* one partner all year is said once */
+  const mates=[...new Set(rows.flatMap(t=>t.mates))], one=mates.length===1 ? mates[0] : "";
+  const bar=rkEl("div","yrbar"), sum=rkEl("p","yrsum",[n(rows.length,"tournament"), `${w}\u2013${l}${rows.some(t=>t.list.some(m=>!isMainDraw(m)))?" with qualifying":""}`, won?n(won,"title"):"", cups?n(cups,"team title"):"", only?`${only} qualifying only`:""].filter(Boolean).join(" \u00b7 "));
+  if(one) sum.append(" \u00b7 with ", nameLinks(one,"Doubles"));
+  const id=t=>t.event+"|"+t.season, every=shown.every(t=>PROFILE.open.has(id(t)));
+  bar.append(sum, evBtn(every?"Hide matches":"Show every match",()=>{ PROFILE.all.add("year"); rows.forEach(t=>every?PROFILE.open.delete(id(t)):PROFILE.open.add(id(t))); again(); },"btn sm"), F.pair?"":evBtn(`${year} card`,()=>showYear(name,year),"btn sm")); box.appendChild(bar);
+
+  const listBox=rkEl("div","yrlist"); box.appendChild(listBox);
+  shown.forEach(t=>{
+    const c=calFor(t.event,t.season)||{}, r=t.res, row=rkEl("div","yrrow"), head=rkEl("div","yrhead");
+    const left=rkEl("div","yrname",evBtn(evLabel(t.event,t.season),()=>showEvent(t.event, t.season, disc, r.q?"Qualifying":"Main")), rkEl("span","yrmeta",[shortDay(c.date), SURFACE_NAME[c.surface]||"", F.level==="all"?TYPE_NAME[t.type]:"", entryNote(t,name)].filter(Boolean).join(" \u00b7 ")));
+    const said=rkEl("div","yrsay",r.say.lead+(r.say.who?" ":""));
+    if(r.say.who){ said.appendChild(nameLinks(r.say.who,disc)); if(r.say.score) said.append(" "+pfKeep(r.say.score)); }
+    if(t.mates.length && !one){ said.append(", with "); t.mates.forEach((x,i)=>{ if(i) said.append(", "); said.appendChild(nameLinks(x,disc)); }); }
+    const open=PROFILE.open.has(id(t)), btn=rkEl("button","yrmore",open?"\u25B4":"\u25BE"); btn.type="button"; btn.setAttribute("aria-expanded",String(open)); btn.setAttribute("aria-label",`${open?"Hide":"Show"} the matches at ${t.event}`);
+    btn.addEventListener("click",()=>{ open?PROFILE.open.delete(id(t)):PROFILE.open.add(id(t)); again(); });
+    head.append(rkEl("span","yrres "+r.cls, r.label), left, said, rkEl("span","yrwl",`${t.w}\u2013${t.l}`), btn); row.appendChild(head);
+    if(open){ const g=rkEl("div","yrms");
+      t.list.forEach(m=>{ const v=wonBy(m,name); g.append(rkEl("span","rnd",roundOf(m)), rkEl("span",v?"yrwon":"dim",v?"beat":"lost to"), rkEl("span","",nameLinks(sideOf(m,v?"loser":"winner"),disc)), rkEl("span","mono",pfScore(m,v))); }); row.appendChild(g); }
+    listBox.appendChild(row);
   });
-  tools.appendChild(share);
+  pfMore(box,"year",rows.length,TOP,"tournaments",again);
+  box.appendChild(rkEl("p","hint tllegend","W won the title \u00b7 F, SF, QF, R16\u2026 the round lost in \u00b7 RR round robin \u00b7 Q1\u2013Q3 lost in qualifying."));
+}
 
-  const nav=document.createElement("div"); nav.className="subnav";
-  ["Singles","Doubles"].forEach(d=>{
-    const b=document.createElement("button"); b.textContent=d;
-    b.setAttribute("aria-pressed", String(d===disc));
-    const has=playerMatches(name,d).length;
-    if(!has){ b.disabled=true; b.style.opacity=".45"; }
-    b.addEventListener("click",()=>{ PROFILE.disc=d; renderProfile(); });
-    nav.appendChild(b);
-  });
-  bar.append(nav, tools);
-  mount.appendChild(bar);
-  const ran=CALENDAR.filter(c=>c.manager && !toCome(c) && keyOf(c.manager)===keyOf(name)).length;
-  if(ran){
-    const q=document.createElement("p"); q.className="hint"; q.style.margin="0 0 14px";
-    const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=`${ran} ${ran===1?"tournament":"tournaments"}`;
-    b.addEventListener("click",()=>showManager(name));
-    q.append("Also a manager: has run ", b, "."); mount.appendChild(q);
-  }
+/* ---- Titles ---- */
+function pfTitles(mount, F){
+  const {name, disc, level}=F, dbl=disc==="Doubles" && !F.pair, kinds=[["Grand Slam","Grand Slam","Grand Slams"],["Finals","year-end Finals","year-end Finals"],["Masters","Masters","Masters"]];
+  const count=l=>{ const n={}; l.forEach(m=>{ const t=pfTier(m)||(eventType(m)==="ch"?"ch":"atp"); n[t]=(n[t]||0)+1; }); return [...kinds.map(([t,a,b])=>n[t]&&`${n[t]} ${n[t]===1?a:b}`), n.atp&&`${n.atp} other ATP`, n.ch&&pfCount(n.ch,"Challenger")].filter(Boolean).join(", "); };
+  const kind=m=>({"Grand Slam":"Grand Slam",Finals:"Year-end Finals",Masters:"Masters"})[pfTier(m)] || (level==="all" ? TYPE_NAME[eventType(m)] : "");
+  const side=(m,won)=>partnerIn(m, won?"winner":"loser", name)||"";
+  const draw=()=>{ mount.replaceChildren();
+    [["Titles",F.titles,true,"titles"],["Finals lost",F.finals,false,"finals"]].forEach(([head,l,won,key])=>{
+      pfHead(mount,`${head} \u2014 ${l.length}`); if(!l.length){ rkNote(mount, won ? "None yet." : "None."); return; }
+      const say=count(l); if(say) rkNote(mount, say+".");
+      const g=rkEl("div","pfwins"); pfCut(key,l,20).forEach(m=>{ const big=pfTier(m), said=rkEl("div","yrsay"); if(dbl && side(m,won)) said.append("with ",nameLinks(side(m,won),disc),", "); said.append(won?"beat ":"lost to ",nameLinks(sideOf(m,won?"loser":"winner"),disc)); const sc=pfScore(m,won); if(sc) said.append(" "+pfKeep(sc));
+        g.appendChild(rkEl("div","pfwin",rkEl("span","mono",m.season),rkEl("div","yrname"+(big?" big":""),pfEvent(m,disc),rkEl("span","yrmeta",[kind(m),SURFACE_NAME[surfaceOf(m)]||""].filter(Boolean).join(" \u00b7 "))),said)); }); mount.appendChild(g);
+      pfMore(mount,key,l.length,20,won?"titles":"finals",draw); });
+    rkNote(mount,"Where the picks were level the SRs are given, if they were saved. No score means only the winner is known.").style.margin="14px 0 0"; };
+  draw();
+  const line=(m,won)=>`${m.season} ${evLabel(m.event,m.season)}: ${dbl&&side(m,won)?`with ${side(m,won)}, `:""}${won?"beat":"lost to"} ${sideOf(m,won?"loser":"winner")}${pfScore(m,won)?" "+pfScore(m,won):""}`;
+  const cols=[{k:"season",h:"Season",cls:"mono"},{h:"Tournament",cls:"rv",render:m=>esc(evLabel(m.event,m.season))},...(dbl?[{h:"Partner",render:m=>esc(side(m,true))}]:[]),{h:"Beat",render:m=>esc(recWide(sideOf(m,"loser")))},{h:"Score",cls:"mono",render:m=>esc(pfScore(m,true))}];
+  return {title:"titles", post:()=>[`${pfCount(F.titles.length,"title")}${count(F.titles)?`: ${count(F.titles)}`:""}`, "", ...F.titles.map(m=>line(m,true)), ...(F.finals.length?["",bb(`Finals lost: ${F.finals.length}`),...F.finals.slice(0,25).map(m=>line(m,false))]:[])],
+    pic:F.titles.length ? ()=>({title:`${pfSays(name)}: titles`, file:[name,disc,"titles"], make:()=>tablePicture(`${disc} \u00b7 ${pfLevelSays[level]}`, pfSays(name), `${pfCount(F.titles.length,"title")}${F.titles.length>12?", the latest 12":""}: ${count(F.titles)}`, tableOf(cols,F.titles.slice(0,12)).querySelector("table"))}) : null,
+    csv:()=>downloadCsv([{k:"season",h:"Season"},{h:"Tournament",csv:x=>evLabel(x.m.event,x.m.season)},{h:"Result",csv:x=>x.won?"Won":"Final"},{h:"Kind",csv:x=>pfTier(x.m)||TYPE_NAME[eventType(x.m)]},{h:"Surface",csv:x=>SURFACE_NAME[surfaceOf(x.m)]||""},...(dbl?[{h:"Partner",csv:x=>side(x.m,x.won)}]:[]),{h:"Against",csv:x=>sideOf(x.m,x.won?"loser":"winner")},{h:"Score",csv:x=>pfScore(x.m,x.won)}],
+      [...F.titles.map(m=>({m,won:true,season:m.season})),...F.finals.map(m=>({m,won:false,season:m.season}))], `${recSlug(name)||"player"}-${disc.toLowerCase()}-${level}-titles.csv`)};
+}
 
-  if(!ms.length){
-    /* added, not innerHTML+=, which would leave the buttons above dead */
-    mount.insertAdjacentHTML("beforeend", `<div class="empty"><strong>No ${disc.toLowerCase()} matches</strong></div>`);
-    return;
-  }
+/* ---- Partners and rivals ---- */
+function partnerRows(F){
+  const by=new Map();
+  F.main.forEach(m=>{ const won=F.W.has(m), p=partnerIn(m, won?"winner":"loser", F.name); if(!p || isByeName(p)) return; const k=keyOf(p);
+    let e=by.get(k); if(!e) by.set(k,e={partner:p, w:0, l:0, titles:0, y0:m.season, y1:m.season}); won ? e.w++ : e.l++; if(m.season<e.y0) e.y0=m.season; if(m.season>e.y1) e.y1=m.season; if(won && m.stage==="Main" && titleFinal(m)) e.titles++; });
+  return [...by.values()].map(e=>({...e, played:e.w+e.l, record:pfWL(e.w,e.l), pct:recPct(e.w,e.l), years:e.y0===e.y1?e.y0:`${e.y0}\u2013${e.y1}`})).sort((a,b)=>b.played-a.played || b.titles-a.titles || b.y1.localeCompare(a.y1));
+}
+function pfRivals(mount, F){
+  const {name, disc, level}=F, dbl=disc==="Doubles", mates=dbl && !F.pair ? partnerRows(F) : [], opp=new Map();
+  F.every.forEach(m=>{ const won=wonBy(m,name), o=sideOf(m,won?"loser":"winner"), k=idOf(o,disc); let e=opp.get(k); if(!e) opp.set(k,e={name:o,w:0,l:0}); won?e.w++:e.l++; e.last=m; });
+  const rivals=[...opp.values()].map(o=>({...o, played:o.w+o.l, record:pfWL(o.w,o.l)})).sort((a,b)=>b.played-a.played || b.w-a.w), wide=t=>{ t.classList.add("pfwrap"); const i=[...(t.querySelector("tbody tr")||{children:[]}).children].map((c,j)=>c.classList.contains("pfx")?j:-1).filter(j=>j>=0); i.forEach(j=>t.querySelectorAll("th")[j].classList.add("pfx")); return t; };
+  const mc=[{k:"partner",h:"Partner",render:r=>nameLinks(r.partner,"Doubles")},{k:"record",h:"W\u2013L",cls:"mono num",render:r=>evBtn(r.record,()=>showTeam(name+"/"+r.partner))},{k:"pct",h:"Win rate",cls:"num pfx"},{k:"titles",h:"Titles",cls:"num"},{k:"years",h:"Together",cls:"mono"}];
+  const rc=[{k:"name",h:"Opponent",render:r=>evBtn(recWide(r.name),()=>openH2H(name,r.name,disc))},{k:"record",h:"W\u2013L",cls:"mono num"},{k:"played",h:"Met",cls:"num pfx"},{h:"Last met",render:r=>pfEvent(r.last,disc,pfWhen(r.last))}];
+  const draw=()=>{ mount.replaceChildren();
+    if(mates.length){ pfHead(mount,`Partners \u2014 ${mates.length}`); mount.appendChild(wide(tableOf(mc, pfCut("mates",mates,10)))); pfMore(mount,"mates",mates.length,10,"partners",draw); rkNote(mount,`Tap a record for the pair\u2019s own page. Main-draw matches, ${pfLevelSays[level]}, as on the Teams tab.`).style.margin="8px 0 0"; }
+    pfHead(mount,mates.length?"Rivals":"Most-played rivals"); mount.appendChild(wide(tableOf(rc, rivals.slice(0,15))));
+    if(rivals.length>1) mount.appendChild(evBtn(`${pfSays(name)} against everyone \u2192`,()=>openH2H(name,"",disc),"btn sm pfmore"));
+    rkNote(mount,`Every meeting counts, at every level and in qualifying too, as on Head to Head.${dbl?" There you can also look at one opponent whoever their partner was.":""}`).style.margin="8px 0 0"; };
+  draw();
+  const plain=(cols)=>cols.map(c=>({...c, cls:(c.cls||"").replace("pfx","")+(c.k==="partner"||c.k==="name"?" rv":""), render:c.k==="partner"?r=>esc(r.partner):c.k==="name"?r=>esc(recWide(r.name)):c.h==="Last met"?r=>esc(pfWhen(r.last)):undefined}));
+  return {title:mates.length?"partners and rivals":"rivals", post:()=>[...(mates.length?[bb("Partners"),...mates.slice(0,15).map(r=>`${r.partner}: ${r.record}${r.titles?`, ${pfCount(r.titles,"title")}`:""} (${r.years})`),"",bb("Rivals")]:[]), ...rivals.slice(0,15).map(r=>`${recWide(r.name)}: ${r.record} (last: ${pfWhen(r.last)})`)],
+    pic:()=>({title:`${pfSays(name)}: ${mates.length?"partners":"rivals"}`, file:[name,disc,mates.length?"partners":"rivals"], make:()=>mates.length ? tablePicture(`Doubles \u00b7 ${pfLevelSays[level]}`,name,`${pfCount(mates.length,"partner")}, main-draw matches`,tableOf(plain(mc),mates.slice(0,12)).querySelector("table")) : tablePicture(`${disc} \u00b7 most-played rivals`,pfSays(name),"Every meeting, qualifying included",tableOf(plain(rc),rivals.slice(0,12)).querySelector("table"))}),
+    csv:()=>downloadCsv([{h:"Kind",csv:r=>r.partner?"Partner":"Rival"},{h:"Name",csv:r=>r.partner||r.name},{k:"w",h:"W"},{k:"l",h:"L"},{h:"Titles",csv:r=>r.partner?r.titles:""},{h:"First season",csv:r=>r.y0||""},{h:"Last season",csv:r=>r.y1||r.last.season}], [...mates,...rivals], `${recSlug(name)||"player"}-${disc.toLowerCase()}-${mates.length?"partners-":""}rivals.csv`)};
+}
 
-  /* headline figures */
-  const w=ms.filter(m=>wonBy(m,name)).length, l=ms.length-w;
-  const main=ms.filter(m=>m.stage==="Main");
-  const titles=newestFirst(main.filter(m=>titleFinal(m) && wonBy(m,name)));
-  const finals=main.filter(m=>titleFinal(m) && !wonBy(m,name));
-  const cups=teamTitles().filter(t=>t.players.some(p=>keyOf(p)===keyOf(name)));
-  const semis =main.filter(m=>m.round==="SF" && !wonBy(m,name));
-  const hist=playerHistory(disc, name);
-  const stats=hist.length?historyStats(hist):null;
-  const newest=latestWeek(disc);
-  const live = stats && newest && stats.current.week===newest.name
-               && (stats.current.season||"")===(newest.season||"");
+/* ---- Rankings ---- */
+function pfRankings(mount, F){
+  const {name, disc, hist}=F; rkNote(mount,"The ranking lists count every event, so the Events choice makes no difference here.");
+  if(!hist.length){ mount.appendChild(rkEl("div","empty",rkEl("strong","",`Never ranked in ${disc.toLowerCase()}`))); return {}; }
+  const s=historyStats(hist), newest=latestWeek(disc), live=newest && s.current.week===newest.name && s.current.season===newest.season, ends=pfYearEnds(disc,hist), be=ends.length ? ends.reduce((a,e)=>e.rank<a.rank?e:a) : null, hi=s.careerHigh.rank;
+  rkTiles(mount,[["Now",live?"#"+s.current.rank:"NR",live?`${Number(s.current.points).toLocaleString()} points`:`last ranked #${s.current.rank}, ${histLabel(s.current)}`],["Career high","#"+hi,`${histLabel(s.careerHigh)}, ${rkWeeks(sumSpan(hist.filter(d=>d.rank===hi)))} there`],be&&["Best year-end","#"+be.rank,ends.filter(e=>e.rank===be.rank).map(e=>e.season).join(", ")],
+    s.atNo1?["Weeks at no. 1",s.atNo1.toLocaleString(),""]:null,s.inTop10?["Weeks in the top 10",s.inTop10.toLocaleString(),""]:null,["Weeks ranked",s.weeks.toLocaleString(),`since ${histLabel(s.debut)}`]]);
+  if(hist.length>1){ const box=rkEl("div","chartbox"); box.style.marginTop="16px"; box.appendChild(lineChart([{name, data:hist}],"rank")); mount.appendChild(box); }
+  const rows=s.seasons.map(y=>{ const l=hist.filter(d=>d.season===y), e=ends.find(x=>x.season===y); return {season:y, est:l.some(d=>d.est), end:e?e.rank:null, high:l.reduce((m,d)=>d.rank<m.rank?d:m), low:l.reduce((m,d)=>d.rank>m.rank?d:m)}; });
+  pfHead(mount,"Season by season"); mount.appendChild(tableOf([{k:"season",h:"Season",cls:"mono",render:r=>esc(r.season+(r.est?" (est.)":""))},{h:"Year-end",cls:"mono num",render:r=>r.end?"#"+r.end:"\u2014"},{h:"Best",cls:"mono num",render:r=>"#"+r.high.rank},{h:"Lowest",cls:"mono num",render:r=>"#"+r.low.rank}],rows));
+  mount.appendChild(evBtn(`Full ${disc.toLowerCase()} ranking history \u2192`,()=>showRanking(disc,name),"btn sm pfmore"));
+  const says=`${live?"#"+s.current.rank+" now":"Not ranked now"}, career high #${hi} (${histLabel(s.careerHigh)})${s.inTop10?`, ${rkWeeks(s.inTop10)} in the top 10`:""}${s.atNo1?`, ${s.atNo1} at no. 1`:""}`;
+  return {title:"rankings", post:()=>[says+".","",...rows.map(r=>`${r.season}: ${r.end?"year-end #"+r.end+", ":""}best #${r.high.rank}, lowest #${r.low.rank}${r.est?" (est.)":""}`)],
+    pic:()=>({title:`${name}: ${disc.toLowerCase()} ranking`, file:[name,disc,"ranking"], make:()=>chartPicture({eyebrow:`${disc} ranking`, title:name, sub:says, metric:"rank", series:[{name, data:hist}]})}),
+    csv:()=>downloadCsv([{k:"season",h:"Season"},{k:"week",h:"List"},{h:"Date",csv:d=>d.date?isoOf(d.date):""},{k:"rank",h:"Rank"},{k:"points",h:"Points"},{h:"Estimated",csv:d=>d.est?"yes":""}], hist, `${recSlug(name)||"player"}-${disc.toLowerCase()}-ranking.csv`)};
+}
 
-  const grid=document.createElement("div"); grid.className="statgrid";
-  const cards=[
-    ["Record", `${w}\u2013${l}`, ms.length+" matches"],
-    ["Win rate", ms.length?Math.round(w/ms.length*100)+"%":"\u2014", ""],
-    ["Titles", String(titles.length), titles.length?titles[0].event+" "+titles[0].season:""],
-    ["Finals lost", String(finals.length), ""],
-    ["Semis lost", String(semis.length), ""]
-  ];
-  if(cups.length) cards.push(["Team titles", String(cups.length),
-    cups.map(t=>t.event+" "+t.season).join(", ")]);
-  const awards=playerAwards(name);
-  const won=awards.filter(a=>!a.sour);
-  if(won.length) cards.push(["Awards", String(won.length),
-    won[0].award+" "+won[0].season]);
-  const board=staffCard(name);
-  if(board) cards.push(board);
-  if(stats) cards.push(
-    ["Ranking", live?"#"+stats.current.rank:"NR", live?histLabel(stats.current):"not ranked since "+histLabel(stats.current)],
-    ["Career high", "#"+stats.careerHigh.rank, histLabel(stats.careerHigh)]);
-  const pk=newPicks(), pix=pickIndex();
-  ms.forEach(m=>{ const p=pix.get(m), won=wonBy(m,name); if(p) addPicks(pk, p[won?0:1], won); });
-  if(pk.n>=PICK_MIN){
-    cards.push(["Picks vs average", signed(pickPct(pk)), `right picks against the rest of the round, over ${pk.n.toLocaleString()} rounds`]);
-    if(pk.sn>=PICK_MIN) cards.push(["Set scores vs average", signed(setsPct(pk)), `over ${pk.sn.toLocaleString()} rounds with SRs saved`]);
-    cards.push(["Hard luck", String(pk.unlucky), `losses with an above-average score, against ${pk.lucky} ${pk.lucky===1?"win":"wins"} with a below-average one`]);
-  }
-  const bw=bestWin(name, disc);
-  if(bw) cards.push(["Best win", "#"+bw.rank, `${bw.over}, ${bw.event} ${bw.round}`]);
-  const st=longestStreak(name, disc);
-  if(st.length>1) cards.push(["Longest run", st.length+" wins",
-    st.from ? `${st.from.event} to ${st.to.event}` : ""]);
-  cards.forEach(([k,v,note])=>{
-    const c=document.createElement("div"); c.className="stat";
-    c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(note||"")}</span>`;
-    grid.appendChild(c);
-  });
-  mount.appendChild(grid);
-  tools.prepend(pictureButton(()=>({title:`${name}, ${disc.toLowerCase()}`, file:[name,disc],
-    make:()=>playerPicture(name, disc, ms, cards, hist)}), "", undefined, true));
-
-  awardsSection(mount, awards);
-  staffSection(mount, name);
-
-  /* Grand Slams, Masters and the Finals, season by season */
-  const tl=slamTimeline(name, disc, ms);
-  if(tl){
-    const tlh=document.createElement("h3"); tlh.className="sec"; tlh.textContent="Grand Slam & Masters timeline";
-    mount.appendChild(tlh);
-    mount.appendChild(tl);
-    const lg=document.createElement("p"); lg.className="hint tllegend";
-    lg.textContent="W won the title \u00b7 F, SF, QF, R16\u2026 the round lost in \u00b7 RR round robin \u00b7 "
-      + "Q1\u2013Q3 lost in qualifying \u00b7 \u2013 didn't play \u00b7 \u00b7 no results on the site. "
-      + "Titles and W\u2013L count the main draw (and the Finals round robin). Click a result to open the draw.";
-    mount.appendChild(lg);
-    requestAnimationFrame(()=>{ tl.scrollLeft=tl.scrollWidth; });
-  }
-
-  /* surfaces */
-  const bySurf=new Map();
-  ms.forEach(m=>{
-    const s=surfaceOf(m)||"?";
-    if(!bySurf.has(s)) bySurf.set(s,{surface:SURFACE_NAME[s]||s, w:0, l:0, titles:0});
-    const e=bySurf.get(s);
-    wonBy(m,name) ? e.w++ : e.l++;
-    if(m.stage==="Main" && titleFinal(m) && wonBy(m,name)) e.titles++;
-  });
-  const surfRows=[...bySurf.values()].sort((a,b)=>(b.w+b.l)-(a.w+a.l))
-    .map(e=>({...e, pct:(e.w+e.l)?Math.round(e.w/(e.w+e.l)*100)+"%":""}));
-  const sh=document.createElement("h3"); sh.className="sec"; sh.textContent="By surface";
-  mount.appendChild(sh);
-  mount.appendChild(tableOf([{k:"surface",h:"Surface"},{k:"w",h:"W",cls:"num"},
-    {k:"l",h:"L",cls:"num"},{k:"pct",h:"Win rate",cls:"num"},{k:"titles",h:"Titles",cls:"num"}], surfRows));
-
-  const seasons=seasonRows(name, disc);
-  if(seasons.length>1 || (seasons[0] && seasons[0].season!=="\u2014")){
-    const sh2=document.createElement("h3"); sh2.className="sec"; sh2.textContent="Season by season";
-    mount.appendChild(sh2);
-    mount.appendChild(tableOf([{k:"season",h:"Season",cls:"mono",
-        render:r=>/^\d{4}$/.test(r.season) ? seasonLink(r.season) : document.createTextNode(r.season), csv:r=>r.season},{k:"w",h:"W",cls:"num"},
-      {k:"l",h:"L",cls:"num"},{k:"pct",h:"Win rate",cls:"num"},
-      {k:"picks",h:"Picks vs avg",cls:"num",render:r=>signed(r.picks),csv:r=>r.picks===""?"":r.picks+"%"},
-      {k:"titles",h:"Titles",cls:"num"},
-      {k:"finals",h:"Finals lost",cls:"num"},{k:"sfs",h:"Semis lost",cls:"num"},
-      {k:"events",h:"Tournaments",cls:"num",render:r=>{
-        const b=document.createElement("button"); b.className="linkish"; b.textContent=r.events;
-        b.title=`${name}\u2019s tournaments in ${r.season}`;
-        b.addEventListener("click",()=>{ PROFILE.year=r.season; PROFILE.type=""; PROFILE.open.clear();
-          yearSection(yearBox, name, disc, ms); yearBox.scrollIntoView({block:"start"}); });
-        return b; }}], seasons));
-  }
-
-  const yearBox=document.createElement("div"); mount.appendChild(yearBox);
-  yearSection(yearBox, name, disc, ms);
-
-  if(disc==="Doubles"){
-    const partners=partnerRows(name);
-    if(partners.length){
-      const ph=document.createElement("h3"); ph.className="sec";
-      ph.textContent=`Partners \u2014 ${partners.length}`;
-      mount.appendChild(ph);
-      mount.appendChild(tableOf([
-        {k:"partner",h:"Partner",render:r=>{
-          const b=document.createElement("button"); b.className="linkish"; b.textContent=r.partner;
-          b.addEventListener("click",()=>showPlayer(r.partner,"Doubles")); return b;}, csv:r=>r.partner},
-        {k:"played",h:"Played",cls:"num"},{k:"record",h:"Record",cls:"mono"},
-        {k:"pct",h:"Win rate",cls:"num"},{k:"titles",h:"Titles",cls:"num"}], partners));
-    }
-  }
-
-  /* ranking line */
-  if(hist.length>1){
-    const rh=document.createElement("h3"); rh.className="sec"; rh.textContent="Ranking";
-    mount.appendChild(rh);
-    const box=document.createElement("div"); box.className="chartbox";
-    box.appendChild(lineChart([{name, data:hist}], "rank"));
-    mount.appendChild(box);
-    const go=document.createElement("button"); go.className="btn sm";
-    go.textContent=`Full ${disc.toLowerCase()} ranking history \u2192`;
-    go.addEventListener("click",()=>showRanking(disc, name));
-    mount.appendChild(go);
-  }
-
-  /* titles */
-  if(titles.length){
-    const th=document.createElement("h3"); th.className="sec"; th.textContent=`Titles \u2014 ${titles.length}`;
-    mount.appendChild(th);
-    mount.appendChild(tableOf([
-      {k:"event",h:"Tournament",render:r=>{
-        const b=document.createElement("button"); b.className="linkish"; b.textContent=r.event;
-        b.addEventListener("click",()=>showEvent(r.event,r.season)); return b;}, csv:r=>r.event},
-      {k:"season",h:"Season",cls:"mono"},
-      ...(disc==="Doubles" ? [{k:"partner",h:"Partner",
-        render:r=>r.partner?nameLinks(r.partner,disc):"\u2014", csv:r=>r.partner}] : []),
-      {k:"surface",h:"Surface"},
-      {k:"beat",h:"Beat",render:r=>nameLinks(r.beat,disc), csv:r=>r.beat},
-      {k:"score",h:"Final",cls:"mono"}],
-      titles.map(m=>({event:m.event, season:m.season,
-        partner:disc==="Doubles" ? partnerIn(m,"winner",name) : "",
-        surface:SURFACE_NAME[surfaceOf(m)]||"", beat:sideOf(m,"loser"),
-        score:`${m.winnerScore}\u2013${m.loserScore}`}))));
-  }
-
-  /* who they meet most */
-  const opp=new Map();
-  ms.forEach(m=>{
-    const other = wonBy(m,name) ? sideOf(m,"loser") : sideOf(m,"winner");
-    const k=idOf(other,disc);
-    if(!opp.has(k)) opp.set(k,{name:other, w:0, l:0});
-    const e=opp.get(k);
-    wonBy(m,name) ? e.w++ : e.l++;
-  });
-  const oppRows=[...opp.values()].sort((a,b)=>(b.w+b.l)-(a.w+a.l)).slice(0,12)
-    .map(o=>({...o, played:o.w+o.l, record:`${o.w}\u2013${o.l}`}));
-  const oh=document.createElement("h3"); oh.className="sec"; oh.textContent="Most-played opponents";
-  mount.appendChild(oh);
-  mount.appendChild(tableOf([
-    {k:"name",h:"Opponent",render:r=>{
-      const b=document.createElement("button"); b.className="linkish"; b.textContent=r.name;
-      b.addEventListener("click",()=>openH2H(name, r.name, disc));
-      return b;}, csv:r=>r.name},
-    {k:"played",h:"Played",cls:"num"},{k:"record",h:"Record",cls:"mono"}], oppRows));
-  if(opp.size>oppRows.length){
-    const all=document.createElement("button"); all.type="button"; all.className="btn"; all.style.marginTop="10px";
-    all.textContent=`${name} against everyone \u2192`;
-    all.addEventListener("click",()=>openH2H(name, "", disc)); mount.appendChild(all);
-  }
-
-  /* recent matches */
-  const mh=document.createElement("h3"); mh.className="sec"; mh.textContent="Matches";
-  mount.appendChild(mh);
-  const rows=newestFirst(ms).slice(0,60).map(m=>({
-    event:m.event, season:m.season, round:m.round,
-    result: wonBy(m,name) ? "won" : "lost",
-    partner: disc==="Doubles" ? partnerIn(m, wonBy(m,name) ? "winner" : "loser", name) : "",
-    other: wonBy(m,name) ? sideOf(m,"loser") : sideOf(m,"winner"),
-    score: wonBy(m,name) ? `${m.winnerScore}\u2013${m.loserScore}` : `${m.loserScore}\u2013${m.winnerScore}`
-  }));
-  mount.appendChild(tableOf([
-    {k:"event",h:"Tournament",render:r=>{
-      const b=document.createElement("button"); b.className="linkish"; b.textContent=r.event;
-      b.addEventListener("click",()=>showEvent(r.event,r.season)); return b;}, csv:r=>r.event},
-    {k:"season",h:"Season",cls:"mono"},
-    {k:"round",h:"Round",cls:"rnd"},
-    ...(disc==="Doubles" ? [{k:"partner",h:"Partner",
-      render:r=>r.partner?nameLinks(r.partner,disc):"\u2014", csv:r=>r.partner}] : []),
-    {k:"result",h:"Result",render:r=>r.result==="won"
-      ? '<span style="color:var(--ball)">won</span>' : '<span class="dim">lost</span>', csv:r=>r.result},
-    {k:"other",h:"Against",render:r=>nameLinks(r.other,disc), csv:r=>r.other},
-    {k:"score",h:"Score",cls:"mono"}], rows));
-  if(ms.length>60){
-    const p=document.createElement("p"); p.className="hint";
-    p.textContent=`Showing the most recent 60 of ${ms.length.toLocaleString()}. `;
-    const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent="See them all";
-    b.addEventListener("click",()=>openMatches({q:name, game:disc})); p.appendChild(b);
-    mount.appendChild(p);
-  }
+function pfCss(){
+  if($("pfCss")) return;
+  const st=document.createElement("style"); st.id="pfCss";
+  st.textContent=`
+.pfname{margin:0 0 2px}
+.pfname .ctry{font-size:14px}
+.pfname .linkish{font:inherit;text-transform:inherit;letter-spacing:inherit}
+.pfpair{margin:0;align-self:center}
+.pfapart tbody tr:first-child td{font-weight:600}
+.pftools{margin:14px 0 12px}
+.pfmore{margin-top:12px}
+.pfstory{display:grid;grid-template-columns:150px minmax(0,1fr);margin:0;max-width:96ch}
+.pfstory dt,.pfstory dd{margin:0;padding:8px 0;border-bottom:1px solid var(--rule);line-height:1.5;overflow-wrap:anywhere}
+.pfstory dt{color:var(--slate);font-size:13px;padding-top:10px}
+.pfrecs{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.pfrec{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:10px;align-items:baseline;text-align:left;background:var(--panel);border:0;color:var(--line);font:inherit;font-size:14px;padding:11px 13px;min-height:44px;cursor:pointer;box-shadow:0 0 0 1px var(--rule)}
+.pfrec:hover{background:var(--panel-2);color:var(--ball)}
+.pfrec b{font-family:"IBM Plex Mono",monospace;font-weight:500;font-size:13.5px}
+.pfrec b.on{color:var(--ball)}
+.pfrec i{font-style:normal;font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--slate)}
+.pfrecs{background:var(--panel)}
+.pfrow{display:grid;grid-template-columns:96px minmax(0,1fr) minmax(0,1.3fr);gap:2px 14px;padding:9px 0;border-bottom:1px solid var(--rule);line-height:1.45}
+.pfrow .mono,.pfwin .mono{font-family:"IBM Plex Mono",monospace;font-size:13px}
+.pfrow>*,.pfwin>*{min-width:0;overflow-wrap:anywhere}
+.pfwin{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1.3fr);gap:2px 14px;padding:9px 0;border-bottom:1px solid var(--rule);align-items:baseline}
+.pfwin .big .yrmeta{color:var(--ball)}
+.pfse tbody tr:last-child td{border-top:1px solid var(--rule-strong);font-weight:600}
+@media(max-width:700px){
+  .pfstory{grid-template-columns:104px minmax(0,1fr)}
+  .pfstory dt{font-size:12px}
+  .pfrow{grid-template-columns:78px minmax(0,1fr)}
+  .pfrow>:nth-child(3){grid-column:2;font-size:13px}
+  .pfwin{grid-template-columns:46px minmax(0,1fr)}
+  .pfwin>:nth-child(3){grid-column:2}
+  .pfx{display:none}
+  #playerMount .tablescroll:not(.tlwrap) td,#playerMount .tablescroll:not(.tlwrap) th{padding-left:6px;padding-right:6px}
+  .pfwrap td:first-child,.pfwrap td:last-child,.pfwrap th{white-space:normal;overflow-wrap:anywhere}
+  .pfwrap .linkish{text-align:left;overflow-wrap:anywhere}
+  .pfrecs{grid-template-columns:minmax(0,1fr)}
+}`;
+  document.head.appendChild(st);
 }
 
 /* ==================================================================
@@ -7296,6 +7551,7 @@ function awardCard(a, season, loaded){
     em.forEach((e,j)=>{ if(j) n.append(", "); e.managers.forEach((m,i)=>n.append(i?" and ":"", awardName("manager", m, season))); if(a.winners.length>1) n.append(` (${e.event})`); });
   }
   awardFigures(a, season).forEach(line=>{ const d=awardLine(line, season); d.className="awnote"; c.appendChild(d); });
+  if(a.type==="team") a.winners.filter(w=>isPair(w) && playerMatches(w,"Doubles").length).forEach(w=>c.appendChild(rkEl("p","awnote",teamLink(w,"Their page as a pair"))));
   if(loaded && a.type==="event" && a.winners.some(x=>!awardEvent(x, season))) note("Results not on the site yet");
   if(a.note) note(a.note);
   const some=v.list.filter(x=>x.n), none=v.list.filter(x=>!x.n);
@@ -7530,8 +7786,11 @@ function applyHash(){
   switch(what){
     case "player":
       if(!a) return false;
-      PROFILE.name=canonName(a); PROFILE.disc=b||"Singles";
-      renderProfile(); return go("player");
+      pfFromHash(a, parts.slice(2)); return go("player");
+    case "team":
+      if(!a) return false;
+      if(isPair(a)) pfFromHash(a, parts.slice(2)); else if(b) pfFromHash(a+"/"+b, parts.slice(3)); else pfFromHash(a, ["Doubles","rivals"]);
+      return go("player");
     case "event":
       if(!a) return false;
       eventFromHash(a, b, parts[3], parts[4]); renderEvent(); return go("event");
@@ -7560,9 +7819,13 @@ function applyHash(){
       Object.assign(SEASON_UI, {season:a||"", disc:b==="Doubles"?b:"Singles", level:REC_LEVELS.some(l=>l[0]===parts[3])?parts[3]:"atp",
         at:SEASON_AT.some(x=>x[0]===parts[4])?parts[4]:""});
       seasonView(); renderSeason(); return !!$("v-season");
+    case "year":
+      Object.assign(YEAR_UI, {season:/^\d{4}$/.test(a||"")?a:"", name:b||"", q:"", all:false}); return go("year");
     case "players": case "teams":
       if(a){ wantTable(what, raw.slice(raw.indexOf("/")+1)); viewOnly(what); refreshView(); return true; }
       return go(what);
+    case "titles":
+      ttFromHash(raw.includes("/") ? raw.slice(raw.indexOf("/")+1) : ""); return go("titles");
     case "matches":
       mFromHash(raw.includes("/") ? raw.slice(raw.indexOf("/")+1) : ""); return go("matches");
     case "live":
@@ -7653,50 +7916,6 @@ function seasonGap(a, b){
 /* ==================================================================
    EXTRA PLAYER FIGURES
    ================================================================== */
-function bestWin(name, disc){
-  let best=null;
-  newestFirst(playerMatches(name, disc)).forEach(m=>{
-    if(!wonBy(m,name)) return;
-    const r=parseInt(m.loserRank,10);
-    if(isNaN(r)) return;
-    if(!best || r<best.rank) best={rank:r, over:sideOf(m,"loser"), event:m.event, season:m.season, round:m.round};
-  });
-  return best;
-}
-
-function longestStreak(name, disc){
-  const ms=inOrder(playerMatches(name, disc));
-  let run=0, best=0, from=null, bestFrom=null, bestTo=null, cur=null, prevYr=null;
-  ms.forEach(m=>{
-    const yr=parseInt(m.season,10);
-    if(seasonGap(prevYr, yr)) run=0;
-    if(!isNaN(yr)) prevYr=yr;
-    if(wonBy(m,name)){
-      if(!run) from=m;
-      run++; cur=m;
-      if(run>best){ best=run; bestFrom=from; bestTo=cur; }
-    } else run=0;
-  });
-  return {length:best, from:bestFrom, to:bestTo};
-}
-
-function seasonRows(name, disc){
-  const by=new Map(), picks=pickIndex();
-  playerMatches(name, disc).forEach(m=>{
-    const s=m.season||"\u2014";
-    if(!by.has(s)) by.set(s,{season:s, w:0, l:0, titles:0, finals:0, sfs:0, events:new Set(), pk:newPicks()});
-    const e=by.get(s), p=picks.get(m);
-    if(p) addPicks(e.pk, p[wonBy(m,name)?0:1], wonBy(m,name));
-    wonBy(m,name) ? e.w++ : e.l++;
-    e.events.add(m.event);
-    if(m.stage==="Main" && titleFinal(m)){ wonBy(m,name) ? e.titles++ : e.finals++; }
-    if(m.stage==="Main" && m.round==="SF" && !wonBy(m,name)) e.sfs++;
-  });
-  return [...by.values()].map(e=>({...e, events:e.events.size, picks:pickPct(e.pk, 10),
-    pct:(e.w+e.l)?Math.round(e.w/(e.w+e.l)*100)+"%":""}))
-    .sort((a,b)=>String(b.season).localeCompare(String(a.season)));
-}
-
 /* ---------- one season's tournaments and how each one went ---------- */
 /* A tournament's outcome for one player, as a short label and a line that says
    how it ended. The label is the timeline's own; what's added here is the round
@@ -7714,16 +7933,17 @@ function yearResult(t, name, disc){
   }
   const rr=!!(c && /Finals$/i.test(c.name||""));
   const r=tlResult(list, name, tlIndex(), event+"|"+season+"|"+disc, rr);
-  if(r.label==="W") return {label:"W", cls:"w", say:line("Beat",r.m,"loser",`${r.m.winnerScore}\u2013${r.m.loserScore} in the final`)};
+  if(r.label==="W") return {label:"W", cls:"w", say:line("Beat",r.m,"loser",[pfScore(r.m,true),"in the final"].filter(Boolean).join(" "))};
   if(r.label==="RR") return {label:"RR", cls:"", say:{lead:"Round robin"}};
   if(!wonBy(r.m,name)) return {label:r.label, cls:r.cls==="tlf"?"f":r.q?"q":"", q:r.q,
-    say:line("Lost to",r.m,"winner",`${r.m.loserScore}\u2013${r.m.winnerScore}`)};
+    say:line("Lost to",r.m,"winner",pfScore(r.m,false))};
   /* won the last match on record: gone after that for want of picks, or a gap */
   const gone=t.unplayed.find(m=>!wonBy(m,name) && !isByeSide(m.winner));
   if(gone){
     const q=gone.stage!=="Main", i=q ? (tlIndex().qOrder.get(event+"|"+season+"|"+disc)||[]).indexOf(gone.round) : -1;
     return {label:q ? "Q"+(i<0?"":i+1) : gone.round, cls:q?"q":gone.round==="F"?"f":"", q, say:line("No picks against",gone,"winner","")};
   }
+  const stop=stopNote(c); if(stop && !r.q) return {label:r.label, cls:"", say:{lead:"Still in when the tournament was "+stop}};
   return {label:r.label, cls:r.q?"q":"", q:r.q, say:{lead:r.q ? "Came through qualifying; the rest isn\u2019t on the site" : "The result after that isn\u2019t on the site"}};
 }
 /* How they got in: a seeding, or Q, LL, ALT and the rest. */
@@ -7737,82 +7957,6 @@ const TYPE_NAME={atp:"ATP", ch:"Challenger", team:"Team/Exhibition"};
 const shortDay = d => /^\d{4}-\d\d-\d\d$/.test(d||"")
   ? new Date(d+"T12:00Z").toLocaleDateString("en-CA",{day:"numeric",month:"short",timeZone:"UTC"}) : "";
 
-function yearSection(box, name, disc, ms){
-  yearCss(); box.innerHTML="";
-  const years=[...new Set(ms.map(m=>m.season).filter(Boolean))].sort((a,b)=>b.localeCompare(a));
-  if(!years.length) return;
-  const year=years.includes(PROFILE.year) ? PROFILE.year : years[0];
-  const again=()=>yearSection(box, name, disc, ms);
-
-  const h=document.createElement("h3"); h.className="sec"; h.textContent="Tournaments by year"; box.appendChild(h);
-  const nav=document.createElement("div"); nav.className="subnav yrnav";
-  years.forEach(y=>{
-    const b=document.createElement("button"); b.type="button"; b.textContent=y; b.setAttribute("aria-pressed", String(y===year));
-    b.addEventListener("click",()=>{ const x=nav.scrollLeft; PROFILE.year=y; PROFILE.type=""; PROFILE.open.clear(); again();
-      const n=box.querySelector(".yrnav"); if(n) n.scrollLeft=x; });
-    nav.appendChild(b); });
-  box.appendChild(nav);
-
-  /* the year's matches, tournament by tournament, latest first */
-  const by=new Map();
-  newestFirst(ms.filter(m=>m.season===year)).forEach(m=>{
-    if(!by.has(m.event)) by.set(m.event,{event:m.event, season:year, type:eventType(m), list:[], unplayed:[]});
-    by.get(m.event).list.push(m); });
-  const k=keyOf(name), mine=s=>String(s).split("/").some(p=>keyOf(p.trim())===k);
-  MATCHES.forEach(m=>{ if(m.isBye && m.season===year && m.disc===disc && by.has(m.event) && mine(m.loser)) by.get(m.event).unplayed.push(m); });
-  const all=[...by.values()], types=["atp","ch","team"].filter(t=>all.some(x=>x.type===t));
-  if(!types.includes(PROFILE.type)) PROFILE.type="";
-  const rows=all.filter(t=>!PROFILE.type || t.type===PROFILE.type);
-  rows.forEach(t=>{ t.w=t.list.filter(m=>wonBy(m,name)).length; t.l=t.list.length-t.w; t.res=yearResult(t, name, disc); });
-
-  const n=(x,one,many)=>x+"\u00a0"+(x===1?one:many);
-  const w=rows.reduce((s,t)=>s+t.w,0), l=rows.reduce((s,t)=>s+t.l,0);
-  const won=rows.filter(t=>t.list.some(m=>m.stage==="Main" && titleFinal(m) && wonBy(m,name))).length;
-  const cups=rows.filter(t=>isTeamEvent(t.event) && t.res.label==="W").length;
-  const bar=document.createElement("div"); bar.className="yrbar";
-  const sum=document.createElement("p"); sum.className="yrsum";
-  sum.textContent=[n(rows.length,"tournament","tournaments"), `${w}\u2013${l}`, won?n(won,"title","titles"):"", cups?n(cups,"team title","team titles"):""].filter(Boolean).join(" \u00b7 ");
-  bar.appendChild(sum);
-  if(types.length>1){
-    const sel=document.createElement("select"); sel.setAttribute("aria-label","Event type");
-    sel.innerHTML='<option value="">All events</option>'+types.map(t=>`<option value="${t}">${TYPE_NAME[t]}</option>`).join("");
-    sel.value=PROFILE.type; sel.addEventListener("change",()=>{ PROFILE.type=sel.value; again(); }); bar.appendChild(sel);
-  }
-  const id=t=>t.event+"|"+t.season, every=rows.every(t=>PROFILE.open.has(id(t)));
-  const flip=document.createElement("button"); flip.type="button"; flip.className="btn sm"; flip.textContent=every?"Hide matches":"Show every match";
-  flip.addEventListener("click",()=>{ rows.forEach(t=>every?PROFILE.open.delete(id(t)):PROFILE.open.add(id(t))); again(); });
-  bar.appendChild(flip); box.appendChild(bar);
-
-  const listBox=document.createElement("div"); listBox.className="yrlist"; box.appendChild(listBox);
-  const el=(tag,cls,txt)=>{ const x=document.createElement(tag); if(cls) x.className=cls; if(txt!=null) x.textContent=txt; return x; };
-  const go=(t,q)=>showEvent(t.event, t.season, disc, q?"Qualifying":"Main");
-  rows.forEach(t=>{
-    const c=calFor(t.event,t.season)||{}, r=t.res, row=el("div","yrrow"), head=el("div","yrhead");
-    const left=el("div","yrname"), ev=el("button","linkish",t.event); ev.type="button";
-    ev.addEventListener("click",()=>go(t, r.q)); left.appendChild(ev);
-    left.appendChild(el("span","yrmeta",[shortDay(c.date), SURFACE_NAME[c.surface]||"", TYPE_NAME[t.type], entryNote(t,name)].filter(Boolean).join(" \u00b7 ")));
-    const said=el("div","yrsay"); said.appendChild(document.createTextNode(r.say.lead+(r.say.who?" ":"")));
-    if(r.say.who){ said.appendChild(nameLinks(r.say.who,disc)); if(r.say.score) said.appendChild(document.createTextNode(" "+r.say.score)); }
-    if(disc==="Doubles"){
-      const mates=[...new Set(t.list.map(m=>partnerIn(m, wonBy(m,name)?"winner":"loser", name)).filter(Boolean))];
-      if(mates.length){ const p=el("div","yrmate","with "); mates.forEach((x,i)=>{ if(i) p.appendChild(document.createTextNode(", ")); p.appendChild(nameLinks(x,disc)); }); said.appendChild(p); }
-    }
-    const open=PROFILE.open.has(id(t)), btn=el("button","yrmore"); btn.type="button"; btn.setAttribute("aria-expanded",String(open));
-    btn.setAttribute("aria-label",`${open?"Hide":"Show"} the matches at ${t.event}`); btn.textContent=open?"\u25B4":"\u25BE";
-    btn.addEventListener("click",()=>{ open?PROFILE.open.delete(id(t)):PROFILE.open.add(id(t)); again(); });
-    head.append(el("span","yrres "+r.cls, r.label), left, said, el("span","yrwl",`${t.w}\u2013${t.l}`), btn); row.appendChild(head);
-    if(open){
-      const g=el("div","yrms");
-      t.list.forEach(m=>{ const v=wonBy(m,name);
-        const a=el("span","rnd",m.stage!=="Main" && (isTeamEvent(t.event) || /Finals$/i.test(c.name||"")) ? "RR" : m.round), b=el("span",v?"yrwon":"dim",v?"beat":"lost to"), d=el("span","mono", v?`${m.winnerScore}\u2013${m.loserScore}`:`${m.loserScore}\u2013${m.winnerScore}`);
-        const o=el("span"); o.appendChild(nameLinks(sideOf(m,v?"loser":"winner"),disc)); g.append(a,b,o,d); });
-      row.appendChild(g);
-    }
-    listBox.appendChild(row);
-  });
-  const note=el("p","hint tllegend","W won the title \u00b7 F, SF, QF, R16\u2026 the round lost in \u00b7 RR round robin \u00b7 Q1\u2013Q3 lost in qualifying. W\u2013L counts qualifying too.");
-  box.appendChild(note);
-}
 function yearCss(){
   if($("yrCss")) return;
   const st=document.createElement("style"); st.id="yrCss";
@@ -7850,31 +7994,10 @@ function yearCss(){
 
 /* The other half of a player's team in one doubles match. */
 function partnerIn(m, side, name){
+  if(isPair(name)) return "";                                          // a pair has no partner
   const k=keyOf(name);
   const mate=String(m[side]).split("/").map(x=>x.trim()).find(p=>p && keyOf(p)!==k);
   return mate && !isByeName(mate) ? canonName(mate) : "";
-}
-
-/* Who a player has partnered, and how the pairing fared. */
-function partnerRows(name){
-  const k=keyOf(name), by=new Map();
-  MATCHES.forEach(m=>{
-    if(m.disc!=="Doubles" || m.isBye) return;
-    ["winner","loser"].forEach(sideName=>{
-      const parts=String(m[sideName]).split("/").map(x=>x.trim());
-      if(!parts.some(p=>keyOf(p)===k)) return;
-      const mate=parts.find(p=>keyOf(p)!==k);
-      if(!mate) return;
-      const mk=keyOf(mate);
-      if(!by.has(mk)) by.set(mk,{partner:canonName(mate), w:0, l:0, titles:0});
-      const e=by.get(mk);
-      sideName==="winner" ? e.w++ : e.l++;
-      if(sideName==="winner" && m.stage==="Main" && titleFinal(m)) e.titles++;
-    });
-  });
-  return [...by.values()].map(e=>({...e, played:e.w+e.l,
-    record:`${e.w}\u2013${e.l}`, pct:(e.w+e.l)?Math.round(e.w/(e.w+e.l)*100)+"%":""}))
-    .sort((a,b)=>b.played-a.played);
 }
 
 /* ==================================================================
@@ -8200,6 +8323,7 @@ function renderOverview(){
     grid.appendChild(c);
   });
   mount.appendChild(grid);
+  ycHome(mount);
   renderOnThisDay(mount);
 
   /* who is on top right now */
@@ -8817,6 +8941,7 @@ function seasonStory(season, disc, level){
   if(top>=3){ const l=[...met.values()].filter(p=>p.x+p.y===top);
     add("Met most often", l.slice(0,3).map(p=>{ const f=p.x>=p.y; return [{n:f?p.a:p.b}, p.x===p.y?" and ":" beat ", {n:f?p.b:p.a}, p.x===p.y?`, level at ${p.x}\u2013${p.y}`:` ${Math.max(p.x,p.y)}\u2013${Math.min(p.x,p.y)}`]; }),
       {more:l.length>3 ? `${l.length-3} other pair${l.length===4?"":"s"} also met ${top} times` : ""}); }
+  if(msAllLoaded()){ const H=hallIndex(), of=[...H.players,...(dbl?H.pairs:[])].filter(e=>e.cls===season); add("Into the Hall of Fame", of.map(e=>[{n:e.name}]), {comma:true}); }
   return out;
 }
 function storyNode(items, season, disc){
@@ -8882,7 +9007,7 @@ function seasonEvents(season, disc, rows, full){
       won:m?sideOf(m,"winner"):cup?teamTitleText(cup):"", lost:m?sideOf(m,"loser"):cup?(cup.beatTeam?cup.beatTeam+": ":"")+cup.beat.join(", "):"", score:m?seasonScore(m):cup?cup.score:""}; });
   const open=(c,label)=>{ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=label;
     b.addEventListener("click",()=>showEvent(c.event, season, disc)); return b; };
-  const side=(m,s)=>nameLinks(sideOf(m,s),m.disc), none=r=>toCome(r.c)?"to come":r.any?(r.kind==="team event"?"not on the site":`no ${disc.toLowerCase()} results`):"no results on the site";
+  const side=(m,s)=>nameLinks(sideOf(m,s),m.disc), none=r=>toCome(r.c)?"to come":stopNote(r.c)?stopNote(r.c):r.any?(r.kind==="team event"?"not on the site":`no ${disc.toLowerCase()} results`):"no results on the site";
   const cols=[
     ...(full ? [{k:"code",h:"Wk",cls:"mono sswk"},{k:"date",h:"Date",cls:"mono ssdt",render:r=>esc(shortDay(r.date)),csv:r=>r.date}] : []),
     {k:"name",h:"Tournament",cls:"ssev",render:r=>{ const w=document.createElement("span"); w.append(r.any ? open(r.c,r.name) : r.name);
@@ -9033,6 +9158,7 @@ function seasonOne(mount, season, state, seasons){
   if(at===""){
     const g=grid("statgrid"); tiles.forEach(([k,v,note])=>{ const c=document.createElement("div"); c.className="stat";
       c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(recWide(note||""))}</span>`; g.appendChild(c); });
+    if(ycPeople(season).size){ const p=hint("Everybody\u2019s season on one card: "); p.style.margin="12px 0 0"; p.append(evBtn(`${season} year cards`,()=>showYear("",season)), "."); }
     if(weeks.some(w=>w.est)) hint(season==="2006" ? "The first three ranking lists (6, 20 and 27 February) are estimated: the lists before 6 March 2006 are lost, so they are rebuilt from the draws." : EST_NOTE).style.margin="8px 0 0";
     const two=grid("recgrid ssgap");
     if(T) seasonCard(two, {title:topTitle, level:false, hint:`${weekLabel(T.last)}. The ranking counts every event.`, cols:topCols, rows:T.rows, top:10});
@@ -9118,7 +9244,7 @@ function seasonOne(mount, season, state, seasons){
     const story=seasonStory(season,disc,level); if(story.length) out.push([bb("Highlights"), ...story.map(ssLine(season))].join("\n"));
     return [...out, siteLink(seasonHash({at:""}))].join("\n\n");
   };
-  const list=()=>[bb(`${season} ${level==="ch"?"Challengers":level==="atp"?"ATP events":"tournaments"} \u2013 ${disc.toLowerCase()} champions`), ...listed.rows.map(r=>`${r.name}: ${r.won ? r.won+(r.lost?` d. ${r.lost}`:"")+(r.score?" "+r.score:"") : toCome(r.c)?"to come":"not on the site"}`), "", siteLink(seasonHash())].join("\n");
+  const list=()=>[bb(`${season} ${level==="ch"?"Challengers":level==="atp"?"ATP events":"tournaments"} \u2013 ${disc.toLowerCase()} champions`), ...listed.rows.map(r=>`${r.name}: ${r.won ? r.won+(r.lost?` d. ${r.lost}`:"")+(r.score?" "+r.score:"") : toCome(r.c)?"to come":stopNote(r.c)||"not on the site"}`), "", siteLink(seasonHash())].join("\n");
   return {post:state==="ahead" ? null : listed ? list : post, pic:state==="ahead" ? null : ()=>({title:`${season} season`, file:[season,"season",disc,SEASON_WHAT[level]], make:()=>seasonPicture(season,tiles,T,level==="ch"?null:big,topTitle)}),
     csv:listed && listed.rows.length ? ()=>downloadCsv([...listed.cols.filter(c=>c.h), {k:"tier",h:"Kind",csv:r=>r.tier||r.kind||(r.c.challenger?"Challenger":"ATP")}], listed.rows, recSlug(`${season} tournaments ${disc} ${SEASON_WHAT[level]}`)+".csv") : null};
 }
@@ -9259,6 +9385,406 @@ function seasonCss(){
   .ssnum td:first-child,.ssnum th:first-child{position:sticky;left:0;background:var(--court);z-index:1}
 }
 @media (max-width:640px){ .ssbye summary{grid-template-columns:minmax(0,1fr) 40px 48px} .ssbye summary .dim{display:none} .ssbye summary .ssbyelast.also{display:block;grid-column:1/-1;font-size:12px} }`;
+  document.head.appendChild(st);
+}
+
+/* ==================================================================
+   YEAR CARDS
+   One player's season on a page and as a picture: singles and doubles
+   together, the best win, the climb, the rival, the partner, and what
+   stood out. #year/2026/Snowwy; #year/2026 lists everybody who played.
+   W–L counts every match, qualifying included.
+   ================================================================== */
+const YEAR_UI = {season:"", name:"", q:"", all:false};
+const YC_DISCS = ["Singles","Doubles"];
+const YC_WON = {W:"Won", F:"Final", SF:"Semifinal", QF:"Quarterfinal", R16:"Last 16", RR:"Round robin"};
+/* Seasons whose posted lists carry the wrong week for a while, so a climb
+   can't be put down to a tournament: the whole of 2011, singles in 2014 and 2016. */
+const YC_WEEKS_OFF = new Set(["2011|Singles","2011|Doubles","2014|Singles","2016|Singles"]);
+
+/* everybody's matches in playing order, by player */
+let YC_IX = null;
+function ycIndex(){
+  const key=[MATCHES.length, REG.size, ALIAS.size, CALENDAR.length].join("|");
+  if(YC_IX && YC_IX.key===key) return YC_IX;
+  const ix={key, seasons:new Map(), byes:{}};
+  YC_DISCS.forEach(d=>{ const by=ix[d]=new Map();
+    const put=(ks,m,won)=>ks.forEach(k=>{ let l=by.get(k); if(!l) by.set(k,l=[]); l.push({m,won}); });
+    h2hIndex(d).list.forEach(e=>{ put(e.W,e.m,true); put(e.L,e.m,false); }); });
+  const tm=ix.Teams=new Map(), putT=(k,m,won)=>{ let l=tm.get(k); if(!l) tm.set(k,l=[]); l.push({m,won}); };
+  h2hIndex("Doubles").list.forEach(e=>{ putT(e.w,e.m,true); putT(e.l,e.m,false); });
+  MATCHES.forEach(m=>{ if(!m.isBye) return; const k=m.disc+"|"+m.season; (ix.byes[k]=ix.byes[k]||[]).push(m); });
+  return (YC_IX=ix);
+}
+/* who played in a season, with how much and how well */
+function ycPeople(season){
+  const ix=ycIndex(); if(ix.seasons.has(season)) return ix.seasons.get(season);
+  const out=new Map();
+  YC_DISCS.forEach(d=>ix[d].forEach((l,k)=>l.forEach(({m,won})=>{
+    if(m.season!==season) return;
+    let p=out.get(k); if(!p) out.set(k,p={key:k, name:canonName(k), n:0, w:0, titles:0, Singles:{w:0,l:0,t:0}, Doubles:{w:0,l:0,t:0}});
+    p.n++; if(won) p.w++; p[d][won?"w":"l"]++;
+    if(won && m.stage==="Main" && titleFinal(m)){ p[d].t++; p.titles++; } })));
+  ix.seasons.set(season,out); return out;
+}
+/* the season's place on the lists: where it ended, the best of it, and the year before's last list */
+function ycRank(name, disc, season){
+  const lists=tourWeeks(disc), mine=lists.filter(w=>w.season===season), last=mine[mine.length-1]; if(!last) return null;
+  const hist=playerHistory(disc,name), inS=hist.filter(h=>h.season===season); if(!inS.length) return null;
+  const find=w=>w ? hist.find(h=>h.season===w.season && h.week===w.name)||null : undefined;
+  const prev=lists.filter(w=>w.season===String(+season-1)).pop();
+  return {hist, inS, last, end:find(last), was:find(prev), prev, high:inS.reduce((a,h)=>h.rank<a.rank?h:a), est:inS.some(h=>h.est)};
+}
+/* The biggest move up from one list to the next, and the tournament behind it.
+   The first list of a year still belongs to the year before, and a gap of more
+   than three weeks between lists isn't one move. */
+function ycClimb(name, disc, season, R, results){
+  if(!R) return null;
+  const start=CALENDAR.filter(c=>String(c.season)===season && c.date).map(c=>c.date).sort()[0]||"", lists=tourWeeks(disc); let best=null;
+  R.inS.forEach(h=>{ const p=lists[h.i-1]; if(!(h.move>0) || !p || !p.date || !h.date || isoOf(h.date)<=start || h.date-p.date>21*864e5) return;
+    if(!best || h.move>best.move) best={move:h.move, to:h, from:p, disc}; });
+  if(!best) return null;
+  if(!YC_WEEKS_OFF.has(season+"|"+disc)){
+    const a=isoOf(best.from.date), b=isoOf(best.to.date), worth=["W","F","SF","QF","R16"];
+    best.by=results.filter(r=>{ const c=calFor(r.event,season); if(!c || !c.date || !worth.includes(r.label)) return false;
+      /* the Canadian Masters counts before it's over */
+      const e=/^(Toronto|Montreal)$/.test(c.event) && (c.draw||[])[0]>=96 ? shiftDay(eventEnds(c),-7) : eventEnds(c); return e>=a && e<b; })[0]||null;
+  }
+  return best;
+}
+
+function yearFacts(name, season){
+  name=canonName(name); season=String(season);
+  const k=keyOf(name), ix=ycIndex(), F={name, key:k, season, D:{}, over:seasonState(season, seasonList())==="over"};
+  const big=l=>l.map(x=>x.m).map((m,i)=>[m,i,eventWorth(m.event,season)]).sort((a,b)=>b[2]-a[2] || a[1]-b[1]).map(e=>e[0]);      // the biggest first
+  YC_DISCS.forEach(d=>{
+    const all=ix[d].get(k)||[], l=all.filter(x=>x.m.season===season), w=l.filter(x=>x.won).length, pk=newPicks(), pix=pickIndex();
+    l.forEach(x=>{ const p=pix.get(x.m); if(p) addPicks(pk, p[x.won?0:1], x.won); });
+    const fin=l.filter(x=>x.m.stage==="Main" && titleFinal(x.m)), ms=l.map(x=>x.m), res=l.length?bestResults(name,d,ms):[], R=ycRank(name,d,season);
+    let run=0, from=null, best={n:0};
+    l.forEach(x=>{ if(!x.won){ run=0; return; } if(!run) from=x.m; run++; if(run>best.n) best={n:run, a:from, b:x.m, disc:d}; });
+    F.D[d]={all, l, ms, w, lost:l.length-w, events:new Set(ms.map(m=>m.event)), titles:big(fin.filter(x=>x.won)), finals:big(fin.filter(x=>!x.won)), res, R, run:best, pk, climb:ycClimb(name,d,season,R,res)};
+  });
+  const S=F.D.Singles, D=F.D.Doubles, main=S.l.length ? S : D; F.main=S.l.length ? "Singles" : "Doubles";
+  F.played=S.l.length+D.l.length; F.events=new Set([...S.events,...D.events]).size;
+  F.seasons=[...new Set([...S.all,...D.all].map(x=>x.m.season))].filter(s=>/^\d{4}$/.test(s)).sort();
+  F.cups=teamTitles().filter(t=>t.season===season && t.players.some(p=>keyOf(p)===k));
+  F.ran=CALENDAR.filter(c=>String(c.season)===season && c.manager && !toCome(c) && keyOf(c.manager)===k);
+  F.awards=playerAwards(name).filter(a=>a.season===season && !a.sour);
+
+  /* the highest-ranked player beaten; level, the bigger occasion */
+  const lost=m=>{ const r=parseInt(m.loserRank,10); return r>0 ? r : 0; };
+  F.best=S.l.filter(x=>x.won && lost(x.m) && !isExhibition(x.m.event)).map(x=>({m:x.m, rank:lost(x.m), big:eventWorth(x.m.event,season)}))
+    .sort((a,b)=>a.rank-b.rank || b.big-a.big || roundRank(a.m.round)-roundRank(b.m.round))[0]||null;
+  /* who they met most: level, the older rivalry */
+  const met=(l)=>{ const by=new Map(); l.forEach(({m,won})=>{ const o=sideOf(m, won?"loser":"winner"), id=idOf(o,m.disc); let e=by.get(id); if(!e) by.set(id,e={id, name:o, disc:m.disc, n:0, w:0}); e.n++; if(won) e.w++; }); return by; };
+  const now=met(main.l), ever=now.size ? met(main.all) : now;
+  F.rival=[...now.values()].filter(e=>e.n>1).sort((a,b)=>b.n-a.n || ever.get(b.id).n-ever.get(a.id).n || a.name.localeCompare(b.name))[0]||null;
+  const mates=new Map(); D.l.forEach(({m,won})=>{ const p=partnerIn(m, won?"winner":"loser", name); if(!p) return; let e=mates.get(keyOf(p)); if(!e) mates.set(keyOf(p), e={name:p, n:0, w:0, t:0});
+    e.n++; if(won){ e.w++; if(m.stage==="Main" && titleFinal(m)) e.t++; } });
+  F.mates=mates.size; F.mate=[...mates.values()].sort((a,b)=>b.n-a.n || b.w-a.w || a.name.localeCompare(b.name))[0]||null;
+  F.climb=YC_DISCS.map(d=>F.D[d].climb).filter(Boolean).sort((a,b)=>b.move-a.move)[0]||null;
+  F.run=S.run.n>=D.run.n ? S.run : D.run;
+  const sf=new Map(); main.l.forEach(({m,won})=>{ const s=surfaceOf(m); if(!s) return; const e=sf.get(s)||{s,w:0,n:0}; e.n++; if(won) e.w++; sf.set(s,e); });
+  const ok=[...sf.values()].filter(e=>e.n>=8); F.surface=ok.length>1 ? ok.sort((a,b)=>b.w/b.n-a.w/a.n || b.n-a.n)[0] : null;
+  const tl=tlIndex();
+  F.slams=Object.keys(REC_SLAMS).map(ev=>({ev, held:!!calFor(ev,season), ...Object.fromEntries(YC_DISCS.map(d=>{ const l=F.D[d].ms.filter(m=>m.event===ev);
+    return [d, l.length ? tlResult(l,name,tl,ev+"|"+season+"|"+d,false).label : tl.has.has(ev+"|"+season+"|"+d) ? "\u2013" : "\u00b7"]; }))}));
+  F.slammed=F.slams.some(x=>YC_DISCS.some(d=>/\w/.test(x[d])));
+  const good=YC_DISCS.flatMap(d=>F.D[d].res.map(r=>({...r,disc:d}))).sort((a,b)=>b.worth-a.worth || b.date.localeCompare(a.date)), far=good.filter(r=>YC_WON[r.label]);
+  F.results=(far.length ? far.slice(0,6) : good.slice(0,3));
+  F.missing=CALENDAR.filter(c=>String(c.season)===season && !toCome(c) && !tl.has.has(c.event+"|"+season+"|Singles") && !tl.has.has(c.event+"|"+season+"|Doubles")).length;
+  F.est=YC_DISCS.some(d=>F.D[d].R && F.D[d].R.est);
+  return F;
+}
+
+/* ---- what stood out ----
+   Lines made of parts, as on the season pages (seasonPart, seasonText). The
+   ones that look back need every season, so they wait until those are in. */
+function ycStory(F){
+  const s=F.season, out=[], tl=tlIndex(), k=F.key, add=(w,...p)=>out.push({w,p}), est=h=>h.est?" (est.)":"";
+  const ready=msAllLoaded() && !OLDER, dt=m=>m.disc==="Doubles" ? [" in doubles with ",{n:partnerIn(m,"winner",F.name)||"a partner",d:"Doubles"}] : [" in singles"];
+  F.awards.forEach(a=>{ const role=a.role;
+    if(role==="Tournament manager") add(95, `Ran `, {e:a.event}, `, voted ${a.award}`);
+    else if(role==="Named in it") add(60, `Named in the ${a.award}`);
+    else add(100, `Voted ${a.award}`, ...(role==="Doubles team" ? [` ${a.note.split(", as ")[0]}`] : [])); });
+  const tierOf=m=>seasonTier(m.event, m.season, tl), firsts=new Set();
+  const wins=YC_DISCS.flatMap(d=>F.D[d].all.filter(x=>x.won && x.m.stage==="Main" && titleFinal(x.m)).map(x=>x.m)), big=YC_DISCS.flatMap(d=>F.D[d].titles).filter(tierOf);
+  if(ready) ["Grand Slam","Finals","Masters"].forEach(t=>{ const l=inOrder(wins.filter(m=>tierOf(m)===t)); if(l.length && l[0].season===s){ firsts.add(l[0]);
+    add(t==="Grand Slam"?92:88, `First ${t==="Finals"?"year-end Finals":t} title: `, {e:l[0].event}, ...dt(l[0])); } });
+  [["Grand Slam",91],["Finals",90],["Masters",87]].forEach(([t,w])=>{
+    const at=new Map(); big.filter(m=>tierOf(m)===t && !firsts.has(m)).forEach(m=>at.set(m.event,[...(at.get(m.event)||[]),m.disc.toLowerCase()])); if(!at.size) return;
+    const n=[...at.values()].flat().length, also=[...firsts].some(m=>tierOf(m)===t);
+    const what=(t==="Finals"?"year-end Finals":t)+(n>1?" titles: ":" title: "), by=new Map(); at.forEach((ds,e)=>{ const x=ds.join(" and "); by.set(x,[...(by.get(x)||[]),e]); });
+    add(w, n>1 ? `${n} ${also?"more ":""}${what}` : also ? "Another "+what : what[0].toUpperCase()+what.slice(1),
+      ...[...by].flatMap(([ds,l],i)=>[...(i?[", "]:[]), ...l.flatMap((e,j)=>[j ? j===l.length-1?" and ":", " : "", {e}]), ` in ${ds}`])); });
+  const oly=new Map(); YC_DISCS.forEach(d=>F.D[d].titles.filter(m=>/Olympic/.test(m.event)).forEach(m=>oly.set(m.event,[...(oly.get(m.event)||[]),d.toLowerCase()])));
+  oly.forEach((ds,e)=>add(89, "Olympic champion: ", {e}, ` in ${ds.join(" and ")}`));
+  const all=[...ycPeople(s).values()], tot=F.D.Singles.titles.length+F.D.Doubles.titles.length, more=all.filter(p=>p.titles>tot).length;
+  if(ready && tot>2 && !more && all.length>=50 && F.D.Singles.titles.length && F.D.Doubles.titles.length)
+    add(85, `${all.filter(p=>p.titles===tot).length>1?"Joint most":"Most"} titles of the year, singles and doubles together: ${tot}`);
+  YC_DISCS.forEach(d=>{
+    const X=F.D[d], R=X.R, low=d.toLowerCase(), by=new Map();
+    if(R){ const no1=R.inS.filter(h=>h.rank===1), wk=sumSpan(no1);
+      if(R.end && R.end.rank===1 && F.over) add(98, `Year-end no. 1 in ${low}${est(R.end)}`, wk ? `, with ${wk} week${wk===1?"":"s"} at the top` : "");
+      else if(wk) add(86, `${wk} week${wk===1?"":"s"} at no. 1 in ${low}${est(no1[0])}`); }
+    if(!ready) return;
+    X.all.forEach(({m,won})=>{ if(m.season>s) return; const e=by.get(m.season)||{w:0,t:0}; if(won){ e.w++; if(m.stage==="Main" && titleFinal(m)) e.t++; } by.set(m.season,e); });
+    const before=[...by].filter(([y])=>y<s), now=by.get(s)||{w:0,t:0}, most=f=>before.reduce((a,e)=>e[1][f]>a[1][f] || (e[1][f]===a[1][f] && e[0]>a[0]) ? e : a, before[0]);
+    const tt=X.all.filter(x=>x.won && x.m.stage==="Main" && titleFinal(x.m)).map(x=>x.m), first=tt[0], atp=tt.find(m=>eventType(m)==="atp");
+    if(first && first.season===s && !firsts.has(first)) add(84, `First ${low} title: `, {e:first.event}, ...(d==="Doubles"?dt(first).slice(1).flatMap(p=>[" with ",p]):[]));
+    if(atp && atp!==first && atp.season===s && !firsts.has(atp)) add(83, `First ATP ${low} title: `, {e:atp.event}, ...(d==="Doubles"?dt(atp).slice(1).flatMap(p=>[" with ",p]):[]));
+    if(R){ const old=R.hist.filter(h=>h.season<s), top=old.length ? Math.min(...old.map(h=>h.rank)) : 0, high=top && R.high.rank<top && X.l.length>=10;
+      if(high) add(80, `Career-high ${low} ranking: #${R.high.rank} on ${R.high.week}${est(R.high)}`);
+      if(R.end && F.over){ const ends=new Map(tourWeeks(d).filter(w=>w.season<s).map(w=>[w.season,w])), past=[...ends].map(([y,w])=>[y,(R.hist.find(h=>h.season===y && h.week===w.name)||{}).rank]).filter(e=>e[1]);
+        const as=past.filter(e=>e[1]<=R.end.rank).pop();
+        if(past.length && !as && !high) add(74, `Best year-end ${low} ranking yet: #${R.end.rank}${est(R.end)}`);
+        else if(as && +s-as[0]>=3) add(70, `Best year-end ${low} ranking since ${as[0]}`); } }
+    if(before.length){ const t=most("t"), w=most("w");
+      if(now.t>1 && t[1].t && now.t>t[1].t) add(78, `Most ${low} titles in a season: ${now.t}, up from ${t[1].t} in ${t[0]}`);
+      if(before.length>1 && now.w>=20 && now.w>w[1].w) add(66, `Most ${low} wins in a season: ${now.w}, up from ${w[1].w} in ${w[0]}`); }
+    /* against everybody else that season */
+    const place=(v,of)=>1+all.filter(p=>of(p)>v).length, tie=(v,of)=>all.filter(p=>of(p)===v).length>1;
+    const say=(n,t,what)=>`${n===1 ? t?"Joint most":"Most" : (t?"Joint ":"")+ordinal(n)+" most"} ${low} ${what} of the year`;
+    if(all.length>=50){
+      const pt=place(now.t,p=>p[d].t), pw=place(now.w,p=>p[d].w);
+      if(now.t>1 && pt<=5) add(pt===1?82:64, `${say(pt,tie(now.t,p=>p[d].t),"titles")}: ${now.t}`);
+      if(now.w>=15 && pw<=10) add(pw===1?79:pw<=3?63:56, `${say(pw,tie(now.w,p=>p[d].w),"wins")}: ${now.w}`); }
+    milestoneData().hits.filter(h=>h.disc===d && h.m.season===s && keyOf(h.name)===k && h.n>1).filter((h,i,a)=>a.findIndex(x=>x.kind===h.kind)===i)
+      .forEach(h=>add(h.kind==="title"?68:h.n>=500?67:58, `${ordinal(h.n)} ${low} ${h.kind==="title"?"title":"win in a main draw"}: `, {e:h.m.event}));
+  });
+  const no1=F.D.Singles.l.filter(x=>x.won && +x.m.loserRank===1 && !isExhibition(x.m.event)), where=[...new Set(no1.map(x=>x.m.event))]; if(no1.length>1) add(72, `Beat the no. 1 ${["twice","three times","four times","five times"][no1.length-2]||no1.length+" times"}: `, ...where.flatMap((e,i)=>[...(i?[", "]:[]), {e}]));
+  F.cups.forEach(t=>add(76, `Won the ${t.event}${t.team?` with ${t.team}`:""}`));
+  if(ready){
+    const i=F.seasons.indexOf(s), last=F.seasons[i-1], listed=YC_DISCS.some(d=>F.D[d].R && F.D[d].R.hist.some(h=>h.season<s)), y0=String(Math.min(...loadedYears()));
+    if(i===0 && s!==y0 && !listed) add(75, +s>+y0+1 ? "First season in the game" : "First season on the site");
+    else if(last && +s-last>2) add(75, `Back after ${+s-last-1} seasons away`);
+  }
+  return out.map((x,i)=>({...x,i})).sort((a,b)=>b.w-a.w || a.i-b.i).slice(0,6).map(x=>x.p.filter(p=>p!==""));
+}
+
+/* ---- the headline figures ---- */
+function ycTiles(F){
+  const out=[], n=(x,one,many)=>`${x} ${x===1?one:many||one+"s"}`, ev=m=>evLabel(m.event,F.season), S=F.D.Singles, D=F.D.Doubles, est=h=>h&&h.est?" (est.)":"";
+  YC_DISCS.forEach(d=>{ const X=F.D[d]; if(X.l.length) out.push([d, `${X.w}\u2013${X.lost}`, `${recPct(X.w,X.lost)} won, ${n(X.events.size,"tournament")}`]); });
+  const t=S.titles.length+D.titles.length, lost=S.finals.length+D.finals.length, names=(l,max)=>joinNames(l.map(ev),max);
+  if(t) out.push(["Titles", String(t), [S.titles.length?names(S.titles,2):"", D.titles.length?`${names(D.titles,2)} in doubles`:""].filter(Boolean).join("; "), S.titles.length&&D.titles.length ? `${S.titles.length} singles, ${D.titles.length} doubles` : ""]);
+  else if(lost) out.push([lost===1?"Final lost":"Finals lost", String(lost), [S.finals.length?names(S.finals,2):"", D.finals.length?`${names(D.finals,2)} in doubles`:""].filter(Boolean).join("; ")]);
+  else if(F.results[0]) out.push(["Best result", YC_WON[F.results[0].label]||ROUND_LABEL[F.results[0].label]||F.results[0].label, `${evLabel(F.results[0].event,F.season)}, ${F.results[0].disc.toLowerCase()}`]);
+  YC_DISCS.forEach(d=>{ const R=F.D[d].R; if(!R) return;
+    const was=R.was ? `from #${R.was.rank} a year before` : R.prev ? "not ranked a year before" : "";
+    out.push([`${d} ranking`, R.end?"#"+R.end.rank:"NR", [was, `best #${R.high.rank}, ${R.high.week}`].filter(Boolean).join("; ")+est(R.end||R.high),
+      est(R.end||R.high) ? [R.was ? `from #${R.was.rank} a year before` : R.prev ? "unranked a year before" : "", `best #${R.high.rank} (est.)`].filter(Boolean).join("; ") : ""]); });
+  if(F.best) out.push(["Best win", "#"+F.best.rank, `${sideOf(F.best.m,"loser")}, ${ev(F.best.m)} ${isMainDraw(F.best.m) ? seasonRound(F.best.m) : "qualifying"}`]);
+  if(F.climb && F.climb.move>=3){ const c=F.climb, b=c.by, at=b && evLabel(b.event,F.season), the=/(Open|Finals|Games|Olympics)$/.test(at) ? "the "+at : at, r=b && {W:`after winning ${the}`, F:`after the ${at} final`, SF:`after a semifinal at ${the}`, QF:`after a quarterfinal at ${the}`, R16:`after the last 16 at ${the}`}[b.label], to=`to #${c.to.rank} in ${c.disc.toLowerCase()}`;
+    out.push(["Biggest climb", `${c.move} places`, `${to} on ${c.to.week}${r?`, ${r}`:""}${est(c.to)}`, r ? `${to} ${b.label==="W" ? r : `after the ${at} ${{F:"final",SF:"semifinal",QF:"quarterfinal",R16:"last 16"}[b.label]}`}` : ""]); }
+  if(F.rival){ const r=F.rival, wl=`${r.w}\u2013${r.n-r.w}`, met=r.n===2?"met twice":`met ${r.n} times`; out.push(["Main rival"].concat(isPair(r.name) ? [wl, `${r.name}, ${met}`] : [r.name, `${met}, ${wl}`])); }
+  if(F.mate) out.push(["Main partner", F.mate.name, `${F.mate.w}\u2013${F.mate.n-F.mate.w} together${F.mate.t?`, ${n(F.mate.t,"title")}`:""}`]);
+  if(F.run.n>=4) out.push(["Longest run", `${F.run.n} wins`, `${F.run.disc.toLowerCase()}, ${F.run.a.event===F.run.b.event ? ev(F.run.a) : `${ev(F.run.a)} to ${ev(F.run.b)}`}`]);
+  const pk=F.D[F.main].pk; if(pk.n>=20) out.push(["Picks vs average", signed(pickPct(pk,20)), `right picks against the rest of the round, ${F.main.toLowerCase()}`]);
+  if(F.surface) out.push(["Best surface", SURFACE_NAME[F.surface.s]||F.surface.s, `${F.surface.w}\u2013${F.surface.n-F.surface.w} in ${F.main.toLowerCase()}`]);
+  if(F.ran.length) out.push(["Tournaments run", String(F.ran.length), joinNames(F.ran.map(c=>evLabel(c.event,F.season)),2)]);
+  return out;
+}
+/* "beat Superior1", "with Jaker · lost to anny/gux" */
+function ycHow(r, name){
+  const m=r.m; if(!m) return {};
+  const mine=wonBy(m,name), who=r.label==="RR" ? "" : r.label==="W" ? sideOf(m,"loser") : mine ? "" : sideOf(m,"winner");
+  return {mate:r.disc==="Doubles" ? partnerIn(m, mine?"winner":"loser", name) : "", lead:r.label==="W"?"beat ":"lost to ", who};
+}
+
+/* ---- addresses ---- */
+const yearHash = () => YEAR_UI.name ? `year/${enc(YEAR_UI.season)}/${enc(YEAR_UI.name)}` : `year/${enc(YEAR_UI.season)}`;
+function showYear(name, season){
+  Object.assign(YEAR_UI, {season:String(season||YEAR_UI.season||ycLatest()), name:name?canonName(name):"", q:"", all:false});
+  setHash(yearHash()); openView("year"); scrollTo(0,0);
+}
+const ycSeasons = () => [...seasonIndex().by.keys()].filter(s=>/^\d{4}$/.test(s)).sort((a,b)=>b.localeCompare(a));
+const ycLatest = () => ycSeasons()[0]||"";
+
+/* a box to find somebody who played that season */
+function ycBox(season, label, take){
+  const i=document.createElement("input"), list=rkEl("div","ychits"), id="yc"+recSlug(label); i.type="search"; i.placeholder="Player\u2026"; i.autocomplete="off"; i.spellcheck=false;
+  const f=field(label, i, "ycfind"); f.querySelector("label").htmlFor=i.id=id; list.hidden=true; f.appendChild(list); let hits=[], at=0;
+  const go=p=>{ i.value=""; list.hidden=true; take(p.name); };
+  const draw=()=>{ list.replaceChildren(...hits.map((p,n)=>{ const b=rkEl("button",n===at?"on":"", p.name, rkEl("span","",`${p.n} matches`)); b.type="button"; b.addEventListener("mousedown",e=>{ e.preventDefault(); go(p); }); return b; }));
+    if(!hits.length && i.value.trim()) list.appendChild(rkEl("p","","Nobody by that name played in "+season)); list.hidden=!list.childNodes.length; };
+  i.addEventListener("input",()=>{ hits=ycFind(season,i.value).slice(0,8); at=0; draw(); });
+  i.addEventListener("keydown",e=>{ if(e.key==="Escape"){ i.value=""; hits=[]; draw(); } if(!hits.length) return;
+    if(e.key==="Enter"){ e.preventDefault(); go(hits[at]); } else if(e.key==="ArrowDown"||e.key==="ArrowUp"){ e.preventDefault(); at=(at+(e.key==="ArrowDown"?1:hits.length-1))%hits.length; draw(); } });
+  i.addEventListener("blur",()=>setTimeout(()=>{ list.hidden=true; },150));
+  return f;
+}
+function ycFind(season, text){
+  const q=mFold(text).trim(); if(!q) return [];
+  const flat=q.replace(/ /g,""), of=p=>p.low||(p.low=mFold(p.name));
+  return [...ycPeople(season).values()].filter(p=>of(p).includes(q) || (flat && of(p).replace(/ /g,"").includes(flat)))
+    .sort((a,b)=>of(b).startsWith(q)-of(a).startsWith(q) || b.n-a.n);
+}
+
+/* ---- the page ---- */
+function renderYear(){
+  if(!viewOn("v-year")) return;
+  const mount=$("yearMount"); if(!mount) return;
+  mount.innerHTML=""; ycCss(); recCss(); tabCss(); seasonCss();
+  const seasons=ycSeasons(), u=YEAR_UI;
+  if(!seasons.length){ mount.innerHTML=`<div class="empty"><strong>${LOADING?"Loading\u2026":"Nothing loaded yet"}</strong></div>`; return; }
+  if(!u.season) u.season=seasons[0];
+  if(!seasons.includes(u.season)){
+    if(OLDER || LOADING){ rkNote(mount,`Loading the ${u.season} results\u2026`); return; }
+    if(!u.name || !seasonList().includes(u.season)) u.season=seasons[0];
+  }
+  if(u.name){ const was=u.name; u.name=canonName(u.name); if(!ycIndex().Singles.has(keyOf(was)) && !ycIndex().Doubles.has(keyOf(was)) && !OLDER){ rkNote(mount,`There is no player called ${was}.`); u.name=""; } }
+  u.name ? ycPage(mount) : ycList(mount, seasons);
+  if(EDIT || location.hash.slice(1).split("/")[0]!=="year") return;
+  const h="#"+yearHash(); if(location.hash!==h) try{ history.replaceState(history.state,"",h); }catch(e){}      // no extra step for the back button
+}
+const ycStep = (label, go, say) => { const b=evBtn(label, go||(()=>{}), "btn sm"); b.setAttribute("aria-label",say); if(!go){ b.disabled=true; b.style.opacity=".4"; } return b; };
+function ycCopy(){ const b=evBtn("Copy link",()=>copyText(siteLink(yearHash())).then(()=>{ b.textContent="Copied"; },()=>{ b.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ b.textContent="Copy link"; },1800)),"btn sm"); return b; }
+
+function ycPage(mount){
+  const {name, season}=YEAR_UI, F=yearFacts(name, season), yrs=F.seasons.slice(), top=rkEl("div","sstop yctop"), h=rkEl("h3","sec",name+" ");
+  h.style.margin="0"; h.append(rkEl("span","ctry",canonCountry(name)), " ", rkEl("span","ycyr",season+(F.over||!F.played?"":" so far")));
+  const before=yrs.filter(y=>y<season).pop(), after=yrs.find(y=>y>season), go=y=>showYear(name,y);
+  if(!yrs.includes(season)) yrs.push(season);
+  const pick=selectOf(yrs.sort((a,b)=>b.localeCompare(a)).map(y=>[y,y]), season, go); pick.setAttribute("aria-label","Season");
+  const ctl=rkEl("div","ssctl"); ctl.append(ycStep(`\u2190 ${before||""}`.trim(), before&&(()=>go(before)), "Season before"), pick, ycStep(`${after||""} \u2192`.trim(), after&&(()=>go(after)), "Season after"));
+  top.append(h, ctl); mount.appendChild(top);
+  const tools=rkEl("div","ttools yctools"); mount.appendChild(tools);
+  const others=()=>{ const f=ycBox(season, `Another player\u2019s ${season}`, n=>showYear(n,season)); mount.appendChild(f); };
+  if(!F.played){ tools.append(evBtn("Player page",()=>showPlayer(name),"btn sm")); rkNote(mount, OLDER ? `Loading the ${season} results\u2026` : `${name} has no matches in ${season}.`); if(!OLDER) others(); return; }
+  const story=ycStory(F);
+  tools.append(pictureButton(()=>ycPic(F, ycStory(F)), "Share picture", undefined, true), mtfButton(()=>ycPost(F, ycStory(F))), ycCopy(), evBtn("Player page",()=>showPlayer(name, F.main),"btn sm"), evBtn(`Everybody\u2019s ${season}`,()=>showYear("",season),"btn sm"));
+
+  const grid=rkEl("div","statgrid ycgrid"); ycTiles(F).forEach(([k,v,note])=>{ const c=rkEl("div","stat"); c.append(rkEl("span","k",k), rkEl("span","v"+(v.length>8?" long":""),k==="Main partner" ? teamLink(name+"/"+v,v) : v), rkEl("span","note",note||"")); grid.appendChild(c); }); mount.appendChild(grid);
+  const sec=t=>mount.appendChild(rkEl("h3","sec",t));
+  if(story.length){ sec("What stood out"); const l=rkEl("ul","ycstory"); story.forEach(p=>l.appendChild(rkEl("li","",...p.map(x=>seasonPart(x,season,F.main))))); mount.appendChild(l); }
+  if(OLDER) rkNote(mount,"Loading the older seasons\u2026");
+
+  if(F.slammed){ sec("Grand Slams"); const sl=rkEl("div","ycslams"); F.slams.forEach(x=>{ const c=rkEl("div","ycslam"); c.appendChild(x.held ? evBtn(x.ev,()=>showEvent(x.ev,season,F.main)) : rkEl("span","dim",x.ev));
+    if(!x.held) c.appendChild(rkEl("p","dim","not held")); else YC_DISCS.forEach(d=>c.appendChild(rkEl("p","",rkEl("span","dim",d+" "),rkEl("b",x[d]==="W"?"on":"",x[d]==="W"?"Won":x[d])))); sl.appendChild(c); }); mount.appendChild(sl); }
+
+  if(F.results.length){ sec("Best results"); const l=rkEl("div","ycres"); F.results.forEach(r=>{ const w=ycHow(r,name), row=rkEl("div","ycrow"), a=rkEl("div"), b=rkEl("div","dim");
+      a.append(evBtn(evLabel(r.event,season),()=>showEvent(r.event,season,r.disc)), rkEl("span","dim"," "+r.disc.toLowerCase()));
+      if(w.mate) b.append("with ", nameLinks(w.mate,"Doubles")); if(w.who) b.append(w.mate?", ":"", w.lead, nameLinks(w.who,r.disc), r.m && seasonScore(r.m) ? " "+(r.label==="W"?seasonScore(r.m):seasonScore(r.m).replace(/(\d+)(\D?\u2013\D?)(\d+)/g,"$3$2$1")) : "");
+      row.append(rkEl("b",r.label==="W"?"on":"",YC_WON[r.label]||ROUND_LABEL[r.label]||r.label), a, b); l.appendChild(row); }); mount.appendChild(l); }
+
+  const lines=YC_DISCS.map(d=>({name:d, data:F.D[d].R ? F.D[d].R.inS : []})).filter(x=>x.data.length>1);
+  if(lines.length){ sec("Ranking through the year"); const box=rkEl("div","chartbox"); box.appendChild(lineChart(lines,"rank")); mount.appendChild(box); }
+
+  const more=rkEl("p","hint"); more.style.margin="16px 0"; more.append(evBtn(`Every tournament ${name} played in ${season}`,()=>showPlayer(name, F.main, {level:"all", part:"tournaments", year:season, jump:true})), "."); mount.appendChild(more);
+  const notes=["W\u2013L counts every match, qualifying included."];
+  if(F.best || F.D.Singles.l.length) notes.push("The best win goes by the loser\u2019s ranking, which is kept for singles only.");
+  if(F.missing) notes.push(`${F.missing} tournament${F.missing===1?"":"s"} of ${season} ${F.missing===1?"has":"have"} no results on the site, so ${F.missing===1?"it isn\u2019t":"they aren\u2019t"} counted.`);
+  if(F.est) notes.push(season==="2006" ? EST_NOTE_2006 : EST_NOTE);
+  rkNote(mount, notes.join(" ")); others();
+}
+
+function ycList(mount, seasons){
+  const s=YEAR_UI.season, i=seasons.indexOf(s), top=rkEl("div","sstop yctop"), h=rkEl("h3","sec",`${s} year cards`), go=y=>showYear("",y); h.style.margin="0";
+  const pick=selectOf(seasons.map(y=>[y,y]), s, go); pick.setAttribute("aria-label","Season"); const ctl=rkEl("div","ssctl");
+  ctl.append(ycStep(`\u2190 ${seasons[i+1]||""}`.trim(), seasons[i+1]&&(()=>go(seasons[i+1])),"Season before"), pick, ycStep(`${seasons[i-1]||""} \u2192`.trim(), seasons[i-1]&&(()=>go(seasons[i-1])),"Season after")); top.append(h, ctl); mount.appendChild(top);
+  const all=[...ycPeople(s).values()], tools=rkEl("div","ttools yctools");
+  tools.append(mtfButton(()=>[bb(`Your ${s} in Tennis Tipping`),`Everybody\u2019s season on one card: record, titles, best win, biggest climb, main rival and partner. Find yours, and share the picture or copy it as a post:`,siteLink(yearHash())].join("\n")), ycCopy(), evBtn(`The ${s} season`,()=>showSeason(s),"btn sm")); mount.appendChild(tools);
+  rkNote(mount, `The ${s} season of each of the ${all.length.toLocaleString()} people who played, on one card, with a picture to share.`);
+  const inp=document.createElement("input"); inp.type="search"; inp.placeholder="Player\u2026"; inp.value=YEAR_UI.q; inp.id="ycq"; const f=field("Find a player",inp,"ycfind"); f.querySelector("label").htmlFor="ycq"; mount.appendChild(f);
+  const box=rkEl("div"); mount.appendChild(box);
+  const draw=()=>{ const q=YEAR_UI.q.trim(), l=q ? ycFind(s,q) : all.slice().sort((a,b)=>b.titles-a.titles || b.w-a.w || a.name.localeCompare(b.name)), n=q||YEAR_UI.all ? l.length : Math.min(60,l.length), g=rkEl("div","yclist");
+    l.slice(0,n).forEach(p=>{ const b=evBtn("",()=>showYear(p.name,s),"ycone"); b.append(rkEl("b","",p.name), rkEl("span","",[`${p.w}\u2013${p.n-p.w}`, p.titles?`${p.titles} title${p.titles===1?"":"s"}`:""].filter(Boolean).join(", "))); g.appendChild(b); });
+    box.replaceChildren(g); if(!l.length) rkNote(box,`Nobody by that name played in ${s}.`); if(n<l.length) box.appendChild(evBtn(`All ${l.length.toLocaleString()}`,()=>{ YEAR_UI.all=true; draw(); },"btn")); };
+  inp.addEventListener("input",()=>{ YEAR_UI.q=inp.value; draw(); });
+  inp.addEventListener("keydown",e=>{ const l=e.key==="Enter" && YEAR_UI.q.trim() ? ycFind(s,YEAR_UI.q) : []; if(l.length){ e.preventDefault(); showYear(l[0].name,s); } });
+  draw();
+}
+
+/* On the Overview once a season is over, until the next one has results. */
+function ycHome(mount){
+  const s=ycLatest(); if(!s || seasonState(s, seasonList())!=="over" || currentSeason(seasonList())!==s) return;
+  ycCss(); mount.appendChild(rkEl("h3","sec",`Your ${s}`));
+  const row=rkEl("div","ychome"), p=rkEl("p","hint",`Everybody\u2019s ${s} on one card, with a picture to share: record, titles, best win, biggest climb, main rival and partner. `); p.appendChild(evBtn(`All ${s} cards`,()=>showYear("",s))); 
+  row.append(ycBox(s,"Find yours",n=>showYear(n,s)), p); mount.appendChild(row);
+}
+
+/* ---- as a forum post ---- */
+function ycPost(F, story){
+  const s=F.season, lines=ycTiles(F).map(([k,v,note])=>`${k}: ${v}${note?` (${note.replace(/ \((.*?)\)/g,", $1")})`:""}`);
+  const res=F.results.map(r=>{ const w=ycHow(r,F.name); return `${YC_WON[r.label]||ROUND_LABEL[r.label]||r.label}: ${evLabel(r.event,s)} ${r.disc.toLowerCase()}${w.mate?` with ${w.mate}`:""}${w.who?`, ${w.lead}${w.who}`:""}`; });
+  return [`${bb(`${F.name} \u2013 ${s}${F.over?"":" so far"}`)}\n${lines.join("\n")}`, story.length?`${bb("What stood out")}\n${story.map(p=>seasonText(p,s)).join("\n")}`:"", res.length?`${bb("Best results")}\n${res.join("\n")}`:"", siteLink(yearHash())].filter(Boolean).join("\n\n");
+}
+
+/* ---- as a picture ---- */
+function ycPic(F, story){ return {title:`${F.name}, ${F.season}`, file:[F.name,F.season], cut:"full", cuts:[["Whole card","full"],["Short","short"]], cutName:c=>c==="short"?"short":"card", make:c=>yearPicture(F, story, c==="short")}; }
+function yearPicture(F, story, short){
+  const s=F.season, TH=190, LH=40, SH=150, RH=88, tiles=ycTiles(F).slice(0,short?6:9); if(tiles.length>3) tiles.length-=tiles.length%3;
+  const inner=PIC.wide-2*PIC.pad, said=story.slice(0,short?3:6).map(p=>picWrap(seasonText(p,s), PIC.sans(30), inner-34, 2)), rows=short?[]:F.results.slice(0,5);
+  const h1=Math.ceil(tiles.length/3)*TH, h2=said.length ? 70+said.reduce((n,l)=>n+l.length*LH+12,0) : 0, h3=short||!F.slammed?0:70+SH, h4=rows.length ? 74+rows.length*RH : 0;
+  return picSheet({eyebrow:`${s} season${F.over?"":" so far"}${canonCountry(F.name)?" \u00b7 "+canonCountry(F.name):""}`, title:F.name, titleSize:132, side:picWidth(s, PIC.head(132))+40, height:h1+h2+h3+h4,
+    beside:(c,x,w,y)=>picText(c, s, x+w, y, {font:PIC.head(132), color:PIC.ball, align:"right"}),
+    body:(c,x,top,w)=>{
+      let y=top; const tw=w/3, head=t=>{ picText(c, t.toUpperCase(), x, y+58, {font:PIC.head(38,600)}); y+=70; };
+      tiles.forEach(([k,v,all,brief],i)=>{ const note=brief||all, tx=x+(i%3)*tw, ty=y+Math.floor(i/3)*TH; c.fillStyle=PIC.panel; c.fillRect(tx,ty,tw-3,TH-3);
+        picText(c, k.toUpperCase(), tx+22, ty+40, {font:PIC.mono(21), color:PIC.slate, spacing:1.5, max:tw-40});
+        picText(c, v, tx+22, ty+105, {font:PIC.head(picSize(v, PIC.head, 70, 36, tw-44)), color:k==="Titles"?PIC.ball:PIC.line, max:tw-40});
+        picWrap(note||"", PIC.sans(23), tw-40, 2).forEach((l,j)=>picText(c, l, tx+22, ty+138+j*29, {font:PIC.sans(23), color:PIC.slate})); });
+      y+=h1;
+      if(said.length){ head("What stood out"); said.forEach(l=>{ c.fillStyle=PIC.ball; c.fillRect(x, y+17, 11, 11); l.forEach((t,j)=>picText(c, t, x+34, y+33+j*LH, {font:PIC.sans(30)})); y+=l.length*LH+12; }); }
+      if(short) return;
+      if(F.slammed) head("Grand Slams"); const sw=w/4;
+      if(F.slammed) F.slams.forEach((g,i)=>{ const gx=x+i*sw; c.fillStyle=PIC.panel; c.fillRect(gx,y,sw-3,SH-10); picText(c, g.ev, gx+20, y+40, {font:PIC.sans(25,600), max:sw-36});
+        if(!g.held) picText(c, "not held", gx+20, y+80, {font:PIC.sans(25), color:PIC.slate});
+        else YC_DISCS.forEach((d,j)=>{ const n=picText(c, d+" ", gx+20, y+80+j*35, {font:PIC.sans(24), color:PIC.slate}); picText(c, g[d]==="W"?"Won":g[d], gx+24+n, y+80+j*35, {font:PIC.mono(25,600), color:g[d]==="W"?PIC.ball:PIC.line}); }); });
+      if(F.slammed) y+=SH;
+      if(!rows.length) return; head("Best results"); picLine(c,x,y,x+w,y,PIC.rule2); y+=4;
+      rows.forEach((r,i)=>{ const by=y+i*RH+39, won=r.label==="W", q=ycHow(r,F.name);
+        const n=picText(c, evLabel(r.event,s), x, by, {font:PIC.sans(31,won?600:400), color:won?PIC.ball:PIC.line, max:700}); picText(c, r.disc.toLowerCase(), x+n+14, by, {font:PIC.sans(25), color:PIC.slate});
+        picText(c, YC_WON[r.label]||ROUND_LABEL[r.label]||r.label, x+w, by, {font:PIC.sans(29), color:won?PIC.ball:PIC.slate, align:"right"});
+        picText(c, [q.mate&&"with "+q.mate, q.who&&q.lead+q.who].filter(Boolean).join(", "), x, by+34, {font:PIC.sans(25), color:PIC.slate, max:w}); picLine(c,x,y+(i+1)*RH-2,x+w,y+(i+1)*RH-2,PIC.rule); });
+    }});
+}
+
+function ycCss(){
+  if($("ycCss")) return;
+  const st=document.createElement("style"); st.id="ycCss";
+  st.textContent=`
+.yctop .ycyr{color:var(--ball)}
+.yctop .ctry{font-size:14px}
+.yctools{margin:14px 0 16px;flex-wrap:wrap}
+.ycgrid{background:var(--panel)}
+.ycgrid .stat{box-shadow:0 0 0 1px var(--rule)}
+.ycgrid .v.long{font-size:clamp(17px,5vw,25px);line-height:1.15;overflow-wrap:anywhere}
+.ycstory{list-style:none;margin:0;padding:0;max-width:86ch}
+.ycstory li{position:relative;padding:8px 0 8px 20px;border-bottom:1px solid var(--rule);line-height:1.5}
+.ycstory li::before{content:"";position:absolute;left:1px;top:16px;width:7px;height:7px;background:var(--ball)}
+.ycslams{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule)}
+.ycslam{background:var(--panel);padding:12px 14px}
+.ycslam p{margin:5px 0 0;font-size:13.5px}
+.ycslam b{font-family:"IBM Plex Mono",monospace;font-weight:500}
+.ycslam b.on,.ycrow b.on{color:var(--ball)}
+.ycrow{display:grid;grid-template-columns:116px minmax(0,1fr) minmax(0,1.5fr);gap:2px 14px;padding:9px 0;border-bottom:1px solid var(--rule);line-height:1.45}
+.ycrow b{font-weight:600;font-size:13.5px}
+.ycrow>*{min-width:0;overflow-wrap:anywhere}
+.ycfind{position:relative;max-width:340px;margin:0 0 14px}
+.ycfind input{width:100%;min-height:42px;font-size:16px;background:var(--panel);color:var(--line);border:1px solid var(--rule-strong);padding:8px 11px;font-family:inherit}
+.ychits{position:absolute;left:0;right:0;top:100%;z-index:15;background:var(--panel);border:1px solid var(--rule-strong);box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.ychits button{display:flex;justify-content:space-between;gap:10px;width:100%;min-height:40px;text-align:left;align-items:center;background:none;border:0;border-bottom:1px solid var(--rule);color:var(--line);font:inherit;font-size:14px;padding:8px 11px;cursor:pointer}
+.ychits button.on,.ychits button:hover{background:var(--panel-2);color:var(--ball)}
+.ychits span{font-family:"IBM Plex Mono",monospace;font-size:10.5px;color:var(--slate)}
+.ychits p{margin:0;padding:10px 11px;font-size:13px;color:var(--slate)}
+.yclist{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:8px;margin:0 0 14px}
+.ycone{display:block;text-align:left;background:var(--panel);border:1px solid var(--rule);color:var(--line);font:inherit;padding:9px 11px;cursor:pointer;min-width:0}
+.ycone:hover{border-color:var(--ball)}
+.ycone b{display:block;font-weight:500;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ycone span{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--slate)}
+.ychome{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:4px 24px;align-items:end}
+.ychome .hint{margin:0 0 14px;max-width:70ch}
+@media(max-width:700px){
+  .ycslams{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ycrow{grid-template-columns:92px minmax(0,1fr)}
+  .ycrow>:nth-child(3){grid-column:2}
+  .yclist{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ychome{grid-template-columns:minmax(0,1fr)}
+  .ycfind{max-width:none}
+}`;
   document.head.appendChild(st);
 }
 
@@ -9420,15 +9946,16 @@ function seasonFarewells(season, disc){
 
 /* ==================================================================
    THE GAME
-   Four parts under one tab, each with its address: the state of the game
+   Five parts under one tab, each with its address: the state of the game
    season by season (#game, #game/doubles), the rules and their history
    from rules.json (#game/rules, one topic #game/rules/if-they-are-level),
-   the board and staff from staff.json (#game/board), and what still has
-   no results on the site (#game/coverage). rules.json and staff.json are
-   edited by hand and the desk never saves them.
+   the Hall of Fame (#game/hall), the board and staff from staff.json
+   (#game/board), and what still has no results on the site
+   (#game/coverage). rules.json, hall.json and staff.json are edited by hand
+   and the desk never saves them.
    ================================================================== */
-const GAME_UI = {page:"state", disc:"Singles", at:"", atY:null};
-const GAME_PAGES = [["state","State of the game"],["rules","Rules"],["board","Board & staff"],["coverage","What\u2019s missing"]];
+const GAME_UI = {page:"state", disc:"Singles", sub:"players", at:"", atY:null};
+const GAME_PAGES = [["state","State of the game"],["hall","Hall of Fame"],["rules","Rules"],["board","Board & staff"],["coverage","What\u2019s missing"]];
 let RULES = null;
 
 async function loadRules(){
@@ -9461,14 +9988,16 @@ function viewOnly(name){
 /* ---- addresses ---- */
 function gameHash(){
   const u=GAME_UI;
+  if(u.page==="hall") return "game/hall"+(u.sub!=="players" || u.at ? "/"+u.sub : "")+(u.at?"/"+enc(u.at):"");
   return u.page==="state" ? "game"+(u.disc==="Doubles"?"/doubles":"") : `game/${u.page}${u.page==="rules"&&u.at?"/"+u.at:""}`;
 }
-function gameFromHash([a,b]){
-  Object.assign(GAME_UI, {page:["coverage","rules","board"].includes(a) ? a : "state", disc:a==="doubles"?"Doubles":"Singles", at:b||"", atY:null});
+function gameFromHash([a,b,c]){
+  const part=a==="hall" && HALL_PARTS.some(p=>p[0]===b);
+  Object.assign(GAME_UI, {page:["coverage","rules","board","hall"].includes(a) ? a : "state", disc:a==="doubles"?"Doubles":"Singles", sub:part?b:"players", at:(part?c:b)||"", atY:null});
 }
 /* a step the browser's Back button can take back */
 function gameGo(to){
-  Object.assign(GAME_UI, {at:"", atY:null}, to); setHash(gameHash());
+  Object.assign(GAME_UI, {at:"", sub:"players", atY:null}, to); setHash(gameHash());
   if(!viewOn("v-game")){ viewOnly("game"); renderGame(); return; }
   renderGame(); const m=$("gameMount"); if(!GAME_UI.at && m && m.getBoundingClientRect().top<0) scrollTo(0, m.getBoundingClientRect().top+scrollY-8);
 }
@@ -9602,7 +10131,7 @@ function renderGame(){
   GAME_PAGES.forEach(([k,label])=>{ const b=rkEl("button","",label); b.type="button"; b.setAttribute("aria-pressed",String(u.page===k)); if(u.page===k) on1=b; b.addEventListener("click",()=>gameGo({page:k})); bar.appendChild(b); });
   mount.appendChild(bar); bar.scrollLeft=on1.offsetLeft-bar.offsetLeft-(bar.clientWidth-on1.offsetWidth)/2;
   const top=rkEl("div","rectop"), tools=rkEl("div","ttools"), body=rkEl("div",""); top.style.margin="4px 0 14px"; mount.append(top, body);
-  const page=(u.page==="coverage" ? renderCoverage : u.page==="rules" ? renderRules : u.page==="board" ? renderBoard : renderGameState)(body, top)||{};
+  const page=(u.page==="coverage" ? renderCoverage : u.page==="rules" ? renderRules : u.page==="board" ? renderBoard : u.page==="hall" ? renderHall : renderGameState)(body, top)||{};
   const link=rkEl("button","btn sm","Copy link"); link.type="button";
   link.addEventListener("click",()=>copyText(siteLink(gameHash())).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ link.textContent="Copy link"; },1800)));
   tools.append(link);
@@ -9611,7 +10140,7 @@ function renderGame(){
   if(page.csv){ const b=rkEl("button","btn sm","Download CSV"); b.type="button"; b.addEventListener("click",page.csv); tools.append(b); }
   top.append(tools);
   if(!EDIT && location.hash.slice(1).split("/")[0]==="game"){ const h="#"+gameHash(); if(location.hash!==h) try{ history.replaceState(history.state,"",h); }catch(e){} }      // no extra step for the back button
-  if(u.at && u.page==="rules"){ const c=$("rule-"+u.at); if(c){ c.classList.add("gbat"); if(stay) requestAnimationFrame(()=>{ if(!c.isConnected || u.atY===-9) return; c.scrollIntoView(); u.atY=scrollY; }); } }
+  if(u.at && (u.page==="rules" || u.page==="hall")){ const c=u.page==="rules" ? $("rule-"+u.at) : [...mount.querySelectorAll(".hlplaque")].find(x=>x.dataset.hall.split("|")[1]===(isPair(u.at)?teamKeyOf(u.at):keyOf(u.at))); if(c){ c.classList.add("gbat"); if(stay) requestAnimationFrame(()=>{ if(!c.isConnected || u.atY===-9) return; c.scrollIntoView(); u.atY=scrollY; }); } }
 }
 const gameHead = (top, text) => { const h=rkEl("h3","sec",text); h.style.margin="0"; top.append(h); return h; };
 
@@ -9685,17 +10214,22 @@ const COVER_SAY={F:"final",SF:"semifinals",QF:"quarterfinals"};
 /* Gaps in a draw after its first round played: a round with fewer than half
    its matches. A first round that's short is usually byes, or a smaller draw
    than the calendar says, so it isn't counted. */
-function drawGaps(rounds){
+function drawGaps(rounds, stop){
   const sizes=Object.keys(COVER_LAB).map(Number).filter(z=>rounds[COVER_LAB[z]]);
   if(!sizes.length) return [];
   const out=[];
   for(let z=Math.max(...sizes)/2; z>=1; z/=2){
     const k=COVER_LAB[z], v=rounds[k]||0;
+    if(k===stop) break;                              // the tournament was cancelled there
     if(v<z/2) out.push((COVER_SAY[k]||k)+(v?` (${v} of ${z} there)`:""));
   }
   return out;
 }
 
+/* A tournament that was cancelled part way through in real life has no
+   champion and nothing missing. Its calendar row says so: stoppedAt is the
+   first round that wasn't played, stoppedWhy the reason. */
+const stopNote = c => c && c.stoppedAt ? `cancelled at the ${COVER_SAY[c.stoppedAt]||c.stoppedAt}${c.stoppedWhy?` (${c.stoppedWhy})`:""}` : "";
 function missingFor(){
   const ix=tlIndex(), rounds=coverRounds(), today=coverCutoff(), special=c=>allOnly(c.event) || /final|olymp/i.test(c.name||""), out=[];
   CALENDAR.forEach(c=>{
@@ -9705,7 +10239,7 @@ function missingFor(){
     else{
       if(!hasS && d[0]) what.push("No singles");
       if(!hasD && d[2] && !special(c)) what.push("No doubles");
-      if(!special(c)) ["Singles","Doubles"].forEach(disc=>{ const g=drawGaps(rounds.get(c.event+"|"+s+"|"+disc)||{}); if(g.length) what.push(`${disc}: no ${joinNames(g,9)}`); });
+      if(!special(c)) ["Singles","Doubles"].forEach(disc=>{ const g=drawGaps(rounds.get(c.event+"|"+s+"|"+disc)||{}, c.stoppedAt); if(g.length) what.push(`${disc}: no ${joinNames(g,9)}`); });
     }
     if(what.length) out.push({c, season:s, code:c.code||"", date:c.date||"", name:c.name||c.event, level:c.challenger ? "Challenger" : "Tour", what:what.join("; "), has:hasS||hasD});
   });
@@ -9947,6 +10481,229 @@ function staffCard(name){
     (cur ? "on the board now" : "until "+staffWhen(b[b.length-1].to)) + (b.length>1 ? ", "+b.length+" spells" : "")];
 }
 
+/* ---------------- the Hall of Fame ---------------- */
+/* Worked out from the results by the rules in hall.json, which is edited by
+   hand like staff.json (the desk never saves it). Players and pairs go in on
+   points from ATP main-draw titles, builders on tournaments run or years of
+   running the game. Somebody voted in is listed in hall.json.
+   #game/hall, #game/hall/pairs, #game/hall/builders, #game/hall/next, and one
+   plaque: #game/hall/players/Snowwy, #game/hall/pairs/Jaker%2FSnowwy.
+   Rankings don't decide it (the 2007-2010 lists are estimates) and nor do
+   Challengers (some seasons' results are missing). */
+const HALL_RULES = {points:{big:4,masters:2,atp:1,doubles:.5}, mark:30, seasons:10, pairMark:30, tournaments:100, years:10, vote:{away:3,points:15}, voted:[]};
+const HALL_PARTS = [["players","Players"],["pairs","Pairs"],["builders","Builders"],["next","Next in line"]];
+let HALL = HALL_RULES, HALL_IX = null;
+async function loadHall(){
+  try{
+    const r=await fetch("hall.json",{cache:"no-cache"}); if(!r.ok) return;
+    const j=await r.json(), n=(v,d)=>Number(v)>0 ? Number(v) : d, D=HALL_RULES, p=j.points||{}, v=j.vote||{};
+    HALL={points:{big:n(p.big,D.points.big), masters:n(p.masters,D.points.masters), atp:n(p.atp,D.points.atp), doubles:n(p.doubles,D.points.doubles)},
+      mark:n(j.mark,D.mark), seasons:n(j.seasons,D.seasons), pairMark:n(j.pairMark,D.pairMark), tournaments:n(j.tournaments,D.tournaments), years:n(j.years,D.years),
+      vote:{away:n(v.away,D.vote.away), points:n(v.points,D.vote.points)}, voted:(Array.isArray(j.voted)?j.voted:[]).filter(x=>x && x.name && x.class)};
+  }catch(e){ HALL=HALL_RULES; }
+  HALL_IX=null; renderGame(); renderProfile(); renderManagerPage(); renderSeason();
+}
+const hallN = n => Number.isInteger(n) ? n.toLocaleString() : n.toLocaleString(undefined,{minimumFractionDigits:1, maximumFractionDigits:2});
+const hallMax = l => l.reduce((a,s)=>s>a?s:a,"");
+
+function hallIndex(){
+  const T=ttIndex(), key=[T.key, STAFF?STAFF.groups.length:0].join("|"); if(HALL_IX && HALL_IX.key===key && HALL_IX.R===HALL) return HALL_IX;
+  const R=HALL, P=R.points, all=seasonList(), newest=currentSeason(all), open=seasonState(newest,all)!=="over", people=new Map(), pairs=new Map(), builders=new Map();
+  const person=n=>{ const k=keyOf(n); let e=people.get(k); if(!e) people.set(k,e={kind:"player", key:k, name:canonName(n), list:[], seasons:new Set()}); return e; };
+  const pair=(k,raw)=>{ let e=pairs.get(k); if(!e) pairs.set(k,e={kind:"pair", key:k, name:canonTeam(raw), list:[], seasons:new Set()}); return e; };
+  T.finals.forEach(f=>{ if(f.type!=="atp") return; const p=f.tier==="Masters" ? P.masters : f.tier ? P.big : P.atp;
+    if(f.disc==="Singles"){ person(f.m.winner).list.push({f,p}); return; }
+    pair(f.w,f.m.winner).list.push({f,p}); String(f.m.winner).split("/").map(n=>n.trim()).filter(n=>n && !isByeName(n)).forEach(n=>person(n).list.push({f,p:p*P.doubles})); });
+  /* somebody voted in without a title still needs a line */
+  R.voted.forEach(v=>{ if(v.kind!=="builder") isPair(v.name) ? pair(teamKeyOf(v.name),v.name) : person(v.name); });
+  /* the seasons each of them played, at any level */
+  const cups=new Map(), cup=ev=>{ let c=cups.get(ev); if(c===undefined) cups.set(ev,c=allOnly(ev)); return c; }, was=(m,map,k)=>{ const e=map.get(k); if(e && !e.seasons.has(m.season) && !cup(m.event)) e.seasons.add(m.season); };
+  ["Singles","Doubles"].forEach(d=>h2hIndex(d).list.forEach(x=>{ x.W.forEach(k=>was(x.m,people,k)); x.L.forEach(k=>was(x.m,people,k)); if(d==="Doubles"){ was(x.m,pairs,x.w); was(x.m,pairs,x.l); } }));
+  /* the season somebody reached it; nobody goes in until that season is over */
+  const enter=(e,season)=>{ if(season>newest || (season===newest && open)) e.wait=season; else e.cls=season; };
+  const mark=(e,need,years)=>{ e.pts=0; e.last=hallMax([...e.seasons]); e.list.forEach(x=>{ e.pts+=x.p; if(!e.at && e.pts>=need) e.at=x.f; }); const ys=[...e.seasons].filter(s=>/^\d{4}$/.test(s)).sort(); e.years=ys; if(!e.at) return;
+    if(years && ys.length<years){ e.short=years-ys.length; return; } const tenth=years ? ys[years-1] : ""; if(tenth>e.at.season) e.tenth=tenth; enter(e, tenth>e.at.season ? tenth : e.at.season); };
+  people.forEach(e=>mark(e,R.mark,R.seasons)); pairs.forEach(e=>mark(e,R.pairMark,0));
+  /* builders */
+  const builder=n=>{ const k=keyOf(n); let e=builders.get(k); if(!e) builders.set(k,e={kind:"builder", key:k, name:canonName(n), runs:0, months:new Set(), terms:[]}); return e; };
+  managerRows("").forEach(r=>{ const e=builder(r.manager); e.name=r.manager; e.runs=r.events; e.row=r; const n=r.runs[R.tournaments-1]; if(n){ e.hundredth=n; e.byRuns=String(n.season); } });
+  if(STAFF) STAFF.groups.forEach(g=>g.terms.forEach(t=>{ const s=staffSpan(t); if(!s.started || s.a==null) return; const e=builder(t.name); e.terms.push({...t, group:g.group, role:g.role}); e.now=e.now||s.current; for(let m=s.a;m<=Math.min(s.b,staffNow());m++) e.months.add(m); }));
+  builders.forEach(e=>{ const ms=[...e.months].sort((a,b)=>a-b), n=ms[R.years*12-1]; if(n!=null){ e.yearsAt=n; e.byYears=String(2000+Math.floor(n/12)); }
+    e.last=hallMax([e.row?String(e.row.last):"", ms.length?String(2000+Math.floor(ms[ms.length-1]/12)):""]); const c=[e.byRuns,e.byYears].filter(Boolean).sort()[0]; if(c) enter(e,c); });
+  /* voted in */
+  R.voted.forEach(v=>{ const two=isPair(v.name), m=v.kind==="builder"?builders:two?pairs:people, k=two?teamKeyOf(v.name):keyOf(v.name); const e=m.get(k)||(v.kind==="builder"?builder(v.name):two?pair(k,v.name):person(v.name));
+    if(e.cls && e.cls<=String(v.class)) return; if(e.pts==null && v.kind!=="builder") mark(e,Infinity,0); e.cls=String(v.class); e.wait=""; e.voted=true; e.votes=v.votes; e.note=v.note||""; });
+  const away=String(+newest-R.vote.away), size=e=>e.kind==="builder" ? Math.max(e.runs/R.tournaments, e.months.size/12/R.years) : e.pts, sort=(a,b)=>size(b)-size(a) || a.name.localeCompare(b.name), inn=m=>[...m.values()].filter(e=>e.cls).sort((a,b)=>b.cls.localeCompare(a.cls) || sort(a,b)), out=m=>[...m.values()].filter(e=>!e.cls);
+  return (HALL_IX={key, R, newest, open, all:{player:people, pair:pairs, builder:builders}, players:inn(people), pairs:inn(pairs), builders:inn(builders),
+    next:{players:out(people).filter(e=>e.wait || (e.last>away && e.pts>=R.mark*2/3)).sort(sort), pairs:out(pairs).filter(e=>e.wait || (e.last>away && e.pts>=R.pairMark*2/3)).sort(sort),
+      builders:out(builders).filter(e=>e.wait || (e.last>away && size(e)>=.6)).sort(sort), vote:out(people).filter(e=>!e.wait && e.last<=away && e.pts>=R.vote.points).sort(sort)}});
+}
+/* what somebody is in for: [{part, e}] */
+function hallOf(name){
+  if(!msAllLoaded()) return []; const A=hallIndex().all, two=isPair(name), k=two?teamKeyOf(name):keyOf(name);
+  return (two ? [["pairs",A.pair.get(k)]] : [["players",A.player.get(k)],["builders",A.builder.get(k)]]).filter(x=>x[1] && x[1].cls).map(([part,e])=>({part,e}));
+}
+const showHall = (part, at) => gameGo({page:"hall", sub:part||"players", at:at||""});
+/* a line under somebody's name on their own page */
+function hallChips(mount, name){
+  const l=hallOf(name); if(!l.length) return; hallCss(); const p=rkEl("p","hlchips"); l.forEach(({part,e})=>p.append(evBtn(`Hall of Fame${part==="builders"?", builder":""} \u00b7 ${e.cls}`,()=>showHall(part,e.name),"hlchip"))); mount.appendChild(p);
+}
+
+/* ---- what a plaque says: [label, text] ---- */
+const hallTwo = (a,b) => [a?`${a.toLocaleString()} in singles`:"", b?`${b.toLocaleString()} in doubles`:""].filter(Boolean).join(", ");
+function hallWeeks(k){ const o={}; ["Singles","Doubles"].forEach(d=>{ const t=rankTallies(d); o[d]=t.no1.get(k)||0; if(t.timeline.some(x=>x.w.est && x.holders.includes(k))) o.est=true; }); return o; }
+function hallBest(e){ const by=new Map(); e.list.forEach(x=>{ const o=by.get(x.f.season)||{s:x.f.season,p:0,n:0}; o.p+=x.p; o.n++; by.set(x.f.season,o); }); return [...by.values()].sort((a,b)=>b.p-a.p || b.n-a.n || b.s.localeCompare(a.s))[0]; }
+const hallSpan = l => !l.length ? "" : l[0]===l[l.length-1] ? l[0] : `${l[0]}\u2013${l[l.length-1]}`;
+const hallMonth = m => `${STAFF_MONTHS[m%12]} ${2000+Math.floor(m/12)}`;
+function hallFacts(e){
+  if(e.facts && e.factsOf===HALL_IX) return e.facts; const R=HALL_IX.R, out=[], add=(k,v)=>{ if(v) out.push([k,v]); }, n=(d,t)=>e.list.filter(x=>x.f.disc===d && (!t || x.f.tier===t)).length;
+  if(e.kind==="builder"){
+    const r=e.row, by=new Map(); e.terms.forEach(t=>by.set(t.group,[...(by.get(t.group)||[]),t]));
+    if(r){ add("Tournaments", `${r.events.toLocaleString()} run, ${r.span}`); add("Among them", [r.slam&&pfCount(r.slam,"Grand Slam"), r.masters&&`${r.masters} Masters`, r.atp&&`${r.atp} other ATP`, r.ch&&pfCount(r.ch,"Challenger")].filter(Boolean).join(", ")); if(r.most) add("Ran most", `${r.most.id}, ${r.mostN} times`); }
+    by.forEach((ts,g)=>add(g==="Board members"?"Board":g, staffPeople({terms:ts}).map(p=>`${p.when}${p.len?` (${p.len})`:""}`).join(", ")));
+    if(r && r.awards) add("Awards", `${r.awards} as a manager`);
+    if(!e.voted) add("Got in", e.byRuns===e.cls ? `${ordinal(R.tournaments)} tournament: ${evLabel(e.hundredth.event,e.hundredth.season)} ${e.hundredth.season}` : `${R.years} years of running the game, ${hallMonth(e.yearsAt)}`);
+  } else {
+    const pr=e.kind==="pair", c=t=>pr ? (n("Doubles",t)||"").toLocaleString() : hallTwo(n("Singles",t),n("Doubles",t));
+    add("Titles",c()); add("Grand Slams",c("Grand Slam")); add("ATP Finals",c("Finals")); add("Masters",c("Masters"));
+    if(pr){ const T=pairTop(e.name,e.years[0],e.last); if(T.ten) add("Rankings",[T.one&&`${pfCount(T.one,"week")} both at no. 1`,`${pfCount(T.ten,"week")} both in the top 10`].filter(Boolean).join(", ")+(T.est?" (some est.)":"")); }
+    else { const w=hallWeeks(e.key), t=hallTwo(w.Singles,w.Doubles); if(t) add("Weeks at no. 1",t+(w.est?" (some est.)":""));
+      const mates=new Map(); e.list.forEach(x=>{ if(x.f.disc!=="Doubles") return; const m=canonName(partnerIn(x.f.m,"winner",e.name)||""); if(m) mates.set(m,(mates.get(m)||0)+1); }); const top=[...mates].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]; if(top && top[1]>1) add("Most titles with",`${top[0]}, ${top[1]}`); }
+    const b=hallBest(e); if(b) add("Best season",`${b.s}, ${pfCount(b.n,"title")}`);
+    if(!pr){ const a=playerAwards(e.name).filter(x=>!x.sour).length; if(a) add("Awards",String(a)); }
+    if(!e.voted && e.at) add("Got in",`${pr?R.pairMark:R.mark} points at ${pfWhen(e.at.m)}${e.tenth?`, ${ordinal(R.seasons)} season in ${e.tenth}`:""}`);
+  }
+  if(e.voted) add("Voted in",[e.votes?pfCount(Number(e.votes),"vote"):"", e.note].filter(Boolean).join(". ")||`class of ${e.cls}`);
+  e.factsOf=HALL_IX; return (e.facts=out);
+}
+/* the line under the name, and the figure beside it */
+const hallSub = e => e.kind==="builder" ? "Builder" : `${hallSpan(e.years)}, ${pfCount(e.years.length,"season")}${e.kind==="pair"?" together":""}`;
+const hallFig = e => e.kind==="builder" ? (e.byYears && e.byYears===e.cls && e.byRuns!==e.cls ? [String(Math.floor(e.months.size/12)),"years"] : e.runs ? [e.runs.toLocaleString(),"tournaments"] : ["",""]) : [hallN(e.pts),"points"];
+
+/* ---- the page ---- */
+function renderHall(mount, top){
+  hallCss(); pfCss(); gameHead(top,"Hall of Fame");
+  if(!msAllLoaded() && (OLDER || LOADING)){ mount.appendChild(rkEl("p","hint","Loading the older seasons\u2026")); return {}; }
+  const u=GAME_UI, ix=hallIndex(), R=ix.R, nav=rkEl("div","subnav"), count={players:ix.players.length, pairs:ix.pairs.length, builders:ix.builders.length}; nav.style.margin="0 0 12px";
+  HALL_PARTS.forEach(([k,label])=>{ const b=rkEl("button","",label+(count[k]?` ${count[k]}`:"")); b.type="button"; b.setAttribute("aria-pressed",String(k===u.sub)); b.addEventListener("click",()=>gameGo({page:"hall",sub:k})); nav.appendChild(b); }); mount.appendChild(nav);
+  if(u.sub==="next") return hallNext(mount, ix);
+  const list=ix[u.sub]; mount.appendChild(rkEl("p","hlsay",hallRule(u.sub,R)));
+  if(!list.length){ rkNote(mount,"Nobody yet."); return {}; }
+  const years=[...new Set(list.map(e=>e.cls))], roll=rkEl("div","hlroll");
+  years.forEach(y=>{ const dd=rkEl("span",""); list.filter(e=>e.cls===y).forEach((e,i)=>dd.append(i?", ":"",evBtn(pfSays(e.name),()=>gameGo({page:"hall",sub:u.sub,at:e.name})))); roll.append(rkEl("div","",rkEl("b","",y),dd)); }); mount.appendChild(roll);
+  const g=rkEl("div","hlgrid"); const few=EV_PHONE.matches && !u.at && list.length>8 ? 5 : list.length; list.slice(0,few).forEach(e=>g.appendChild(hallPlaque(e,u.sub))); mount.appendChild(g);
+  if(few<list.length){ const b=evBtn(`All ${list.length} plaques`,()=>{ list.slice(few).forEach(e=>g.appendChild(hallPlaque(e,u.sub))); b.remove(); },"btn sm"); b.style.marginTop="14px"; mount.appendChild(b); } hallHow(mount,R);
+  const flat=()=>list.map(e=>({e, f:new Map(hallFacts(e))})), heads=[...new Set(list.flatMap(e=>hallFacts(e).map(x=>x[0])))], title=`Hall of Fame: ${u.sub}`;
+  return {post:()=>[bb(title), hallRule(u.sub,R), "", ...years.map(y=>`${bb(y)}: ${list.filter(e=>e.cls===y).map(e=>`${pfSays(e.name)} (${hallFig(e).join(" ")})`).join(", ")}`), "", siteLink(gameHash())].join("\n"),
+    pic:()=>({title:"Hall of Fame", file:["hall of fame",u.sub], make:()=>hallRollPicture(u.sub,years,list)}),
+    csv:()=>downloadCsv([{h:"Class",csv:r=>r.e.cls},{h:u.sub==="pairs"?"Pair":"Name",csv:r=>r.e.name},...(u.sub==="builders"?[]:[{h:"Points",csv:r=>r.e.pts},{h:"Seasons",csv:r=>hallSpan(r.e.years)}]),...heads.map(h=>({h,csv:r=>r.f.get(h)||""}))], flat(), `hall-of-fame-${u.sub}.csv`)};
+}
+function hallRule(part, R){
+  const P=R.points, pts=`${P.big} points for a Grand Slam or ATP Finals title, ${P.masters} for a Masters, ${P.atp} for any other ATP title`;
+  return part==="players" ? `${pts}. Doubles titles count ${P.doubles===.5?"half":`\u00d7${P.doubles}`}, because two players get each one. ${R.mark} points and ${R.seasons} seasons puts a player in, retired or not.`
+    : part==="pairs" ? `${pts}. ${R.pairMark} points won together puts a pair in.`
+    : `The people who keep the game going: ${R.tournaments} tournaments run, or ${R.years} years on the board, the Manager\u2019s Thread or the rankings.`;
+}
+function hallHow(mount, R){
+  const d=rkEl("details","gbfold hlhow",rkEl("summary","","What counts, and what doesn\u2019t")), ul=rkEl("ul","");
+  ["Only main-draw titles at ATP events count. Challengers don\u2019t, because some seasons\u2019 results are missing. Team events and exhibitions aren\u2019t titles.",
+   "Rankings are shown but don\u2019t decide anything, because the lists for 2007 to 2010 are estimates.",
+   "The year is the season somebody reached the mark. The early classes were worked out from the results, long after.",
+   "The site adds each new class once its season is over.",
+   `One place a year can go to a vote, for a career the points miss: somebody with at least ${R.vote.points} points who hasn\u2019t played for ${R.vote.away} seasons.`].forEach(t=>ul.appendChild(rkEl("li","",t))); d.appendChild(ul); mount.appendChild(d);
+}
+function hallPlaque(e, part){
+  const [fig,unit]=hallFig(e), c=rkEl("article","hlplaque"), at=`game/hall/${part}/${enc(e.name)}`; c.dataset.hall=e.kind+"|"+e.key;
+  const who=rkEl("h4","", e.kind==="pair" ? teamLink(e.name) : evBtn(e.name,()=>e.kind==="builder" && e.row ? showManager(e.name) : showPlayer(e.name)));
+  const ctry=e.kind==="pair" ? "" : canonCountry(e.name);
+  c.append(rkEl("div","hltop", rkEl("div","", rkEl("span","hlcls",`Class of ${e.cls}`+(e.voted?" \u00b7 voted in":"")), who, rkEl("span","hlsub",[hallSub(e),ctry].filter(Boolean).join(" \u00b7 "))), fig?rkEl("div","hlfig",rkEl("b","",fig),rkEl("span","",unit)):null));
+  const dl=rkEl("dl",""); hallFacts(e).forEach(([k,v])=>{ const dd=rkEl("dd","");
+    if(k==="Got in" && e.at) dd.append(v.split(pfWhen(e.at.m))[0], pfEvent(e.at.m,e.at.disc,pfWhen(e.at.m)), v.split(pfWhen(e.at.m)).slice(1).join(pfWhen(e.at.m)));
+    else if(k==="Most titles with"){ const i=v.lastIndexOf(","), n=v.slice(0,i); dd.append(evBtn(n,()=>showTeam(e.name+"/"+n)), v.slice(i)); } else dd.append(v);
+    dl.append(rkEl("dt","",k),dd); }); c.appendChild(dl);
+  c.appendChild(rkEl("div","hlacts", pictureButton(()=>({title:pfSays(e.name), file:["hall of fame",e.name.replace("/"," ")], make:()=>hallPicture(e)}),"Picture",""), mtfButton(()=>[bb(`Hall of Fame: ${pfSays(e.name)}, class of ${e.cls}`), [hallSub(e), fig?`${fig} ${unit}`:""].filter(Boolean).join(", "), ...hallFacts(e).map(([k,v])=>`${k}: ${v}`), "", siteLink(at)].join("\n"),"Copy for MTF",""),
+    (()=>{ const b=evBtn("Link",()=>copyText(siteLink(at)).then(()=>{ b.textContent="Copied"; },()=>{ b.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ b.textContent="Link"; },1800)),""); return b; })()));
+  return c;
+}
+
+/* ---- who could be next ---- */
+function hallNext(mount, ix){
+  const R=ix.R, N=ix.next, posts=[], rows=[], bar=v=>{ const b=rkEl("span","hlbar",rkEl("i","")); b.firstChild.style.width=Math.min(100,v*100)+"%"; return b; };
+  const block=(title,note,list,of)=>{ if(!list.length) return; pfHead(mount,title); if(note){ const p=rkEl("p","hint",note); p.style.margin="0 0 8px"; mount.appendChild(p); } const g=rkEl("div","hlnext"), lines=[bb(title)];
+    list.forEach(e=>{ const o=of(e); g.appendChild(rkEl("div","hlrow", rkEl("span","hlwho", e.kind==="pair"?teamLink(e.name):evBtn(e.name,()=>e.kind==="builder"&&e.row?showManager(e.name):showPlayer(e.name))), bar(o.v), rkEl("b","mono",o.fig), rkEl("span","hlneed",o.say))); lines.push(`${pfSays(e.name)}: ${o.fig}, ${o.say}`); rows.push({t:title,n:e.name,f:o.fig,s:o.say}); }); mount.appendChild(g); posts.push(lines.join("\n")); };
+  const pts=(e,m,need)=>({v:e.pts/m, fig:hallN(e.pts), say:e.wait ? `in when the ${e.wait} season is over` : [e.pts<m?`${hallN(m-e.pts)} to go`:"", need && e.years.length<need ? `${need-e.years.length} more season${need-e.years.length===1?"":"s"}` : ""].filter(Boolean).join(", ")});
+  block("Players",`${R.mark} points and ${R.seasons} seasons gets a player in. These have ${hallN(Math.ceil(R.mark*2/3))} or more and have played in the last ${R.vote.away} seasons.`,N.players,e=>pts(e,R.mark,R.seasons));
+  block("Pairs",`${R.pairMark} points won together gets a pair in.`,N.pairs,e=>pts(e,R.pairMark,0));
+  block("Builders",`${R.tournaments} tournaments run, or ${R.years} years of running the game.`,N.builders,e=>{ const a=e.runs/R.tournaments, y=e.months.size/12, b=y/R.years, both=e.runs && e.months.size;
+    return {v:Math.max(a,b), fig:a>=b?pfCount(e.runs,"run"):`${hallN(Math.floor(y*10)/10)} yrs`, say:e.wait ? `in when the ${e.wait} season is over` : a>=b ? `${pfCount(R.tournaments-e.runs,"tournament")} to go${both&&y>=1?`; ${pfCount(Math.floor(y),"year")} of running the game`:""}` : `${monthsText(R.years*12-e.months.size)} to go${e.now?"":", not serving now"}${both?`; ${pfCount(e.runs,"tournament")}`:""}`}; });
+  block("For a vote",`One place a year can go to a vote. These have at least ${R.vote.points} points and haven\u2019t played for ${R.vote.away} seasons.`,N.vote,e=>{ const s=e.list.filter(x=>x.f.disc==="Singles"), big=e.list.filter(x=>x.f.tier==="Grand Slam").length; return {v:e.pts/R.mark, fig:hallN(e.pts), say:`${hallSpan(e.years)}, ${pfCount(e.list.length,"title")}${big?`, ${pfCount(big,"Slam")}`:""}`}; });
+  if(!rows.length) rkNote(mount,"Nobody is close."); hallHow(mount,R);
+  return {post:()=>[bb("Hall of Fame: next in line"),...posts,siteLink(gameHash())].join("\n\n"),
+    pic:()=>({title:"Next in line", file:["hall of fame","next"], make:()=>tablePicture("Hall of Fame","Next in line",`${R.mark} points and ${R.seasons} seasons gets a player in`,tableOf([{k:"n",h:"Player",cls:"rv"},{k:"f",h:"Points",cls:"num"},{k:"s",h:"Needs"}],rows.filter(r=>r.t==="Players")).querySelector("table"))}),
+    csv:()=>downloadCsv([{k:"t",h:"For"},{k:"n",h:"Name"},{k:"f",h:"Has"},{k:"s",h:"Needs"}],rows,"hall-of-fame-next.csv")};
+}
+
+/* ---- pictures ---- */
+function hallPicture(e){
+  const facts=hallFacts(e), [fig,unit]=hallFig(e), w=PIC.wide-2*PIC.pad, L=300, F=PIC.sans(33), lines=facts.map(([k,v])=>picWrap(v,F,w-L-8,3)), H=l=>30+l.length*42;
+  return picSheet({eyebrow:`Hall of Fame \u00b7 class of ${e.cls}${e.voted?" \u00b7 voted in":""}`, title:pfSays(e.name), titleSize:e.kind==="pair"?112:132, sub:[hallSub(e), e.kind==="pair"?"":canonCountry(e.name)].filter(Boolean).join(" \u00b7 "), side:fig?270:0, height:lines.reduce((a,l)=>a+H(l),0)+10,
+    beside:(c,x,iw,y)=>{ if(!fig) return; picText(c, fig, x+iw, y, {font:PIC.head(120), color:PIC.ball, align:"right"}); picText(c, unit.toUpperCase(), x+iw, y+40, {font:PIC.mono(22), color:PIC.slate, align:"right", spacing:2}); },
+    body:(c,x,t,iw)=>{ let y=t; picLine(c,x,y,x+iw,y,PIC.rule2); facts.forEach(([k],i)=>{ picText(c,k.toUpperCase(),x,y+50,{font:PIC.mono(21),color:PIC.slate,spacing:1.5,max:L-20}); lines[i].forEach((l,j)=>picText(c,l,x+L,y+51+j*42,{font:F,color:k==="Got in"?PIC.ball:PIC.line})); y+=H(lines[i]); picLine(c,x,y,x+iw,y,PIC.rule); }); }});
+}
+function hallRollPicture(part, years, list){
+  const w=PIC.wide-2*PIC.pad, L=150, F=PIC.sans(34), rows=years.map(y=>[y,picWrap(list.filter(e=>e.cls===y).map(e=>pfSays(e.name).replace(/ /g,"\u00a0")).join(", "),F,w-L)]), H=l=>34+l.length*44;
+  return picSheet({eyebrow:"Tennis Tipping", title:part==="players"?"Hall of Fame":`Hall of Fame: ${part}`, titleSize:120, sub:hallRule(part,HALL_IX.R), height:rows.reduce((a,r)=>a+H(r[1]),0)+10,
+    body:(c,x,t,iw)=>{ let y=t; picLine(c,x,y,x+iw,y,PIC.rule2); rows.forEach(([s,l])=>{ picText(c,s,x,y+53,{font:PIC.mono(32),color:PIC.ball}); l.forEach((a,j)=>picText(c,a,x+L,y+53+j*44,{font:F})); y+=H(l); picLine(c,x,y,x+iw,y,PIC.rule); }); }});
+}
+
+function hallCss(){
+  if($("hallCss")) return;
+  const st=document.createElement("style"); st.id="hallCss";
+  st.textContent=`
+.hlsay{margin:0 0 16px;line-height:1.55;max-width:92ch}
+.hlroll{columns:3 300px;column-gap:28px;margin:0 0 20px;line-height:1.5}
+.hlroll>div{display:grid;grid-template-columns:36px minmax(0,1fr);gap:0 14px;padding:3px 0;break-inside:avoid}
+.hlroll b{font-family:"IBM Plex Mono",monospace;font-weight:500;font-size:13px;color:var(--ball);padding-top:1px}
+.hlgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,370px),1fr));gap:16px}
+.hlplaque{background:var(--panel);border:1px solid var(--rule);border-top:3px solid var(--ball);padding:14px 16px 10px;min-width:0;display:flex;flex-direction:column;scroll-margin-top:58px}
+.hlplaque.gbat{border-color:var(--ball)}
+.hltop{display:flex;gap:14px;justify-content:space-between;align-items:flex-start;margin-bottom:10px}
+.hltop>div:first-child{min-width:0}
+.hlcls,.hlfig span{font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--slate)}
+.hlplaque h4{margin:2px 0;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:28px;line-height:1.08;overflow-wrap:anywhere}
+.hlplaque h4 .linkish{font:inherit;color:inherit;text-align:left;border-bottom-color:transparent}
+.hlplaque h4 .linkish:hover{border-bottom-color:currentColor}
+.hlsub{font-size:12.5px;color:var(--slate)}
+.hlfig{flex:none;text-align:right}
+.hlfig b{display:block;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:38px;line-height:1;color:var(--ball)}
+.hlplaque dl{display:grid;grid-template-columns:104px minmax(0,1fr);gap:4px 10px;margin:0 0 10px;font-size:13.5px;line-height:1.45}
+.hlplaque dt{font-size:12px;color:var(--slate);padding-top:1px}
+.hlplaque dd{margin:0;overflow-wrap:anywhere}
+.hlplaque dd .linkish{text-align:left}
+.hlacts{display:flex;gap:16px;margin-top:auto;padding-top:8px;border-top:1px solid var(--rule)}
+.hlacts button{background:none;border:0;padding:5px 0;cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--slate)}
+.hlacts button:hover{color:var(--ball)}
+.hlhow{margin-top:20px}
+.hlhow ul{margin:4px 0 0;padding-left:20px;line-height:1.55;max-width:92ch}
+.hlhow li{margin:0 0 6px}
+.hlrow{display:grid;grid-template-columns:230px minmax(80px,280px) 72px minmax(0,1fr);gap:4px 16px;align-items:center;padding:7px 0;border-bottom:1px solid var(--rule)}
+.hlrow .linkish{text-align:left}
+.hlwho{overflow-wrap:anywhere;min-width:0}
+.hlbar{height:8px;background:var(--rule);border-radius:4px;overflow:hidden}
+.hlbar i{display:block;height:100%;background:var(--ball);border-radius:4px}
+.hlrow b{font-family:"IBM Plex Mono",monospace;font-size:13px;text-align:right}
+.hlneed{font-size:13px;color:var(--slate)}
+.hlchips{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.hlchip{background:none;border:1px solid var(--ball);color:var(--ball);padding:4px 9px;cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase}
+.hlchip:hover{background:var(--ball);color:var(--court)}
+@media(max-width:700px){
+  .hlrow{grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:9px 0}
+  .hlrow .hlbar{grid-column:1/-1;grid-row:2}
+  .hlrow .hlneed{grid-column:1/-1;grid-row:3;font-size:12.5px}
+}`;
+  document.head.appendChild(st);
+}
+
 function gameCss(){
   if($("gameCss")) return;
   const st=document.createElement("style"); st.id="gameCss";
@@ -10044,7 +10801,7 @@ function gameCss(){
 /* at: the section or table on show, "" for the Highlights */
 const REC_UI = {tab:"Singles", level:"atp", at:"", focus:false, open:new Set()};
 let REC_CACHE = null;
-function invalidateRecords(){ REC_CACHE=null; H2H_IX=null; M_IX=null; S_IX=null; CAL_MEMO=null; RK_IX={}; GAME_CACHE=null; }
+function invalidateRecords(){ REC_CACHE=null; H2H_IX=null; YC_IX=null; TT_IX=null; HALL_IX=null; M_IX=null; S_IX=null; CAL_MEMO=null; RK_IX={}; GAME_CACHE=null; }
 
 const REC_SLAMS = {"Australian Open":"ao", "Roland Garros":"rg", "Wimbledon":"wim", "U.S. Open":"uso"};
 const REC_MASTERS = new Set(["Indian Wells","Miami","Monte Carlo","Rome","Madrid","Hamburg",
@@ -10342,9 +11099,9 @@ function recRun(ctx, entries, test){
   return best;
 }
 
-function recData(){
-  const level=["ch","atp"].includes(REC_UI.level) ? REC_UI.level : "all";
-  const key=[MATCHES.length, WEEKS.length, REG.size, ALIAS.size, CALENDAR.length].join("|");
+const recKey = () => [MATCHES.length, WEEKS.length, REG.size, ALIAS.size, CALENDAR.length].join("|");
+function recData(want){
+  const level=["ch","atp"].includes(want||REC_UI.level) ? want||REC_UI.level : "all", key=recKey();
   if(!REC_CACHE || REC_CACHE.key!==key) REC_CACHE={key, levels:{}};
   if(REC_CACHE.levels[level]) return REC_CACHE.levels[level];
   const ctx=recContext(level);
@@ -10364,7 +11121,7 @@ function recData(){
 function recTables(D, ctx){
   const mode=D.mode, disc=D.disc, U=D.units;
   const who = mode==="team"
-    ? {k:"name",h:"Team",render:r=>nameLinks(r.name,"Doubles"),csv:r=>r.name}
+    ? {k:"name",h:"Team",render:r=>teamLink(r.name),csv:r=>r.name}
     : {k:"name",h:"Player",render:r=>nameLinks(r.name,disc),csv:r=>r.name};
   const num=(k,h)=>({k,h,cls:"num"});
   const mono=(k,h)=>({k,h,cls:"mono"});
@@ -10946,7 +11703,7 @@ function recReach(lists, page){
 function recCurrent(page){
   const open=(id,text)=>{ const b=document.createElement("button"); b.className="linkish"; b.textContent=text;
     b.addEventListener("click",()=>recGo({at:id, focus:true})); return b; };
-  const link=(name)=>nameLinks(name, page.disc);
+  const link=(name)=>page.team ? teamLink(name) : nameLinks(name, page.disc);
   const holder=r=>{ if(r.b===undefined) return r.country!==undefined ? document.createTextNode(r.country) : link(r.name);
     const w=document.createElement("span"); w.append(link(r.a), " v ", link(r.b)); return w; };
   const what={k:"title",h:"Record",render:r=>open(r.id,r.title),csv:r=>r.title};
@@ -11232,7 +11989,7 @@ function renderManagerPage(){
     .sort((a,b)=>(b.date||"").localeCompare(a.date||""));
   const h=document.createElement("h3"); h.className="sec"; h.style.margin="0 0 10px";
   h.textContent=mgrName(name);
-  mount.appendChild(h);
+  mount.appendChild(h); hallChips(mount, name);
   /* the same person as a player */
   const plays=["Singles","Doubles"].find(d=>playerMatches(name,d).length);
   if(plays){
@@ -11372,12 +12129,270 @@ function whenOf(event, season){
   return (season||"0000")+"-99-99";
 }
 
-function titleRows(){
-  const q=val("ttQ").trim().toLowerCase();
-  return deriveTitles().map(t=>({...t, when:whenOf(t.event,t.season)}))
-    .filter(t=>!q||hay(t.event,t.season,t.sWinner,t.sFinalist,t.sSF1,t.sSF2,
-      t.dWinner,t.dFinalist,t.dSF1,t.dSF2).includes(q));
+/* ==================================================================
+   TITLES
+   An honours board in four parts:
+     #titles             the roll of honour: who won each Slam, the year-end
+                         Finals and each Masters, season by season
+     #titles/sets        who has won how many of those fourteen
+     #titles/champions   everybody with a title, and what kinds
+     #titles/finals      every tournament with its finals, searchable
+   Doubles, the events (atp, ch, all) and, for the finals, the filters go in the
+   address too: #titles/champions/Doubles/ch, #titles/finals/season=2015&q=snowwy.
+   ================================================================== */
+const TT_PARTS = [["","Roll of honour"],["sets","Full sets"],["champions","Champions"],["finals","Every final"]];
+const TT_START = {part:"", disc:"Singles", level:"atp", show:"teams", season:"", surface:"", among:"", q:"", n:0, all:false, sort:{k:"titles",dir:-1}};
+const TT = {...TT_START};
+const TT_LEVELS = [["atp","ATP events"],["gs","Grand Slams"],["ms","Masters"],["yef","Year-end Finals"],["ch","Challengers"],["all","All events"]];
+const TT_AMONG = [["","Champions"],["finals","Finalists too"],["all","Semifinalists too"]];
+const TT_PAGE = 50;
+const ttKind = f => ({"Grand Slam":"Grand Slam",Finals:"Year-end Finals",Masters:"Masters"})[f.tier] || (f.type==="ch" ? "Challenger" : f.type==="team" ? "Team event" : "ATP");
+const ttLevel = (f, lv) => lv==="all" || (lv==="gs" ? f.tier==="Grand Slam" : lv==="ms" ? f.tier==="Masters" : lv==="yef" ? f.tier==="Finals" : f.type===lv);
+
+/* every final that is a title, in playing order, with the beaten semifinalists */
+let TT_IX = null;
+function ttIndex(){
+  const key=[MATCHES.length, REG.size, ALIAS.size, CALENDAR.length].join("|");
+  if(TT_IX && TT_IX.key===key) return TT_IX;
+  const tl=tlIndex(), semis=new Map(), finals=[], events=new Map();
+  MATCHES.forEach(m=>{ if(m.stage!=="Main" || m.isBye || m.round!=="SF" || allOnly(m.event)) return; const k=m.event+"|"+m.season+"|"+m.disc; (semis.get(k)||semis.set(k,[]).get(k)).push(sideOf(m,"loser")); });
+  inOrder(MATCHES.filter(m=>m.stage==="Main" && !m.isBye && titleFinal(m))).forEach(m=>{
+    const f={m, disc:m.disc, event:m.event, season:m.season, tier:seasonTier(m.event,m.season,tl), type:eventType(m), w:idOf(m.winner,m.disc), l:idOf(m.loser,m.disc), sf:semis.get(m.event+"|"+m.season+"|"+m.disc)||[]}; finals.push(f);
+    const k=m.event+"|"+m.season; let e=events.get(k); if(!e) events.set(k,e={event:m.event, season:m.season, tier:f.tier, type:f.type, when:whenOf(m.event,m.season), S:null, D:null}); e[m.disc==="Doubles"?"D":"S"]=f; });
+  teamTitles().forEach(t=>events.set(t.event+"|"+t.season,{event:t.event, season:t.season, tier:"", type:"team", when:whenOf(t.event,t.season), S:null, D:null, cup:t}));
+  return (TT_IX={key, finals, events:[...events.values()].sort((a,b)=>b.when.localeCompare(a.when) || a.event.localeCompare(b.event))});
 }
+/* one of the big ones in one season: its final, or why there isn't one */
+function ttBig(row, season, disc){
+  const tl=tlIndex(), evs=tlEvents(row, season, tl); if(!evs.length) return {none:"not held"};
+  const f=ttIndex().finals.find(x=>x.disc===disc && x.season===season && evs.includes(x.event) && x.tier); return f || {none:"no result on the site"};
+}
+const ttSeasons = () => [...new Set(ttIndex().finals.map(f=>f.season))].filter(s=>/^\d{4}$/.test(s)).sort((a,b)=>b.localeCompare(a));
+const ttWho = (raw, disc) => disc==="Doubles" ? teamLink(raw) : nameLinks(raw,"Singles");
+const ttName = (raw, disc) => disc==="Doubles" ? pfSays(canonTeam(raw)) : canonName(raw);
+
+/* ---- addresses ---- */
+function ttHash(){
+  const u=TT, p=["titles"]; if(u.part) p.push(u.part);
+  if(u.part==="finals"){ const q=[["season",u.season],["events",u.level==="atp"?"":u.level],["surface",u.surface],["among",u.among],["q",u.q.trim()]].filter(x=>x[1]).map(([k,v])=>k+"="+encodeURIComponent(v)).join("&"); if(q) p.push(q); return p.join("/"); }
+  if(u.disc==="Doubles") p.push("Doubles"); if(u.part==="champions" && u.disc==="Doubles" && u.show==="players") p.push("players"); if(u.part==="champions" && u.level!=="atp") p.push(u.level);
+  return p.join("/");
+}
+function ttFromHash(raw){
+  Object.assign(TT, TT_START, {sort:{...TT_START.sort}});
+  raw.split("/").forEach(x=>{ const s=x.toLowerCase(); let v=x; try{ v=decodeURIComponent(x); }catch(e){}
+    if(s==="doubles") TT.disc="Doubles"; else if(s==="players") TT.show="players"; else if(TT_PARTS.some(p=>p[0] && p[0]===s)) TT.part=s; else if(REC_LEVELS.some(l=>l[0]===s)) TT.level=s;
+    else if(x.includes("=")){ TT.part="finals"; x.split("&").forEach(p=>{ const i=p.indexOf("="), k=p.slice(0,i); let w=p.slice(i+1); try{ w=decodeURIComponent(w.replace(/\+/g," ")); }catch(e){}
+      if(k==="season" && /^\d{4}$/.test(w)) TT.season=w; else if(k==="events" && TT_LEVELS.some(l=>l[0]===w)) TT.level=w; else if(k==="surface" && SURFACE_NAME[w]) TT.surface=w; else if(k==="among" && TT_AMONG.some(l=>l[0]===w)) TT.among=w; else if(k==="q") TT.q=w; }); } });
+}
+function ttGo(to){
+  const bar=document.querySelector("#titlesMount .recbar"), stuck=bar && bar.getBoundingClientRect().top<=1;
+  Object.assign(TT, {n:0, all:false}, to); if("part" in to && to.part!=="finals" && !REC_LEVELS.some(l=>l[0]===TT.level)) TT.level="atp";
+  setHash(ttHash()); renderTitles();
+  const now=document.querySelector("#titlesMount .recbar");
+  if(stuck && now){ now.style.position="static"; const y=now.getBoundingClientRect().top+scrollY; now.style.position=""; scrollTo(0,y); }
+}
+
+/* ---- the page ---- */
+function renderTitles(){
+  if(!viewOn("v-titles")) return;
+  const mount=$("titlesMount"); if(!mount) return;
+  mount.innerHTML=""; recCss(); tabCss(); seasonCss(); ycCss(); yearCss(); pfCss(); ttCss();
+  if(!msAllLoaded() && (OLDER || LOADING)){ mount.appendChild(rkEl("p","hint","Loading the older seasons\u2026")); return; }
+  if(!ttIndex().finals.length){ mount.innerHTML=`<div class="empty"><strong>No finished events yet</strong>Titles appear once an event has a final.</div>`; return; }
+  const u=TT, bar=rkEl("div","recbar"); bar.setAttribute("role","group"); bar.setAttribute("aria-label","Parts of the titles"); bar.style.marginTop="0"; let on1=null;
+  TT_PARTS.forEach(([k,label])=>{ const b=rkEl("button","",label); b.type="button"; b.setAttribute("aria-pressed",String(k===u.part)); if(k===u.part) on1=b; b.addEventListener("click",()=>ttGo({part:k})); bar.appendChild(b); });
+  mount.appendChild(bar); bar.scrollLeft=on1.offsetLeft-bar.offsetLeft-(bar.clientWidth-on1.offsetWidth)/2;
+  const row=rkEl("div","rectop"), nav=rkEl("div","subnav"), tools=rkEl("div","ttools yctools pftools"), body=rkEl("div","");
+  if(u.part!=="finals"){ ["Singles","Doubles"].forEach(d=>{ const b=rkEl("button","",d); b.type="button"; b.setAttribute("aria-pressed",String(d===u.disc)); b.addEventListener("click",()=>ttGo({disc:d})); nav.appendChild(b); }); row.appendChild(nav); }
+  if(u.part==="champions"){ const f=rkEl("div","ttfields"); if(u.disc==="Doubles") f.appendChild(field("Show", selectOf([["teams","Pairs"],["players","Players"]], u.show, v=>ttGo({show:v})))); f.appendChild(field("Events", selectOf(REC_LEVELS, u.level, v=>ttGo({level:v})))); row.appendChild(f); }
+  if(row.childNodes.length) mount.appendChild(row); mount.append(tools, body);
+  const page=(u.part==="sets" ? ttSets : u.part==="champions" ? ttChampions : u.part==="finals" ? ttFinals : ttRoll)(body);
+  if(page.pic) tools.append(pictureButton(page.pic,"",undefined,true));
+  if(page.post) tools.append(mtfButton(()=>[bb(page.head()), ...page.post(), "", siteLink(ttHash())].join("\n")));
+  const link=evBtn("Copy link",()=>copyText(siteLink(ttHash())).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ link.textContent="Copy link"; },1800)),"btn sm"); tools.append(link);
+  if(page.csv) tools.append(evBtn("CSV",page.csv,"btn sm"));
+}
+
+/* ---- the roll of honour ---- */
+function ttRoll(mount){
+  const disc=TT.disc, dbl=disc==="Doubles", seasons=ttSeasons(), phone=EV_PHONE.matches, slams=TL_ROWS.filter(r=>r.group==="Grand Slams"), yef=TL_ROWS.find(r=>r.yef), ms=TL_ROWS.filter(r=>r.group==="Masters");
+  const at=new Map(), cell=(r,s)=>{ const k=r.label+"|"+s; if(!at.has(k)) at.set(k,ttBig(r,s,disc)); return at.get(k); };
+  /* which time it was for them there, and who won more than one that season */
+  const nth=new Map(), many=new Map();
+  TL_ROWS.forEach(r=>{ const c=new Map(); seasons.slice().reverse().forEach(s=>{ const f=cell(r,s); if(f.none) return; const n=(c.get(f.w)||0)+1; c.set(f.w,n); nth.set(f,n); const k=(r.group==="Masters"?"m":r.yef?"y":"s")+s+"|"+f.w; many.set(k,(many.get(k)||0)+1); }); });
+  const big=ttIndex().finals.filter(f=>f.disc===disc && f.tier), top=t=>{ const n=new Map(); big.filter(f=>!t || f.tier===t).forEach(f=>{ const e=n.get(f.w)||{raw:f.m.winner,n:0}; e.n++; n.set(f.w,e); }); const l=[...n.values()].sort((a,b)=>b.n-a.n), best=l.filter(e=>e.n===l[0].n); return {n:l[0].n, who:joinNames(best.map(e=>ttName(e.raw,disc)),2), of:l.length}; };
+  const S=top("Grand Slam"), M=top("Masters"), Y=top("Finals"), A=top("");
+  rkTiles(mount,[["Most Grand Slams",String(S.n),S.who],["Most Masters",String(M.n),M.who],["Most year-end Finals",String(Y.n),Y.who],["Most big titles",String(A.n),A.who],["Different Slam champions",String(S.of),`for ${big.filter(f=>f.tier==="Grand Slam").length} Slams`],["Different big champions",String(A.of),`for ${big.length} titles`]]);
+  const block=(title,rows,groupKey)=>{
+    if(title) pfHead(mount,title);
+    const t=rkEl("table","ttroll"+(rows.length>5?" wide":"")), head=rkEl("tr","",rkEl("th","nosort","")); rows.forEach(r=>head.appendChild(rkEl("th","nosort",evBtn(phone ? r.label.replace("Australian","Aus.").replace("Roland","R.") : r.label,()=>showTourneyOf(r,disc))))); t.appendChild(rkEl("thead","",head));
+    const tb=rkEl("tbody",""); seasons.forEach(s=>{ const tr=rkEl("tr","",rkEl("td","mono",evBtn(phone?"\u2019"+s.slice(2):s,()=>showSeason(s))));
+      rows.forEach(r=>{ const f=cell(r,s), td=rkEl("td",""); if(f.none){ td.className="none"; td.textContent=f.none==="not held"?"\u2013":"\u00b7"; td.title=f.none; }
+        else { const more=many.get(groupKey(r)+s+"|"+f.w)>1; td.className=more?"more":""; td.title=`beat ${ttName(f.m.loser,disc)} ${pfScore(f.m,true)}`.trim(); td.append(ttWho(f.m.winner,disc)); if(nth.get(f)>1) td.append(" ",rkEl("i","",ordinal(nth.get(f))));
+          if(!phone && rows.length<=5) td.appendChild(rkEl("small","",`beat ${ttName(f.m.loser,disc)}`)); }
+        tr.appendChild(td); }); tb.appendChild(tr); });
+    t.appendChild(tb); mount.appendChild(rkEl("div",phone?"ttblock":"tablescroll ttblock",t)); };
+  const key=r=>r.group==="Masters"?"m":r.yef?"y":"s";
+  if(phone){ block("Grand Slams",slams,key); block("Year-end Finals and Masters",[yef,...ms.slice(0,3)],key); block("",ms.slice(3,7),key); block("",ms.slice(7),key); }
+  else { block("Grand Slams and year-end Finals",[...slams,yef],key); block("Masters",ms,key); }
+  rkNote(mount,`Yellow: won more than one Slam, or more than one Masters, that season. 2nd, 3rd: how many times they had won it by then. \u2013 not held, \u00b7 no result on the site. Canada is Montreal or Toronto. Tap a tournament for its history.${dbl?" A name opens the pair\u2019s own page.":""}`).style.margin="12px 0 0";
+  const rows=[...slams,yef,...ms], says=(r,s)=>{ const f=cell(r,s); return f.none ? "" : ttName(f.m.winner,disc); };
+  return {head:()=>`Roll of honour: ${disc.toLowerCase()}`,
+    post:()=>seasons.map(s=>`${s}: ${[...slams,yef].map(r=>{ const w=says(r,s); return w ? `${({"Australian Open":"AO","Roland Garros":"RG","Wimbledon":"W","U.S. Open":"USO","ATP Finals":"Finals"})[r.label]} ${w}` : ""; }).filter(Boolean).join(", ")}`),
+    pic:()=>({title:"Roll of honour", file:["roll of honour",disc], cuts:[["Slams and Finals","s"],["Masters to Rome","m1"],["Hamburg to Paris","m2"]], cut:"s", cutName:c=>({s:"slams",m1:"masters 1",m2:"masters 2"})[c], make:c=>tablePicture(disc, c==="s"?"Grand Slam and Finals champions":"Masters champions", c==="m1"?"Indian Wells to Rome":c==="m2"?"Hamburg to Paris":"", tableOf([{k:"s",h:"Season",cls:"mono"},...(c==="m1"?ms.slice(0,5):c==="m2"?ms.slice(5):[...slams,yef]).map(r=>({h:r.label,render:x=>esc(says(r,x.s)||"\u2013")}))],seasons.map(s=>({s}))).querySelector("table"))}),
+    csv:()=>downloadCsv([{k:"s",h:"Season"},...rows.map(r=>({h:r.label,csv:x=>says(r,x.s)}))], seasons.map(s=>({s})), `roll-of-honour-${disc.toLowerCase()}.csv`)};
+}
+/* a tournament's own history; Canada's is under the name it last had */
+function showTourneyOf(r, disc){ const s=ttSeasons().find(y=>!ttBig(r,y,disc).none), f=s && ttBig(r,s,disc); if(!f) return; EVENT_UI.tourney=tourneyId(calFor(f.event,f.season)||{event:f.event}); EVENT_UI.disc=disc; setHash(`tournament/${enc(EVENT_UI.tourney)}${disc==="Doubles"?"/Doubles":""}`); renderEvent(); openView("event"); scrollTo(0,0); }
+
+/* ---- full sets ---- */
+function ttSets(mount){
+  const disc=TT.disc, dbl=disc==="Doubles", cols=TL_ROWS.filter(r=>r.label!=="Hamburg"), abbr={"Australian Open":"AO","Roland Garros":"RG","Wimbledon":"W","U.S. Open":"US","ATP Finals":"YE","Indian Wells":"IW","Miami":"Mi","Monte Carlo":"MC","Madrid":"Ma","Rome":"Ro","Canada":"Ca","Cincinnati":"Ci","Shanghai":"Sh","Paris":"Pa"};
+  const order=[...cols.filter(r=>r.group==="Grand Slams"),cols.find(r=>r.yef),...cols.filter(r=>r.group==="Masters")], by=new Map();
+  const at=f=>f.tier==="Finals" ? "ATP Finals" : (cols.find(r=>r.events && r.events.includes(f.event))||{}).label;
+  /* in doubles a set can be collected with any partner */
+  ttIndex().finals.forEach(f=>{ if(f.disc!==disc || !f.tier) return; const k=at(f); if(!k) return; (dbl ? String(f.m.winner).split("/").map(p=>p.trim()).filter(p=>!isByeName(p)) : [f.m.winner]).forEach(p=>{ const id=keyOf(p); let e=by.get(id); if(!e) by.set(id,e={name:canonName(p),n:{},all:0}); e.n[k]=(e.n[k]||0)+1; e.all++; }); });
+  const rows=[...by.values()].map(e=>({...e, diff:Object.keys(e.n).length, slams:order.slice(0,4).filter(r=>e.n[r.label]).length})).sort((a,b)=>b.diff-a.diff || b.slams-a.slams || b.all-a.all || a.name.localeCompare(b.name));
+  const four=rows.filter(r=>r.slams===4), three=rows.filter(r=>r.slams===3), most=rows[0], p=rkEl("p","ttsay");
+  if(four.length){ p.append(`Won all four Grand Slams: `); four.forEach((r,i)=>p.append(i?(i===four.length-1?" and ":", "):"", nameLinks(r.name,"Singles"))); p.append(". "); } else p.append(`Nobody has won all four Grand Slams in ${disc.toLowerCase()}. `);
+  if(three.length){ p.append("One short: "); three.forEach((r,i)=>p.append(i?"; ":"", evBtn(r.name,()=>showPlayer(r.name,disc)), ` (needs ${order.slice(0,4).find(x=>!r.n[x.label]).label.replace(/^(Australian|U\.S\.)/,"the $1")})`)); p.append(". "); }
+  const lead=rows.filter(r=>r.diff===most.diff).map(r=>r.name); p.append(`${joinNames(lead,3)} ${lead.length>1?"have":"has"} won the most of the ${order.length}: ${most.diff}.`); mount.appendChild(p);
+  const TOP=25, list=rows.filter(r=>r.diff>1), draw=()=>{ box.replaceChildren(); const shown=TT.all ? list : list.slice(0,TOP);
+    const t=rkEl("table","ttsets"), tr=rkEl("tr","",rkEl("th","nosort","Player")); order.forEach(r=>{ const th=rkEl("th","nosort"+(r.group==="Masters"?" m":""),abbr[r.label]); th.title=r.label; tr.appendChild(th); }); tr.appendChild(rkEl("th","nosort tot","Won")); t.appendChild(rkEl("thead","",tr)); const tb=rkEl("tbody","");
+    shown.forEach(r=>{ const x=rkEl("tr","",rkEl("td","",evBtn(r.name,()=>showPlayer(r.name,disc,{part:"titles"})))); order.forEach(c=>{ const n=r.n[c.label], td=rkEl("td",n?"got":"",n?(n>1?String(n):"\u2713"):""); td.title=`${c.label}: ${n?pfCount(n,"title"):"not won"}`; x.appendChild(td); }); x.appendChild(rkEl("td","tot mono",`${r.diff}`)); tb.appendChild(x); }); t.appendChild(tb); box.appendChild(rkEl("div","tablescroll",t));
+    if(list.length>shown.length) box.appendChild(evBtn(`All ${list.length} players`,()=>{ TT.all=true; draw(); },"btn sm pfmore")); }, box=rkEl("div",""); mount.appendChild(box); draw();
+  rkNote(mount,`Everybody with at least two of the ${order.length} different big tournaments. A number is how many times they won it. ${order.map(r=>`${abbr[r.label]} ${r.label}`).join(", ")}. Hamburg, a Masters until 2008, isn\u2019t in the set.${dbl?" With any partner.":""}`).style.margin="10px 0 0";
+  const names=r=>order.filter(c=>r.n[c.label]).map(c=>abbr[c.label]+(r.n[c.label]>1?`\u00d7${r.n[c.label]}`:"")).join(" ");
+  return {head:()=>`Full sets: big tournaments won, ${disc.toLowerCase()}`, post:()=>[p.textContent, "", ...list.slice(0,25).map((r,i)=>`${i+1}. ${r.name}: ${r.diff} of ${order.length} (${names(r)})`)],
+    pic:()=>({title:"Full sets", file:["full sets",disc], make:()=>tablePicture(disc,"Full sets",`Different big tournaments won, of ${order.length}`,tableOf([{k:"name",h:"Player",cls:"rv"},...order.map(c=>({h:abbr[c.label],cls:"num",render:r=>r.n[c.label]?String(r.n[c.label]):""})),{k:"diff",h:"Won",cls:"num"}],list.slice(0,20)).querySelector("table"))}),
+    csv:()=>downloadCsv([{k:"name",h:"Player"},...order.map(c=>({h:c.label,csv:r=>r.n[c.label]||0})),{k:"diff",h:"Different"},{k:"all",h:"Titles"}], rows, `full-sets-${disc.toLowerCase()}.csv`)};
+}
+
+/* ---- everybody with a title ---- */
+function ttChampions(mount){
+  const {disc, level, show}=TT, dbl=disc==="Doubles", solo=dbl && show==="players", by=new Map(), L=ttIndex().finals.filter(f=>f.disc===disc && ttLevel(f,level));
+  const sides=raw=>solo ? String(raw).split("/").map(p=>p.trim()).filter(p=>!isByeName(p)) : [raw], get=raw=>{ const k=solo||!dbl ? keyOf(raw) : teamKeyOf(raw); let e=by.get(k); if(!e) by.set(k,e={name:solo||!dbl ? canonName(raw) : canonTeam(raw), titles:0, gs:0, yef:0, ms:0, atp:0, ch:0, lost:0, first:null, last:null}); return e; };
+  L.forEach(f=>{ sides(f.m.winner).forEach(p=>{ const e=get(p); e.titles++; e[f.tier==="Grand Slam"?"gs":f.tier==="Finals"?"yef":f.tier==="Masters"?"ms":f.type==="ch"?"ch":"atp"]++; if(!e.first) e.first=f; e.last=f; }); sides(f.m.loser).forEach(p=>get(p).lost++); });
+  const rows=[...by.values()].filter(e=>e.titles).map(e=>({...e, on:whenOf(e.last.event,e.last.season), from:whenOf(e.first.event,e.first.season)})), one=rows.filter(r=>r.titles===1).length, s=TT.sort, val=(r,k)=>k==="name"?r.name.toLowerCase():r[k];
+  rows.sort((a,b)=>{ const x=val(a,s.k), y=val(b,s.k); return (x<y?-1:x>y?1:0)*s.dir || b.titles-a.titles || b.gs-a.gs || b.ms-a.ms || a.lost-b.lost || a.name.localeCompare(b.name); });
+  let place=0; rows.forEach((r,i)=>{ const p=rows[i-1]; if(!p || val(p,s.k)!==val(r,s.k)) place=i+1; r._rk=place; });
+  const what=dbl && !solo ? ["pair","pairs"] : ["player","players"];
+  mount.appendChild(rkEl("p","ttsay",`${pfCount(rows.length,...what)} ${rows.length===1?"has":"have"} won the ${L.length.toLocaleString()} ${disc.toLowerCase()} titles at ${pfLevelSays[level]}. ${one===rows.length?"All":one.toLocaleString()} of them won just one.`));
+  const when=f=>pfEvent(f.m,disc,pfWhen(f.m)), num=(k,h,cls)=>({k,h,cls:"num"+(cls?" "+cls:"")});
+  const cols=[{k:"_rk",h:"#",cls:"num rk"},{k:"name",h:dbl && !solo?"Pair":"Player",render:r=>dbl && !solo ? teamLink(r.name) : evBtn(r.name,()=>showPlayer(r.name,disc,{part:"titles"}))},num("titles","Titles"),...(level==="ch"?[]:[num("gs","Slams"),num("yef","Finals","pfx"),num("ms","Masters"),num("atp","Other ATP","pfx")]),...(level==="atp"?[]:[num("ch","Challengers","pfx")]),num("lost","Finals lost","pfx"),{k:"from",h:"First",cls:"pfx",render:r=>when(r.first)},{k:"on",h:"Latest",cls:level==="ch"?"":"pfx",render:r=>when(r.last)}];
+  const TOP=50, box=rkEl("div",""); mount.appendChild(box);
+  const draw=()=>{ const l=TT.all?rows:rows.slice(0,TOP), t=tableOf(cols,l,{sort:s, onSort:c=>{ if(c.k==="_rk") return; TT.sort={k:c.k, dir:s.k===c.k?-s.dir:c.k==="name"?1:-1}; renderTitles(); }}); t.classList.add("ttchamps"); cols.forEach((c,i)=>{ if(/\bpfx\b/.test(c.cls||"")) t.querySelectorAll("th")[i].classList.add("pfx"); });
+    box.replaceChildren(t); if(l.length<rows.length) box.appendChild(evBtn(`All ${rows.length.toLocaleString()} champions`,()=>{ TT.all=true; draw(); },"btn sm pfmore")); }; draw();
+  rkNote(mount,`${level==="ch"?"Challengers, Futures and ITF events, the NextGen and Challenger Finals included.":level==="atp"?"Grand Slams, Masters, the year-end Finals and the rest of the ATP calendar.":"Every tournament."} Team events and exhibitions aren\u2019t titles.${dbl&&!solo?" The names open the pair\u2019s own page.":""}`).style.margin="10px 0 0";
+  const line=r=>`${r._rk}. ${pfSays(r.name)}: ${pfCount(r.titles,"title")}${[r.gs&&pfCount(r.gs,"Slam"),r.yef&&`${r.yef} Finals`,r.ms&&`${r.ms} Masters`].filter(Boolean).length?` (${[r.gs&&pfCount(r.gs,"Slam"),r.yef&&`${r.yef} Finals`,r.ms&&`${r.ms} Masters`].filter(Boolean).join(", ")})`:""}`;
+  const by1=(cols.find(c=>c.k===s.k)||{}).h, tail=s.k==="titles"&&s.dir<0?"":`, by ${by1.toLowerCase()}`;
+  return {head:()=>`${dbl&&!solo?"Pairs":"Players"} with most titles, ${disc.toLowerCase()}, ${pfLevelSays[level]}${tail}`, post:()=>rows.slice(0,25).map(line),
+    pic:()=>({title:"Champions", file:["champions",disc,level,solo?"players":""], make:()=>tablePicture(`${disc} \u00b7 ${pfLevelSays[level]}`,"Champions",`${rows.length.toLocaleString()} ${what[1]}, ${L.length.toLocaleString()} titles${tail}`,tableOf(cols.filter(c=>!["from","on"].includes(c.k)).map(c=>({...c,cls:(c.cls||"").replace(/ ?pfx/,"")+(c.k==="name"?" rv":""),render:c.k==="name"?r=>esc(pfSays(r.name)):undefined})),rows.slice(0,15)).querySelector("table"))}),
+    csv:()=>downloadCsv([{k:"_rk",h:"#"},{h:what[0]==="pair"?"Pair":"Player",csv:r=>r.name},{k:"titles",h:"Titles"},{k:"gs",h:"Grand Slams"},{k:"yef",h:"Year-end Finals"},{k:"ms",h:"Masters"},{k:"atp",h:"Other ATP"},{k:"ch",h:"Challengers"},{k:"lost",h:"Finals lost"},{h:"First",csv:r=>pfWhen(r.first.m)},{h:"Latest",csv:r=>pfWhen(r.last.m)}],rows,`champions-${disc.toLowerCase()}${solo?"-players":""}-${level}.csv`)};
+}
+
+/* ---- every final ---- */
+/* Every word has to be in the row. Names are looked for among the champions,
+   or the finalists and semifinalists as well; "a/b" is a pair. */
+function ttFind(){
+  const u=TT, terms=u.q.trim().split(/\s+/).filter(Boolean), names=f=>!f?[]:[f.m.winner, ...(u.among?[f.m.loser]:[]), ...(u.among==="all"?f.sf:[])];
+  const pair=/\S\s*\/\s*\S/.test(u.q) ? u.q.split("/").map(x=>mFold(x)) : null, words=pair ? [] : terms.map(mFold).filter(Boolean);
+  const side=raw=>String(raw).split("/").map(p=>mFold(p.trim())+" | "+mFold(canonName(p.trim())));
+  return ttIndex().events.filter(e=>{
+    if(!ttLevel(e,u.level) || (u.season && e.season!==u.season)) return false;
+    const c=calFor(e.event,e.season)||{}; if(u.surface && c.surface!==u.surface) return false;
+    if(!pair && !words.length) return true;
+    if(pair) return names(e.D).some(n=>{ const s=side(n); return s.length===2 && (s[0].includes(pair[0]) && s[1].includes(pair[1]) || s[1].includes(pair[0]) && s[0].includes(pair[1])); });
+    if(!e.hay) e.hay=mFold([e.event, c.name||"", e.season, SURFACE_NAME[c.surface]||"", ttKind(e), c.country||"", e.cup?[e.cup.team,...e.cup.players].join(" "):""].join(" "));
+    const who=[...names(e.S),...names(e.D)].map(n=>side(n).join(" ")).join(" "); return words.every(w=>e.hay.includes(w) || who.includes(w)); });
+}
+function ttFinals(mount){
+  const u=TT, box=rkEl("div",""), inp=document.createElement("input"); inp.type="search"; inp.id="ttQ"; inp.placeholder="Player, pair, tournament or year\u2026"; inp.value=u.q; inp.autocomplete="off";
+  const f=field("Search",inp,"ttq"); f.querySelector("label").htmlFor="ttQ"; const ctl=rkEl("div","ttfields ttfilter"); let list=[];
+  const set=to=>{ Object.assign(TT,to,{n:0}); try{ history.replaceState(history.state,"","#"+ttHash()); }catch(e){} draw(); };
+  ctl.append(f, field("Names among",selectOf(TT_AMONG,u.among,v=>set({among:v}))), field("Events",selectOf(TT_LEVELS,u.level,v=>set({level:v}))), field("Season",selectOf([["","All seasons"],...ttSeasons().map(s=>[s,s])],u.season,v=>set({season:v}))), field("Surface",selectOf([["","Any"],...Object.entries(SURFACE_NAME)],u.surface,v=>set({surface:v}))));
+  mount.append(ctl, box);
+  const res=(x,disc)=>{ const d=rkEl("div","ttres"); if(!x){ d.append(rkEl("span","dim","no "+disc.toLowerCase()+" result")); return d; } const sc=pfScore(x.m,true); d.append(rkEl("b","",ttWho(x.m.winner,disc))); const s=rkEl("span","yrsay"," beat ",nameLinks(disc==="Doubles"?canonTeam(x.m.loser):x.m.loser,disc)); if(sc) s.append(" "+pfKeep(sc)); d.appendChild(s);
+    if(x.sf.length) d.appendChild(rkEl("small","","Semis: ",...x.sf.flatMap((n,i)=>i?[", ",nameLinks(disc==="Doubles"?canonTeam(n):n,disc)]:[nameLinks(disc==="Doubles"?canonTeam(n):n,disc)]))); return d; };
+  const draw=()=>{
+    list=ttFind(); const n=Math.min(list.length,(EV_PHONE.matches?TT_PAGE/2:TT_PAGE)+u.n*100), q=u.q.trim(), s=list.reduce((a,e)=>a+(e.S?1:0),0), d=list.reduce((a,e)=>a+(e.D?1:0),0); box.replaceChildren();
+    const say=rkEl("p","hint",list.length ? `${pfCount(list.length,"tournament")}${list.length>n?`, the latest ${n} shown`:""}.` : ""); say.style.margin="0 0 8px"; box.appendChild(say);
+    if(!list.length){ const e=rkEl("div","empty",rkEl("strong","","Nothing found")), wide=[]; if(u.level!=="all") wide.push(["Look at all events",{level:"all"}]); if(q && u.among!=="all") wide.push(["Look at finalists and semifinalists too",{among:"all"}]); if(u.season) wide.push(["All seasons",{season:""}]); if(q) wide.push(["Clear the search",{q:""}]);
+      wide.forEach(([t,to],i)=>e.append(i?" \u00b7 ":"",evBtn(t,()=>ttGo(to)))); box.appendChild(e); return; }
+    const g=rkEl("div","ttlist"); list.slice(0,n).forEach(e=>{ const c=calFor(e.event,e.season)||{}, r=rkEl("div","ttfin",rkEl("div","yrname"+(e.tier?" big":""),evBtn(evLabel(e.event,e.season),()=>showEvent(e.event,e.season)),rkEl("span","yrmeta",[e.season,shortDay(c.date),ttKind(e),SURFACE_NAME[c.surface]||""].filter(Boolean).join(" \u00b7 "))));
+      if(e.cup) r.append(rkEl("div","ttres",rkEl("b","",e.cup.team||""),rkEl("span","yrsay",` ${e.cup.players.map(canonName).join(", ")}`),rkEl("small","",`Beat ${e.cup.beatTeam?e.cup.beatTeam+": ":""}${(e.cup.beat||[]).map(canonName).join(", ")}`)),rkEl("div","")); else r.append(res(e.S,"Singles"),res(e.D,"Doubles")); g.appendChild(r); }); 
+    const hd=rkEl("div","ttfin tthd",rkEl("span","","Tournament"),rkEl("span","","Singles"),rkEl("span","","Doubles")); box.append(hd,g);
+    if(list.length>n) box.appendChild(evBtn(`Show ${Math.min(100,list.length-n)} more`,()=>{ TT.n++; draw(); },"btn sm pfmore")); };
+  let wait=0; inp.addEventListener("input",()=>{ clearTimeout(wait); wait=setTimeout(()=>set({q:inp.value}),140); }); draw();
+  const among=()=>u.q.trim()&&u.among ? ` among the champions${u.among==="all"?", finalists and semifinalists":" and finalists"}` : "", words=pic=>[u.season||"every season",(TT_LEVELS.find(l=>l[0]===u.level)||[])[1].toLowerCase().replace("atp","ATP").replace("masters","Masters").replace("grand slams","Grand Slams"),u.surface?SURFACE_NAME[u.surface].toLowerCase():"",u.q.trim() && !pic?`\u201c${u.q.trim()}\u201d${among()}`:""].filter(Boolean).join(", "), s1=(x,disc)=>x?`${ttName(x.m.winner,disc)} beat ${ttName(x.m.loser,disc)}${pfScore(x.m,true)?" "+pfScore(x.m,true):""}`:"";
+  const flat=()=>list.slice(0,30).map(e=>e.cup?`${e.season} ${e.event}: ${e.cup.team}`:`${e.season} ${evLabel(e.event,e.season)}: ${[s1(e.S,"Singles"),s1(e.D,"Doubles")].filter(Boolean).join("; ")}`);
+  return {head:()=>`Titles: ${words()}`, post:()=>[pfCount(list.length,"tournament")+(list.length>30?", the latest 30:":":"),...flat()],
+    pic:()=>({title:"Titles", file:["titles",u.season,u.level,u.q], make:()=>tablePicture("Titles",u.q.trim()?`\u201c${u.q.trim()}\u201d`:u.season||"Latest champions",`${pfCount(list.length,"tournament")}, ${words(true)}${among()&&`: found${among()}`}${list.length>12?"; the latest 12":""}`,tableOf([{k:"season",h:"Season",cls:"mono"},{h:"Tournament",cls:"rv",render:e=>esc(evLabel(e.event,e.season))},{h:"Singles",render:e=>esc(e.cup?e.cup.team:e.S?ttName(e.S.m.winner,"Singles"):"\u2013")},{h:"Doubles",render:e=>esc(e.D?ttName(e.D.m.winner,"Doubles"):"\u2013")}],list.slice(0,12)).querySelector("table"))}),
+    csv:()=>downloadCsv([{k:"season",h:"Season"},{h:"Date",csv:e=>(calFor(e.event,e.season)||{}).date||""},{h:"Tournament",csv:e=>evLabel(e.event,e.season)},{h:"Kind",csv:ttKind},{h:"Surface",csv:e=>SURFACE_NAME[(calFor(e.event,e.season)||{}).surface]||""},
+      ...["S","D"].flatMap(k=>{ const dn=k==="S"?"Singles":"Doubles"; return [{h:dn+" champion",csv:e=>e.cup&&k==="S"?`${e.cup.team}: ${e.cup.players.join(", ")}`:e[k]?ttName(e[k].m.winner,dn):""},{h:dn+" finalist",csv:e=>e.cup&&k==="S"?`${e.cup.beatTeam||""}: ${(e.cup.beat||[]).join(", ")}`:e[k]?ttName(e[k].m.loser,dn):""},{h:dn+" score",csv:e=>e[k]?pfScore(e[k].m,true):""},{h:dn+" semifinalist 1",csv:e=>e[k]&&e[k].sf[0]?ttName(e[k].sf[0],dn):""},{h:dn+" semifinalist 2",csv:e=>e[k]&&e[k].sf[1]?ttName(e[k].sf[1],dn):""}]; })], list, "titles.csv")};
+}
+
+function ttCss(){
+  if($("ttCss")) return;
+  const st=document.createElement("style"); st.id="ttCss";
+  st.textContent=`
+.ttfields{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end}
+.ttfields .field{margin:0}
+.ttfilter{margin:0 0 14px}
+.ttq{flex:1 1 260px}
+.ttq input{width:100%;min-height:42px;font-size:16px;background:var(--panel);color:var(--line);border:1px solid var(--rule-strong);padding:8px 11px;font-family:inherit}
+.ttsay{margin:0 0 14px;line-height:1.55;max-width:96ch}
+.ttroll{width:100%;border-collapse:collapse;table-layout:fixed}
+.ttroll th:first-child,.ttroll td:first-child{width:54px}
+.ttroll th{white-space:normal;text-align:left;vertical-align:bottom}
+.ttroll th .linkish{font:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;color:inherit}
+.ttroll td{white-space:normal;vertical-align:top;font-size:13.5px;line-height:1.35;overflow-wrap:anywhere;padding-right:8px}
+.ttroll.wide td{font-size:12.5px}
+.ttroll td .linkish{text-align:left;border-bottom-color:transparent}
+.ttroll td .linkish:hover{border-bottom-color:currentColor}
+.ttroll td.more .linkish{color:var(--ball)}
+.ttroll td i{font-style:normal;font-family:"IBM Plex Mono",monospace;font-size:10px;color:var(--slate);white-space:nowrap}
+.ttroll td small{display:block;font-size:11.5px;color:var(--slate)}
+.ttroll td.none{color:var(--slate)}
+.ttsets{border-collapse:collapse;width:auto}
+.ttsets th,.ttsets td{text-align:center;padding:7px 0;min-width:34px;font-size:13px}
+.ttsets th:first-child,.ttsets td:first-child{text-align:left;padding-right:14px;min-width:150px}
+.ttsets td.got{color:var(--court);font-weight:600;font-family:"IBM Plex Mono",monospace;background:var(--ball);box-shadow:inset 0 0 0 1px var(--court)}
+.ttsets .tot{padding-left:12px;font-weight:600}
+.ttfin{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1.5fr);gap:4px 18px;padding:10px 0;border-bottom:1px solid var(--rule)}
+.ttfin>*{min-width:0;overflow-wrap:anywhere;grid-column:auto!important;grid-row:auto!important}
+.ttfin .big .yrmeta{color:var(--ball)}
+.tthd{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--slate);padding:0 0 8px}
+.ttres{font-size:14px;line-height:1.5}
+.ttres b{font-weight:600}
+.ttres small{display:block;font-size:11.5px;color:var(--slate)}
+.ttres small .linkish{color:inherit;border-bottom-color:transparent}
+.ttres small .linkish:hover{border-bottom-color:currentColor}
+@media(max-width:700px){
+  .rectop .ttfields{width:100%}
+  .ttroll th:first-child,.ttroll td:first-child{width:32px}
+  .ttroll td,.ttroll.wide td{font-size:11.5px;padding:7px 5px 7px 0}
+  .ttroll th{padding-left:0;padding-right:5px;font-size:8.5px;letter-spacing:.06em}
+  .ttroll td:first-child{font-size:11px}
+  .ttblock+.ttblock{margin-top:22px}
+  .ttchamps td,.ttchamps th{padding-left:5px!important;padding-right:5px!important}
+  .ttchamps td:nth-child(2),.ttchamps td:last-child{white-space:normal;overflow-wrap:anywhere}
+  .ttchamps .linkish{text-align:left}
+  .ttsets th,.ttsets td{min-width:17px;width:17px;font-size:10.5px;padding:7px 0}
+  .ttsets th{font-size:8px;letter-spacing:0}
+  .ttsets th:first-child,.ttsets td:first-child{min-width:0;width:auto;padding-right:4px;overflow-wrap:anywhere;white-space:normal}
+  .ttsets td:first-child .linkish{text-align:left;font-size:12px}
+  .ttsets{width:100%}
+  .ttsets .tot{padding-left:3px}
+  .ttfin{grid-template-columns:minmax(0,1fr)}
+  .tthd{display:none}
+  .ttfilter .field{flex:1 1 130px}
+  .ttq{flex:1 1 100%!important}
+}`;
+  document.head.appendChild(st);
+}
+if(EV_PHONE.addEventListener) EV_PHONE.addEventListener("change", ()=>renderTitles());
 
 /* ==================================================================
    PLAYERS AND TEAMS: FILTERS, LINKS AND SHARING
@@ -11943,8 +12958,6 @@ const tPlayers = makeTable({head:"pHead",body:"pBody",empty:"pEmpty",
 const tTeams   = makeTable({head:"tHead",body:"tBody",empty:"tEmpty",
   cols:teamCols, rows:teamRows, defaultSort:"w", defaultDir:-1, tie:byRecord,
   screen:(rows,st)=>screenRows("teams",rows,st), after:st=>afterTable("teams",st), touched:()=>{ delete WANT.teams; }});
-const tTitles  = makeTable({head:"ttHead",body:"ttBody",empty:"ttEmpty",
-  cols:()=>TITLE_COLS, rows:titleRows, defaultSort:"when", defaultDir:-1});
 
 function swapRow(r){
   [r.winnerSeed,r.loserSeed]=[r.loserSeed,r.winnerSeed];
@@ -12513,7 +13526,7 @@ function renderNoCountry(box, list){
   s.innerHTML=`<p class="blockhead">Players with no country \u2014 ${list.length}</p>
     <p class="lede" style="margin-bottom:6px">None of their matches or ranking entries gives a country.
     Type the three-letter code and save; it's pinned to the player, like choosing a code for a conflict,
-    and undo takes it back.</p>`;
+    and undo takes it back. <b>Unknown</b> leaves the country blank and stops asking.</p>`;
   const dl=document.createElement("datalist"); dl.id="countryCodes";
   [...new Set([...REG.values()].map(e=>e.country).filter(c=>/^[A-Z]{3}$/.test(c||"")))].sort()
     .forEach(c=>{ const o=document.createElement("option"); o.value=c; dl.appendChild(o); });
@@ -12536,7 +13549,10 @@ function renderNoCountry(box, list){
     };
     go.addEventListener("click", save);
     inp.addEventListener("keydown", ev=>{ if(ev.key==="Enter") save(); });
-    q.appendChild(inp); q.appendChild(go);
+    const no=document.createElement("button"); no.className="btn sm"; no.textContent="Unknown";
+    no.title="Leave the country blank and stop asking";
+    no.addEventListener("click",()=>{ snapshot("country unknown"); NO_COUNTRY_OK.add(e.key); markDirty(); refreshAll(); });
+    q.appendChild(inp); q.appendChild(go); q.appendChild(no);
     s.appendChild(q);
   });
   box.appendChild(s);
@@ -12853,7 +13869,7 @@ function renderIssues(){
 
 /* Settled conflicts, kept out of the way but reversible. */
 function renderResolved(box, resolved){
-  const extras = RENAME_NO.size + DATE_OK.size + UNKNOWN_OK.size + GAP_OK.size + MISSING_OK.size;
+  const extras = RENAME_NO.size + DATE_OK.size + UNKNOWN_OK.size + NO_COUNTRY_OK.size + GAP_OK.size + MISSING_OK.size;
   if(!resolved.length && !extras) return;
   const d=document.createElement("details");
   d.className="panel"; d.style.marginTop="20px";
@@ -12930,6 +13946,16 @@ function buildResolvedList(d, resolved){
       <span class="dim">confirmed as spelt</span></span>`;
     const u=document.createElement("button"); u.className="btn sm"; u.textContent="Undo";
     u.addEventListener("click",()=>{ UNKNOWN_OK.delete(k); markDirty(); refreshAll(); });
+    q.appendChild(u); d.appendChild(q);
+  });
+
+  NO_COUNTRY_OK.forEach(k=>{
+    const q=document.createElement("div"); q.className="wkrow";
+    q.innerHTML=`<span class="nm"><span class="tag">country</span>
+      <b style="margin-left:8px">${esc(canonName(k))}</b>
+      <span class="dim">left as unknown</span></span>`;
+    const u=document.createElement("button"); u.className="btn sm"; u.textContent="Undo";
+    u.addEventListener("click",()=>{ NO_COUNTRY_OK.delete(k); markDirty(); refreshAll(); });
     q.appendChild(u); d.appendChild(q);
   });
 
@@ -13216,12 +14242,12 @@ function viewOn(id){
 /* Just the page being looked at. Changing tab doesn't change the data, so the
    filters, the counts and the other tables have nothing new to show. */
 function refreshView(){
-  [["v-players",tPlayers],["v-teams",tTeams],["v-titles",tTitles]]
+  [["v-players",tPlayers],["v-teams",tTeams]]
     .forEach(([id,t])=>{ if(EDIT || viewOn(id)) t.render(); });
   renderMatches();
   renderRankings();
   renderCalendar(); renderEvent(); renderManagers(); renderH2H(); renderLuck(); renderProfile();
-  renderOverview(); renderSeason(); renderGame(); renderRecords(); renderAwards(); renderManagerPage();
+  renderOverview(); renderSeason(); renderYear(); renderTitles(); renderGame(); renderRecords(); renderAwards(); renderManagerPage();
 }
 
 function refreshAll(){
@@ -13252,6 +14278,7 @@ $("nav").addEventListener("click", e=>{
   if(/^d?rankings$/.test(b.dataset.view)) RANK_UI[rankTourOf(b.dataset.view)].player=null;
   if(b.dataset.view==="awards") AWARDS_UI.at="";
   if(b.dataset.view==="game") GAME_UI.at="";
+  if(b.dataset.view==="titles") ttFromHash("");
   setHash(b.dataset.view);
   setTimeout(EDIT ? refreshAll : refreshView, 0);
   [...$("nav").querySelectorAll("button")].forEach(x=>x.setAttribute("aria-selected", x===b));
@@ -13291,11 +14318,9 @@ on("tView","change",()=>{
 on("tSurf","change",()=>tTeams.render());
 on("tFrom","change",()=>tTeams.render());
 on("tTo","change",()=>tTeams.render());
-on("ttQ","input",()=>tTitles.render());
 
 on("btnPcsv","click",()=>downloadCsv(forSheet(playerCols()),tPlayers.all(),"players.csv"));
 on("btnTcsv","click",()=>downloadCsv(forSheet(teamCols()),tTeams.all(),teamView()==="players"?"doubles-players.csv":"teams.csv"));
-on("btnTtcsv","click",()=>downloadCsv(TITLE_COLS,titleRows(),"titles.csv"));
 
 on("btnWipe", "click",()=>{
   if(!MATCHES.length && !WEEKS.length) return;
@@ -13394,6 +14419,7 @@ function snapshot(label){
     pins:    new Map([...PINS].map(([k,v])=>[k,Object.assign({},v)])),
     alias:   new Map(ALIAS),
     countryOk: new Map([...COUNTRY_OK].map(([k,v])=>[k,new Set(v)])),
+    noCountry: new Set(NO_COUNTRY_OK),
     names:   WEEKS.map(w=>[w,w.name,w.date]),
     rows:    [],
     published: [],                   // files published since, which now hold what is being undone
@@ -13410,6 +14436,7 @@ function undoLast(){
   PINS.clear();  UNDO.pins.forEach((v,k)=>PINS.set(k,v));
   ALIAS.clear(); UNDO.alias.forEach((v,k)=>ALIAS.set(k,v));
   COUNTRY_OK.clear(); UNDO.countryOk.forEach((v,k)=>COUNTRY_OK.set(k,v));
+  NO_COUNTRY_OK.clear(); UNDO.noCountry.forEach(k=>NO_COUNTRY_OK.add(k));
   UNDO.names.forEach(([w,n,d])=>{ w.name=n; w.date=d; });
   UNDO.rows.forEach(([row,c])=>{ row.country=c; });
   SEASON_DIRTY.clear(); UNDO.dirtySeasons.forEach(x=>SEASON_DIRTY.add(x));
@@ -13582,6 +14609,7 @@ function serialise(){
     missingAccepted: [...MISSING_OK],
     countryChecks: CHECKS,
     countryChecksKept: [...CHECK_NO],
+    countryUnknown: [...NO_COUNTRY_OK],
     teamTitles: TEAM_TITLES,
     teamGroups: TEAM_GROUPS,
     pinned
@@ -13596,7 +14624,7 @@ function deserialise(data){
     throw new Error(`That file says it's format "${data.format}", which this page doesn't read.`);
 
   MATCHES=[]; PENDING=[]; WEEKS=[]; DUPES=[]; SEEN.clear(); REG.clear();
-  ALIAS.clear(); PINS.clear(); COUNTRY_OK.clear(); CHECK_NO.clear(); CHECKS=[]; RENAME_NO.clear(); DATE_OK.clear(); GAP_OK.clear(); UNKNOWN_OK.clear(); MISSING_OK.clear();
+  ALIAS.clear(); PINS.clear(); COUNTRY_OK.clear(); CHECK_NO.clear(); NO_COUNTRY_OK.clear(); CHECKS=[]; RENAME_NO.clear(); DATE_OK.clear(); GAP_OK.clear(); UNKNOWN_OK.clear(); MISSING_OK.clear();
   CALENDAR=[]; MATCH_SEASONS.clear(); MATCH_DIRTY.clear();
   CAL_INDEX=null;
   (data.matchFiles||[]).forEach(f=>{
@@ -13635,6 +14663,7 @@ function deserialise(data){
   CALENDAR = Array.isArray(data.calendar) ? data.calendar : [];
   CAL_INDEX=null;
   (data.unknownAccepted||[]).forEach(k=>UNKNOWN_OK.add(keyOf(k)));
+  (data.countryUnknown||[]).forEach(k=>NO_COUNTRY_OK.add(keyOf(k)));
   (data.missingAccepted||[]).forEach(k=>MISSING_OK.add(String(k)));
 
   /* Older files kept the weeks inline; newer ones list separate season files
@@ -14112,25 +15141,26 @@ function checkVersion(){
       .filter(e=>e.s+e.d>0);
   };
   const close=()=>{ list.innerHTML=""; list.hidden=true; picks=[]; };
-  const go=p=>{ input.value=""; close(); input.blur(); showPlayer(p.name, p.s ? "Singles" : "Doubles"); };
+  const go=p=>{ input.value=""; close(); input.blur(); p.pair ? showTeam(p.name) : showPlayer(p.name, p.s ? "Singles" : "Doubles"); };
   const draw=()=>{
     list.innerHTML="";
     picks.forEach((p,i)=>{
       const b=document.createElement("button"); b.type="button"; b.className=i===at?"on":"";
-      b.innerHTML=`<span>${esc(p.name)}</span><span class="c">${esc(p.country)}</span>
+      b.innerHTML=`<span>${esc(p.pair?pfSays(p.name):p.name)}</span><span class="c">${esc(p.country)}</span>
         <span class="n">${(p.s+p.d).toLocaleString()} matches</span>`;
       b.addEventListener("mousedown",e=>{ e.preventDefault(); go(p); });
       list.appendChild(b);
     });
-    if(!picks.length){ const d=document.createElement("div"); d.className="none"; d.textContent="No player by that name"; list.appendChild(d); }
+    if(!picks.length){ const d=document.createElement("div"); d.className="none"; d.textContent=input.value.includes("/") ? "No pair by those names" : "No player by that name"; list.appendChild(d); }
     list.hidden=false;
   };
   input.addEventListener("input",()=>{
     const q=input.value.trim().toLowerCase();
     if(!q){ close(); return; }
     build();
-    const flat=q.replace(/[^a-z0-9]/g,"");
-    picks=index.filter(e=>e.low.includes(q) || (flat && e.low.replace(/[^a-z0-9]/g,"").includes(flat)))
+    const flat=q.replace(/[^a-z0-9]/g,""), two=q.split("/").map(x=>x.trim());
+    picks=two.length===2 && two[0] ? [...h2hIndex("Doubles").who.values()].filter(e=>{ if(!e.pair) return false; const [a,b]=e.low.split("/"); return (a.includes(two[0]) && b.includes(two[1])) || (b.includes(two[0]) && a.includes(two[1])); })
+      .sort((a,b)=>b.n-a.n).slice(0,8).map(e=>({name:e.name, pair:true, country:"", s:0, d:e.n})) : index.filter(e=>e.low.includes(q) || (flat && e.low.replace(/[^a-z0-9]/g,"").includes(flat)))
       .sort((a,b)=>(b.low.startsWith(q)-a.low.startsWith(q)) || (b.s+b.d)-(a.s+a.d))
       .slice(0,8);
     at=0; draw();
@@ -14152,3 +15182,4 @@ autoload().then(()=>{ LOADING=false; if(location.hash) applyHash(); if(!MATCHES.
 loadAwards();
 loadRules();
 loadStaff();
+loadHall();
