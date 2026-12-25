@@ -3,14 +3,324 @@
   "note": "The rules of Tennis Tipping as they stand today, and how they have changed over the years.",
   "current": [
     {
+      "topic": "How a match is won",
+      "items": [
+        "Each player picks the winner of every match on the round's order of play. Whoever gets more winners right goes through.",
+        "Every pick also has a score in sets (the SR), and the PTS matches need the full score in games. These only matter when the two players are level.",
+        "A match counts as soon as one point has been played.",
+        "In doubles, the two partners' picks are added together. If one partner sends none, the other's still count.",
+        "Somebody who sends no picks loses by walkover, unless a lucky loser or alternate takes their place (see Lucky losers and alternates)."
+      ]
+    },
+    {
+      "topic": "If they are level",
+      "text": "The first of these that separates the two players decides the match.",
+      "ordered": true,
+      "items": [
+        "The most correct SRs. An SR doesn't count if somebody retired.",
+        "The most sets given to the winners in the picks you got wrong: a losing 2–1 pick gave the winner one set, a losing 2–0 pick none. These still count after a retirement.",
+        "PTS, the predicted scores: PTS1 first, then PTS2 and so on.",
+        "GD, how close those predicted scores were: again PTS1 first, then the next.",
+        "Tournament countback: the most right picks in all the earlier main-draw rounds together.",
+        "SR countback: the most correct SRs in all the earlier main-draw rounds together.",
+        "CB1, CB2 and so on: right picks in the round before, then the one before that, back to the first round.",
+        "GD from the earlier rounds, the latest round first.",
+        "SRs, sets given to the winners and PTS from the earlier rounds, the latest round first.",
+        "The higher ranking two weeks before the tournament started."
+      ],
+      "after": "Qualifying rounds never count in a countback, so a first round goes from GD straight to the ranking."
+    },
+    {
+      "topic": "PTS matches",
+      "items": [
+        "Every match is a PTS match in a first round, main draw or qualifying, in the main-draw final and in every round of the year-end Finals. Other rounds have three.",
+        "The manager puts them in order, usually the hardest to predict first.",
+        "The real tournament's final is always PTS1 in the Tennis Tipping final."
+      ]
+    },
+    {
+      "topic": "Comparing a PTS match",
+      "text": "The first step that separates the two players decides it. In doubles, each partner's picks are marked separately and added up.",
+      "ordered": true,
+      "items": [
+        "The right winner.",
+        "The right SR. Skipped after a retirement.",
+        "The most sets given to the player who won. After a retirement it counts only if a whole set was played.",
+        "Best of five only: a right winner with a 3–1 SR beats 3–0 or 3–2, as 3–1 is the closest to both. Skipped after a retirement.",
+        "The most PTS points, from the table. After a retirement they count only if a whole set was played."
+      ],
+      "table": {
+        "columns": [
+          "Sets right",
+          "Winner of the set",
+          "Exact score"
+        ],
+        "rows": [
+          [
+            "1",
+            1,
+            3
+          ],
+          [
+            "2",
+            4,
+            6
+          ],
+          [
+            "3",
+            7,
+            9
+          ],
+          [
+            "4",
+            10,
+            12
+          ],
+          [
+            "5",
+            13,
+            15
+          ]
+        ]
+      },
+      "after": "Add the two columns, plus 2 for each exact score that was predicted for the right set."
+    },
+    {
+      "topic": "GD",
+      "text": "The lower total wins. It adds up two gaps between the predicted score and the real one:",
+      "items": [
+        "the winning margin in games, and",
+        "the number of games played."
+      ],
+      "after": "Example: Blake beats Ljubicic 63 36 63, so by 3 games in 27. A pick of Blake 62 64 is by 6 games in 18. That is 3 + 9 = 12. If the totals are level, the margin alone decides. GD isn't used after a retirement or when the pick was wrong."
+    },
+    {
+      "topic": "Sending picks",
+      "items": [
+        "Picks go to the manager by Conversation on MTF before the deadline, usually the start of the day's first match. They can be changed until then; a pick sent at the deadline or later doesn't count.",
+        "Singles and doubles picks can be different, in the same message. If it doesn't say which is which, the first set counts for both.",
+        "Send picks for the first round even with a bye: they count in the countbacks."
+      ]
+    },
+    {
+      "topic": "Entering",
+      "items": [
+        "Post \"IN\" in the tournament's thread by 6 PM Central European time on the Sunday a week before it starts (Grand Slams set their own time). Until the Friday before, you can still get in as a late entry (LE), at the bottom of the list.",
+        "Challengers have only the Friday deadline. Anybody after it is an alternate.",
+        "Doubles teams have until the Friday, and one partner's post is enough.",
+        "One tournament a week. You can switch as often as you like until the qualifying draw is posted, but post \"OUT\" in the first thread before entering another.",
+        "The list goes by the rankings of two weeks before the tournament; for doubles, by the two partners' rankings added together.",
+        "The top 30 in singles can enter Challengers, but at the bottom of the list and without a seed."
+      ]
+    },
+    {
+      "topic": "Wild cards and other places",
+      "items": [
+        "Special exempt (SE): a singles finalist of the week before, from an event of a high enough level, who didn't get straight into the main draw. One place at Masters 1000 and 500 events, two at 250s and Challengers.",
+        "Wild card (WC): for last year's singles champion of the same tournament, for the best results in a set group of Challengers, and for a manager after every five tournaments run.",
+        "Protected ranking (PR): after three to 18 months away. It gets you into draws, but not a seed.",
+        "All of them have to be asked for before the final deadline, and a protected ranking before you enter anything."
+      ]
+    },
+    {
+      "topic": "Draws and seeds",
+      "items": [
+        "Draws follow the ATP's sizes, filled up to 32, 64 or 128 in singles and 16, 32 or 64 teams in doubles. Challengers have no qualifying.",
+        "A quarter of the draw is seeded: 8 of 32, 16 of 64, 32 of 128. In qualifying there are two seeds for each place in the main draw.",
+        "Seeds go by the rankings of two weeks before the tournament.",
+        "Byes go to the top seeds first, then to the best-ranked players without a seed."
+      ]
+    },
+    {
+      "topic": "Lucky losers and alternates",
+      "items": [
+        "They only come in for somebody who sends no picks on the first day of a first round. Lucky losers fill the main draw and alternates the qualifying draw, or the main draw where there was no qualifying.",
+        "Lucky losers are the players who lost in the last round of qualifying, best score first. They have to send picks too, as do alternates, who go in order of entry.",
+        "The first of them goes into a match where neither player sent picks. The rest face the lowest-ranked players without an opponent.",
+        "If a first-round match still has nobody, the best loser of that round takes its place in the next round as a lucky loser. In the last round of qualifying, the best loser goes into the main draw.",
+        "Somebody with a first-round bye who sends no picks for the second round can also be replaced: by an alternate or lucky loser who didn't get in, or by the best first-round loser in a Challenger or when both rounds are on one day.",
+        "After that nobody is replaced, and the other player goes through. If neither sent picks, the earlier rounds decide."
+      ]
+    },
+    {
       "topic": "Rankings",
       "items": [
         "Rankings run over a rolling 52 weeks: points drop off exactly 52 weeks after they were won.",
-        "A player's best 18 events count, and the four Grand Slams always count.",
-        "The year-end Finals counts as a 19th event.",
-        "The Hopman Cup and WTC Dusseldorf don't give ranking points.",
+        "The four Grand Slams and a player's best 14 other results count.",
+        "The year-end Finals counts as a 19th event, and stays on until the Monday after the next season's last ATP event.",
+        "Miss a Grand Slam you were ranked high enough to play and it counts as 0. If you weren't, one more of your other results counts instead.",
         "Doubles rankings follow the same rules, with the points going to each player of the team.",
+        "The Hopman Cup and WTC Dusseldorf didn't give ranking points.",
         "A list is posted every Monday the ATP publishes its rankings. There is no cut-off: everyone with an event in the past 52 weeks is listed."
+      ]
+    },
+    {
+      "topic": "Ranking points",
+      "wide": true,
+      "text": "What a player earns by the round they go out in. Q3 is for winning the last qualifying round, on top of the main draw; Q2 and Q1 are for losing in the last qualifying round and the one before.",
+      "table": {
+        "columns": [
+          "Event",
+          "W",
+          "F",
+          "SF",
+          "QF",
+          "R16",
+          "R32",
+          "R64",
+          "R128",
+          "Q3",
+          "Q2",
+          "Q1"
+        ],
+        "rows": [
+          [
+            "Grand Slam",
+            1000,
+            700,
+            450,
+            250,
+            150,
+            75,
+            35,
+            5,
+            20,
+            13,
+            6
+          ],
+          [
+            "Masters 1000, 7 rounds",
+            750,
+            525,
+            350,
+            190,
+            110,
+            55,
+            25,
+            5,
+            20,
+            13,
+            ""
+          ],
+          [
+            "Masters 1000, 6 rounds",
+            500,
+            350,
+            225,
+            125,
+            75,
+            35,
+            0,
+            "",
+            20,
+            13,
+            ""
+          ],
+          [
+            "ATP 500, 6 rounds",
+            300,
+            210,
+            135,
+            75,
+            40,
+            15,
+            0,
+            "",
+            15,
+            7,
+            ""
+          ],
+          [
+            "ATP 500, 5 rounds",
+            300,
+            210,
+            135,
+            75,
+            25,
+            0,
+            "",
+            "",
+            15,
+            7,
+            ""
+          ],
+          [
+            "ATP 250, 6 rounds",
+            200,
+            140,
+            90,
+            50,
+            25,
+            10,
+            0,
+            "",
+            10,
+            5,
+            ""
+          ],
+          [
+            "ATP 250, 5 rounds",
+            200,
+            140,
+            90,
+            50,
+            20,
+            0,
+            "",
+            "",
+            10,
+            5,
+            ""
+          ],
+          [
+            "Challenger, $100,000 or more",
+            125,
+            90,
+            55,
+            30,
+            15,
+            "7 (0)",
+            0,
+            "",
+            "",
+            "",
+            ""
+          ],
+          [
+            "Challenger, $75,000 or less",
+            100,
+            75,
+            45,
+            22,
+            10,
+            "5 (0)",
+            0,
+            "",
+            "",
+            "",
+            ""
+          ],
+          [
+            "Off-season Futures",
+            24,
+            16,
+            8,
+            4,
+            1,
+            0,
+            0,
+            0,
+            "",
+            "",
+            ""
+          ]
+        ]
+      },
+      "items": [
+        "A first-round loss in qualifying gives nothing, and so does one in the main draw, except 5 in the draws of 128 (64 teams in doubles).",
+        "A bye doesn't earn points: go out in your first match after one and it counts as a first-round loss.",
+        "Where a Challenger shows two figures, the one in brackets is for a 32 draw, where the R32 is the first round.",
+        "The year-end Finals gives 100 for each round-robin win, 200 more for winning the semifinal and 250 more for the final: 750 for an unbeaten champion. The NextGen Finals gives 25, 35 and 50: 160 at most."
       ]
     },
     {
@@ -22,18 +332,98 @@
       ]
     },
     {
-      "topic": "Draws",
+      "topic": "Year-end Finals",
       "items": [
-        "A lucky loser is a player who lost in the last round of qualifying. An alternate (ALT) can also come in as a lucky loser.",
-        "In Challengers, a player who doesn't send picks for their first match against a real opponent is replaced by the best loser of the first round, who comes back into the draw as a lucky loser (LL). A first-round bye doesn't count as that first match."
+        "The top eight in the season's singles race and the top eight teams in the doubles race, after Paris.",
+        "Two groups of four, everybody plays everybody, and the top two go to the semifinals.",
+        "Groups are decided by wins, then the match between the two if two are level. If three are, by right picks, then right SRs.",
+        "Somebody who sends no picks for a group match is replaced for good by an alternate, if one sent picks."
       ]
     },
     {
       "topic": "Tournaments",
       "items": [
-        "Futures carry the same points as Challengers and are counted with them, along with other events that aren't on the ATP calendar.",
-        "The NextGen Finals counts as a Challenger event."
+        "On this site Futures are counted with Challengers, along with other events that aren't on the ATP calendar. The NextGen Finals counts as a Challenger event too.",
+        "The Davis Cup and the Laver Cup aren't played at the moment."
       ]
+    }
+  ],
+  "glossary": [
+    {
+      "term": "SR",
+      "text": "Set ratio: the score of a match in sets, such as 2–1."
+    },
+    {
+      "term": "PTS",
+      "text": "Predict the score: the score in games, such as 60 76. PTS1 is the first match compared."
+    },
+    {
+      "term": "GD",
+      "text": "Game difference: how far a predicted score was from the real one."
+    },
+    {
+      "term": "CB",
+      "text": "Countback: right picks from earlier rounds. CB1 is the round before."
+    },
+    {
+      "term": "TB",
+      "text": "Tie-break: whatever decides a match that is level on right picks."
+    },
+    {
+      "term": "OOP",
+      "text": "Order of play: the list of matches to pick in a round."
+    },
+    {
+      "term": "Q",
+      "text": "Came through qualifying."
+    },
+    {
+      "term": "LL",
+      "text": "Lucky loser: lost, usually in the last round of qualifying, but got into the draw."
+    },
+    {
+      "term": "ALT",
+      "text": "Alternate: next in line, in for somebody who sent no picks."
+    },
+    {
+      "term": "LE",
+      "text": "Late entry: entered after the first deadline."
+    },
+    {
+      "term": "WC",
+      "text": "Wild card."
+    },
+    {
+      "term": "SE",
+      "text": "Special exempt: a finalist of the week before."
+    },
+    {
+      "term": "PR",
+      "text": "Protected ranking, after a long absence."
+    },
+    {
+      "term": "QFR",
+      "text": "The final round of qualifying. QR1 and QR2 are the rounds before it."
+    },
+    {
+      "term": "RR",
+      "text": "Round robin."
+    },
+    {
+      "term": "CH, FUT",
+      "text": "Challenger and Futures events."
+    },
+    {
+      "term": "NR",
+      "text": "Not ranked."
+    },
+    {
+      "term": "1–0",
+      "text": "On this site: a result whose real score isn't known."
+    },
+    {
+      "term": "(est.)",
+      "text": "On this site: an estimated ranking list, because the original is lost."
     }
   ],
   "history": [
@@ -51,6 +441,36 @@
       "season": "2018",
       "topic": "Draws",
       "text": "Challengers bring in the best-loser rule (the first-round best loser replaces a player who doesn't send picks and comes back as an LL). The exact start is still to be confirmed; it was in use by 2018."
+    },
+    {
+      "season": "2026",
+      "topic": "Matches",
+      "text": "GD comes straight after PTS, before the countbacks. Until then it was a last resort."
+    },
+    {
+      "season": "2026",
+      "topic": "Picks",
+      "text": "Singles and doubles picks can be different."
+    },
+    {
+      "season": "2026",
+      "topic": "Entering",
+      "text": "Switching tournaments no longer makes you a late entry, and there's no limit on switches. Challengers have one deadline, the Friday before."
+    },
+    {
+      "season": "2025",
+      "topic": "Year-end Finals",
+      "text": "The doubles race became a race of teams instead of players, in the off-season."
+    },
+    {
+      "season": "2024",
+      "topic": "Entering",
+      "text": "Managers earn a main-draw wild card for every five tournaments they run."
+    },
+    {
+      "season": "2015",
+      "topic": "Matches",
+      "text": "The SR countback came in, and an exact set score predicted for the right set got its 2-point bonus."
     }
   ]
 }

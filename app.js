@@ -781,7 +781,7 @@ function makeTable(cfg){
       if(c.cls==="num") th.style.textAlign = "right";
       if(state.key===c.k) th.classList.add("sorted");
       th.addEventListener("click", ()=>{ state.dir = state.key===c.k ? -state.dir : (c.desc?-1:1);
-        state.key=c.k; render(); });
+        state.key=c.k; if(cfg.touched) cfg.touched(); render(); });
       tr.appendChild(th);
     });
     if(cfg.extraHead){ const th=document.createElement("th"); th.className="nosort editcol"; tr.appendChild(th); }
@@ -790,6 +790,7 @@ function makeTable(cfg){
     if(!state.key) return rows;
     const col = cfg.cols().find(c=>c.k===state.key) || {};
     const k = col.sortAs || state.key;
+    if(cfg.tie) rows = rows.slice().sort(cfg.tie);        // a steady order among equals
     return rows.slice().sort((a,b)=>{
       let x=a[k], y=b[k];
       /* parseFloat("2018-02-26") is 2018, so a date or a score column used to
@@ -799,18 +800,21 @@ function makeTable(cfg){
         (typeof v==="string" && /^-?\d+(\.\d+)?$/.test(v.trim()) && v.trim()!=="");
       if(isNum(x) && isNum(y)) return (parseFloat(x)-parseFloat(y))*state.dir;
       x=String(x??"").toLowerCase(); y=String(y??"").toLowerCase();
+      if(x==="" && y==="") return 0;
       if(x==="") return 1; if(y==="") return -1;
       return x.localeCompare(y)*state.dir;
     });
   }
   const CAP = 600;
+  let all = [];
   function render(){
     /* A column can disappear (the Events filter hides some), and a sort on it
        would order the rows by a figure nobody can see. */
     if(state.key && !cfg.cols().some(c=>c.k===state.key)){
       state.key=cfg.defaultSort||null; state.dir=cfg.defaultDir||1; }
     head();
-    const all = sorted(cfg.rows());
+    const found = cfg.rows();
+    all = sorted(cfg.screen ? cfg.screen(found, state) : found);
     /* Drawing tens of thousands of rows locks the page for the best part of a
        minute, and nobody reads past the first screen. The rest are one filter
        or one CSV away. */
@@ -842,10 +846,16 @@ function makeTable(cfg){
         + `narrow the filters above, or use Download CSV for all of them.`;
       host.appendChild(p);
     }
-    if(cfg.empty) $(cfg.empty).style.display = rows.length ? "none" : "block";
+    if(cfg.empty){
+      const e=$(cfg.empty); e.style.display = rows.length ? "none" : "block";
+      if(!rows.length) e.innerHTML = MATCHES.length ? "<strong>Nothing matches these filters</strong>Try fewer of them."
+        : LOADING ? "<strong>Loading\u2026</strong>" : `<strong>Nothing loaded yet</strong>${EDIT?"Add a draw on the first tab.":""}`;
+    }
     cfg.last = rows;
+    if(cfg.after) cfg.after(state, all, found);
   }
-  return {render, cols:cfg.cols, current:()=>cfg.last||[]};
+  return {render, cols:cfg.cols, current:()=>cfg.last||[], all:()=>all, state,
+    sortBy:(k,dir)=>{ state.key=k; state.dir=dir; }};
 }
 
 function wlBar(w,l){
@@ -885,8 +895,8 @@ const EVENT_LEVELS = [
   ["atp","ATP main draw"], ["gs","Grand Slams"], ["atpq","ATP qualifying"],
   ["ch","Challenger main draw"], ["chq","Challenger qualifying"], ["all","All events"]];
 const LEVEL_NOTE = {
-  all:"Every event, Challengers included. W\u2013L is the main-draw record; qualifying has its own columns.",
-  atp:"Main draws at tour level \u2014 Grand Slams, Masters, the year-end Finals and the rest of the ATP calendar. Challengers, Futures, the team events and the Australian Open Mixed exhibition are left out.",
+  all:"Every event, Challengers included. W\u2013L and Tournaments are main draws; qualifying has its own columns.",
+  atp:"Main draws at tour level: Grand Slams, Masters, the year-end Finals and the rest of the ATP calendar. Challengers, Futures, team events and exhibitions are left out.",
   gs:"Grand Slam main draws only.",
   atpq:"Qualifying at tour-level events, Grand Slams included. W\u2013L is the qualifying record.",
   ch:"Main draws at Challenger, Futures and ITF events, the NextGen and Challenger Finals included.",
@@ -916,13 +926,124 @@ function matchBucket(m, level){
   }
   return null;
 }
+/* the knockout rounds, and the round robins that are filed as qualifying */
+const isMainDraw = m => matchBucket(m)==="main";
+const roundOf = m => m.stage!=="Main" && isMainDraw(m) ? "RR" : m.round;
+
+/* ==================================================================
+   PICK ACCURACY
+   A score is the number of right picks, and everyone in a round picks the
+   same matches, so a score can be held against the rest of its round,
+   whoever managed the event. Set scores the same way: how many of a player's
+   right picks also had the right set score, against the rest of the round.
+
+   Left out, because the score doesn't say how anyone picked or there's
+   nobody to hold it against:
+   - 1-0, whoever the manager was: finals and semifinals settled that way, and
+     matches put back without their real score. Also anything marked "no score".
+   - scores too far from the rest of the round to be the same picks: 0 (none
+     sent), a handful (only some sent), or far above everyone (a typing slip, or
+     a match picked on other days).
+   - rounds with fewer than four matches left (so every final and semifinal),
+     or averaging under three right picks.
+   - team events, exhibitions and round robins, where one round's matches are
+     spread over several days' picks; and the odd round whose two halves
+     plainly had different matches to pick.
+   ================================================================== */
+const PICK_MIN=50, NO_PICK_SCORE=new Set(["no score","no picks","no winner","dead match"]);
+let PICK_INDEX=null;
+function pickIndex(){
+  if(PICK_INDEX && PICK_INDEX.n===MATCHES.length && (!EDIT || Date.now()-PICK_INDEX.at<2000)) return PICK_INDEX.map;
+  const rounds=new Map(), map=new Map(), num=v=>v===""||v==null?NaN:Number(v);
+  const skip=new Map(), out=m=>{ const k=m.event+"|"+m.season+"|"+m.stage;
+    if(!skip.has(k)) skip.set(k, allOnly(m.event) || (m.stage!=="Main" && /Finals$/i.test((calFor(m.event,m.season)||{}).name||"")));
+    return skip.get(k); };
+  for(const m of MATCHES){
+    if(m.isBye || NO_PICK_SCORE.has(m.method) || out(m)) continue;
+    const a=num(m.winnerScore), b=num(m.loserScore);
+    if(!(a>=0) || !(b>=0) || (a===1 && b===0) || (!a && !b)) continue;
+    const k=m.season+"|"+m.event+"|"+m.disc+"|"+m.stage+"|"+m.round;
+    let r=rounds.get(k); if(!r) rounds.set(k, r=[]);
+    const s=num(m.winnerSC), t=num(m.loserSC), sr=s+t>0 && s<=a && t<=b;
+    r.push({m, x:[a,b], s:sr?[s,t]:null});
+  }
+  const mean=l=>l.reduce((n,v)=>n+v,0)/l.length;
+  rounds.forEach(r=>{
+    if(r.length<4) return;
+    let all=r.flatMap(q=>q.x).filter(Boolean).sort((p,q)=>p-q);
+    if(all.length<8) return;
+    const avg=(all[(all.length-1)>>1]+all[all.length>>1])/2;      // the middle score, so one slip can't move it
+    if(avg<3) return;
+    if(r.length>=8){                               // two halves with different orders of play?
+      const t=r.map(q=>(q.x[0]+q.x[1])/2), h=t.length>>1, A=t.slice(0,h), B=t.slice(h), ma=mean(A), mb=mean(B);
+      const v=(mean(A.map(z=>(z-ma)**2))+mean(B.map(z=>(z-mb)**2)))/2, gap=Math.abs(ma-mb);
+      if(gap/avg>0.2 && gap>4*Math.sqrt((v||0.25)*(1/A.length+1/B.length))) return;
+    }
+    /* Everyone's picks are much alike, so scores bunch: their variance is
+       usually about a tenth of the average, a fifth for a pair's total. */
+    const far=4*Math.sqrt(avg*(r[0].m.disc==="Doubles"?0.3:0.15)), good=x=>x>0 && Math.abs(x-avg)<=far;
+    all=all.filter(good); const T=all.reduce((n,v)=>n+v,0), N=all.length; if(N<8) return;
+    let sx=0, ss=0, sn=0;                          // set scores: right picks and SRs of those who have them
+    r.forEach(q=>{ if(q.s) q.x.forEach((x,i)=>{ if(good(x)){ sx+=x; ss+=q.s[i]; sn++; } }); });
+    const sets=sn>=N*0.8 && ss>0;
+    r.forEach(q=>{
+      const side=i=>{ const x=q.x[i]; if(!good(x)) return null;
+        const p={x, e:(T-x)/(N-1), s:0, se:0};
+        if(sets && q.s && sx>x){ p.s=q.s[i]; p.se=x*(ss-q.s[i])/(sx-x); }
+        return p; };
+      map.set(q.m, [side(0), side(1)]);
+    });
+  });
+  PICK_INDEX={map, n:MATCHES.length, at:Date.now()};
+  return map;
+}
+/* Running totals for one player or pair, and the figures they come to. */
+const newPicks = () => ({n:0, x:0, e:0, sn:0, s:0, se:0, unlucky:0, lucky:0});
+function addPicks(t, p, won){
+  if(!p) return;
+  t.n++; t.x+=p.x; t.e+=p.e;
+  if(p.se){ t.sn++; t.s+=p.s; t.se+=p.se; }
+  if(!won && p.x>p.e) t.unlucky++;
+  if(won && p.x<p.e) t.lucky++;
+}
+const pct1 = (got, due) => Math.round(1000*(got/due-1))/10;
+const pickPct = (t, min) => t && t.n>=(min||PICK_MIN) ? pct1(t.x, t.e) : "";
+const setsPct = (t, min) => t && t.sn>=(min||PICK_MIN) ? pct1(t.s, t.se) : "";
+const signed = v => v==="" || v==null ? "\u2014" : (v>0?"+":v<0?"\u2212":"")+Math.abs(v).toFixed(1)+"%";
+const PICK_COLS = [
+  {k:"picks",h:"Picks vs avg",cls:"num",desc:true,
+    render:r=>`<span title="${r.picks===""?`Shown from ${PICK_MIN} rounds; ${r.pk.n} so far`:`Over ${r.pk.n.toLocaleString()} rounds`}">${signed(r.picks)}</span>`,
+    csv:r=>r.picks===""?"":r.picks+"%"},
+  {k:"sets",h:"Set scores vs avg",cls:"num",desc:true,
+    render:r=>`<span title="${r.sets===""?`Shown from ${PICK_MIN} rounds; ${r.pk.sn} so far`:`Over ${r.pk.sn.toLocaleString()} rounds`}">${signed(r.sets)}</span>`,
+    csv:r=>r.sets===""?"":r.sets+"%"}];
 
 function blankRec(){
-  const r={w:0,l:0,titles:0,finals:0,sfs:0,t10w:0,t10l:0,
-           qw:0,ql:0,qualified:0,mdQw:0,mdQl:0,mdLLw:0,mdLLl:0,lastTitle:"",lastTitleOn:""};
+  const r={pk:newPicks(),w:0,l:0,titles:0,finals:0,sfs:0,t10w:0,t10l:0,
+           qw:0,ql:0,qualified:0,mdQw:0,mdQl:0,mdLLw:0,mdLLl:0,lastTitle:"",lastTitleOn:"",
+           slams:0,masters:0,evs:new Set(),y0:"",y1:""};
   SURFACES.forEach(s=>{ r["s_"+s]=0; r["l_"+s]=0; });
   return r;
 }
+/* the tournaments and seasons behind a record */
+function notePlayed(rec, m, ev){
+  rec.evs.add(ev);
+  if(m.season){ if(!rec.y0 || m.season<rec.y0) rec.y0=m.season; if(m.season>rec.y1) rec.y1=m.season; }
+}
+/* Finals of the Slams and the Masters, picked out the way the Records page
+   does it, so the two pages can't disagree. */
+let BIG_FINALS=null;
+function bigFinals(){
+  const key=[MATCHES.length, CALENDAR.length, REG.size, ALIAS.size].join("|");
+  if(BIG_FINALS && BIG_FINALS.key===key) return BIG_FINALS.by;
+  const tier=recContext("all").tierOf, by=new Map();
+  MATCHES.forEach(m=>{ if(m.round==="F" && m.stage==="Main" && !m.isBye){ const t=tier(m); if(t==="gs"||t==="ms") by.set(m,t); } });
+  BIG_FINALS={key, by};
+  return by;
+}
+const noteBig = (rec, t) => { if(t==="gs") rec.slams++; else if(t==="ms") rec.masters++; };
+const playedCols = v => ({played:v.evs.size, slams:v.slams, masters:v.masters, y0:v.y0, y1:v.y1,
+  active:v.y0===v.y1 ? v.y0 : v.y0+"\u2013"+v.y1});
 const SURFACE_FILTER={players:"", teams:""};
 
 /* One figure per surface for the table, plus whichever surface they win on
@@ -935,7 +1056,7 @@ function surfaceCols(v){
     const w=v["s_"+s], l=v["l_"+s], t=w+l;
     o["surf_"+s]=t ? `${w}\u2013${l}` : "";
     o["surfw_"+s]=w;
-    if(t>=5 && w/t>bestPct){ bestPct=w/t; best=s; }
+    if(t>=10 && w/t>bestPct){ bestPct=w/t; best=s; }
   });
   o.bestSurface = best ? `${SURFACE_NAME[best]} ${Math.round(bestPct*100)}%` : "";
   o.bestSurfacePct = bestPct<0 ? -1 : bestPct;
@@ -969,7 +1090,7 @@ const deriveTeams = (surface, season, level, byPlayer) =>
   kept(["T",surface||"",season||"",level||"",byPlayer?1:0].join("|"), ()=>deriveTeamsNow(surface, season, level, byPlayer));
 
 function derivePlayersNow(surface, season, level){
-  const rec = new Map();
+  const rec = new Map(), picks = pickIndex(), big = bigFinals();
   const get = n => { const k=keyOf(n); if(!rec.has(k)) rec.set(k,blankRec()); return rec.get(k); };
 
   for(const r of MATCHES){
@@ -979,7 +1100,9 @@ function derivePlayersNow(surface, season, level){
     if(!b) continue;
     const surf=surfaceOf(r);
     if(surface && surf!==surface) continue;
-    const W=get(r.winner), L=get(r.loser);
+    const W=get(r.winner), L=get(r.loser), pk=picks.get(r);
+    if(pk){ addPicks(W.pk, pk[0], true); addPicks(L.pk, pk[1], false); }
+    if(b!=="qual"){ const ev=r.event+"|"+r.season; notePlayed(W, r, ev); notePlayed(L, r, ev); }
     if(surf){ W["s_"+surf]++; L["l_"+surf]++; }
     if(b==="q"){
       W.w++; L.l++;
@@ -989,7 +1112,7 @@ function derivePlayersNow(surface, season, level){
       const lr=rankNum(r.loserRank), wr=rankNum(r.winnerRank);
       if(lr!==null && lr<=10) W.t10w++;
       if(wr!==null && wr<=10) L.t10l++;
-      if(titleFinal(r)){ W.titles++; L.finals++; noteTitle(W, r); }
+      if(titleFinal(r)){ W.titles++; L.finals++; noteTitle(W, r); noteBig(W, big.get(r)); }
       if(r.round==="SF"){ L.sfs++; }
       if(isQ(r.winnerSeed))  W.mdQw++;
       if(isQ(r.loserSeed))   L.mdQl++;
@@ -1006,11 +1129,12 @@ function derivePlayersNow(surface, season, level){
     const e = REG.get(k) || {name:k, country:""};
     out.push({key:k, player:e.name, country:e.country,
       w:v.w,l:v.l, pct:(v.w+v.l)?v.w/(v.w+v.l):-1,
+      pk:v.pk, picks:pickPct(v.pk), sets:setsPct(v.pk),
       titles:v.titles, finals:v.finals, sfs:v.sfs,
       t10w:v.t10w, t10l:v.t10l,
       qw:v.qw, ql:v.ql, qualified:v.qualified,
       mdQw:v.mdQw, mdQl:v.mdQl, mdLLw:v.mdLLw, mdLLl:v.mdLLl,
-      lastTitle:v.lastTitle, lastTitleOn:v.lastTitleOn, ...surfaceCols(v)});
+      lastTitle:v.lastTitle, lastTitleOn:v.lastTitleOn, ...playedCols(v), ...surfaceCols(v)});
   }
   /* Best win and longest run used to be worked out per player, each scanning
      every match \u2014 fine for one season, ten seconds across eighteen. One pass
@@ -1039,7 +1163,7 @@ function derivePlayersNow(surface, season, level){
 }
 
 function deriveTeamsNow(surface, season, level, byPlayer){
-  const rec = new Map(), disp = new Map(), mates = new Map();
+  const rec = new Map(), disp = new Map(), mates = new Map(), picks = pickIndex(), big = bigFinals();
   const get1 = (k, shown) => {
     if(!rec.has(k)){ rec.set(k,blankRec()); disp.set(k,shown); }
     return rec.get(k); };
@@ -1062,7 +1186,9 @@ function deriveTeamsNow(surface, season, level, byPlayer){
     if(!b) continue;
     const surf=surfaceOf(r);
     if(surface && surf!==surface) continue;
-    const Ws=sides(r.winner), Ls=sides(r.loser);
+    const Ws=sides(r.winner), Ls=sides(r.loser), pk=picks.get(r);
+    if(pk){ each(Ws,W=>addPicks(W.pk, pk[0], true)); each(Ls,L=>addPicks(L.pk, pk[1], false)); }
+    if(b!=="qual"){ const ev=r.event+"|"+r.season; each(Ws,W=>notePlayed(W, r, ev)); each(Ls,L=>notePlayed(L, r, ev)); }
     if(byPlayer) [r.winner, r.loser].forEach(t=>{
       const ks=String(t).split("/").map(p=>p.trim()).filter(p=>p && !isByeName(p)).map(p=>keyOf(p));
       ks.forEach(k=>{ let s=mates.get(k); if(!s){ s=new Set(); mates.set(k,s); } ks.forEach(o=>{ if(o!==k) s.add(o); }); });
@@ -1073,10 +1199,12 @@ function deriveTeamsNow(surface, season, level, byPlayer){
       if(r.round==="QFR") each(Ws,W=>W.qualified++);
     } else if(b==="main"){
       each(Ws,W=>W.w++); each(Ls,L=>L.l++);
-      if(titleFinal(r)){ each(Ws,W=>{ W.titles++; noteTitle(W, r); }); each(Ls,L=>L.finals++); }
+      if(titleFinal(r)){ each(Ws,W=>{ W.titles++; noteTitle(W, r); noteBig(W, big.get(r)); }); each(Ls,L=>L.finals++); }
       if(r.round==="SF"){ each(Ls,L=>L.sfs++); }
       if(isQ(r.winnerSeed)) each(Ws,W=>W.mdQw++);
       if(isQ(r.loserSeed))  each(Ls,L=>L.mdQl++);
+      if(isLL(r.winnerSeed)) each(Ws,W=>W.mdLLw++);
+      if(isLL(r.loserSeed))  each(Ls,L=>L.mdLLl++);
     } else {
       each(Ws,W=>W.qw++); each(Ls,L=>L.ql++);
       if(r.round==="QFR") each(Ws,W=>W.qualified++);
@@ -1087,9 +1215,10 @@ function deriveTeamsNow(surface, season, level, byPlayer){
     out.push({key:k, team:disp.get(k), player:disp.get(k),
       country: byPlayer ? ((REG.get(k)||{}).country||"") : "",
       partners: byPlayer ? (mates.get(k)||new Set()).size : 0, lastOn:last.get(k)||"", w:v.w, l:v.l,
-      pct:(v.w+v.l)?v.w/(v.w+v.l):-1, titles:v.titles, finals:v.finals, sfs:v.sfs,
-      qw:v.qw, ql:v.ql, qualified:v.qualified, mdQw:v.mdQw, mdQl:v.mdQl,
-      lastTitle:v.lastTitle, lastTitleOn:v.lastTitleOn, ...surfaceCols(v)});
+      pct:(v.w+v.l)?v.w/(v.w+v.l):-1, pk:v.pk, picks:pickPct(v.pk), sets:setsPct(v.pk),
+      titles:v.titles, finals:v.finals, sfs:v.sfs,
+      qw:v.qw, ql:v.ql, qualified:v.qualified, mdQw:v.mdQw, mdQl:v.mdQl, mdLLw:v.mdLLw, mdLLl:v.mdLLl,
+      lastTitle:v.lastTitle, lastTitleOn:v.lastTitleOn, ...playedCols(v), ...surfaceCols(v)});
   }
   return out;
 }
@@ -1338,7 +1467,7 @@ function renameWeek(w, newName){
   w.name=newName; w.date=weekDate(newName, w.season);
   /* matches point at a week by name, so they have to follow it */
   for(const r of MATCHES)
-    if(r.week===old && (r.season||"")===(w.season||"")) r.week=newName;
+    if(r.week===old && (r.season||"")===(w.season||"")){ r.week=newName; MATCH_DIRTY.add(r.season||"unknown"); }
   SEASON_DIRTY.add(w.season||"unknown");
   sortWeeks();
 }
@@ -1428,17 +1557,19 @@ function replaceCountry(key, from, to){
   };
 
   for(const r of MATCHES){
-    const isD = r.disc==="Doubles";
+    const isD = r.disc==="Doubles", was=hits;
     r.winnerCountry = fixSide(r.winner, r.winnerCountry, isD);
     r.loserCountry  = fixSide(r.loser,  r.loserCountry,  isD);
+    if(hits>was) MATCH_DIRTY.add(r.season||"unknown");       // so the season file is saved with it
   }
   for(const w of WEEKS)
     for(const row of (w.list||[]))
-      if(keyOf(row.name)===key && row.country===from){ row.country=to; hits++; }
+      if(keyOf(row.name)===key && row.country===from){
+        if(UNDO) UNDO.rows.push([row,from]);
+        row.country=to; hits++; SEASON_DIRTY.add(w.season||"unknown"); }
 
   const set=COUNTRY_OK.get(key);
   if(set){ set.delete(from); if(!set.size) COUNTRY_OK.delete(key); }
-  WEEKS.forEach(w=>SEASON_DIRTY.add(w.season||"unknown"));
   reindex();
   return hits;
 }
@@ -1642,19 +1773,38 @@ function isRoundRobinQual(rows){
   rows.forEach(m=>[m.winner,m.loser].forEach(n=>{ if(isByeSide(n)) return; const k=idOf(n,m.disc); c.set(k,(c.get(k)||0)+1); }));
   return [...c.values()].filter(v=>v>=2).length*2 >= c.size;
 }
+/* In the order of the rules: wins; two level, the match between them; three
+   level, right picks and then right SRs, and the match between two still level.
+   Old groups level on all of it (no SRs saved) go by who reached the semifinals. */
 function rrStandings(g, disc){
-  const st=new Map();
+  const st=new Map(), beat=new Set(), went=rrWent(g, disc);
   g.forEach(m=>[["winner",true],["loser",false]].forEach(([s,won])=>{
     const k=idOf(m[s],disc);
-    if(!st.has(k)) st.set(k,{raw:m[s], w:0, l:0, pf:0, pa:0});
+    if(!st.has(k)) st.set(k,{key:k, raw:m[s], w:0, l:0, pf:0, pa:0, sr:0, through:went.has(k)});
     const o=st.get(k);
-    if(!m.isBye){ if(won) o.w++; else o.l++; }
+    if(!m.isBye){ if(won){ o.w++; beat.add(k+"|"+idOf(m.loser,disc)); } else o.l++; }
     o.pf += s==="winner" ? m.winnerScore : m.loserScore;
     o.pa += s==="winner" ? m.loserScore : m.winnerScore;
+    o.sr += +(s==="winner" ? m.winnerSC : m.loserSC) || 0;
   }));
-  return [...st.values()].sort((a,b)=>b.w-a.w || (b.pf-b.pa)-(a.pf-a.pa) || b.pf-a.pf);
+  const rest=(a,b)=>b.through-a.through || (b.pf-b.pa)-(a.pf-a.pa) || b.pf-a.pf;
+  const met=(a,b)=>{ const x=beat.has(a.key+"|"+b.key), y=beat.has(b.key+"|"+a.key); return x===y ? [a,b].sort(rest) : x ? [a,b] : [b,a]; };
+  const parts=(l,f)=>[...new Set(l.map(f))].sort((x,y)=>y-x).map(v=>l.filter(x=>f(x)===v));
+  const order=(l,by)=>{
+    if(l.length<2) return l;
+    if(l.length===2) return met(l[0],l[1]);
+    if(!by.length) return l.sort(rest);
+    return parts(l,by[0]).flatMap(p=>order(p, by.slice(1)));
+  };
+  return parts([...st.values()], x=>x.w).flatMap(p=>order(p, [x=>x.pf, x=>x.sr]));
 }
-/* year-end Finals and other individual round robins */
+/* who came out of the groups */
+function rrWent(g, disc){
+  const a=g[0], out=new Set();
+  if(a) MATCHES.forEach(m=>{ if(m.stage==="Main" && m.round==="SF" && m.disc===disc && m.event===a.event && m.season===a.season) out.add(idOf(m.winner,disc)).add(idOf(m.loser,disc)); });
+  return out;
+}
+
 function rrIndividualView(qrows, disc){
   const box=document.createElement("div");
   box.appendChild(rrHead("Round robin","h3"));
@@ -1665,9 +1815,9 @@ function rrIndividualView(qrows, disc){
     if(groups.length>1) col.appendChild(rrHead(`Group ${i+1}`));
     const rows=rrStandings(g, disc);
     col.appendChild(tableOf([
-      {k:"p", h:disc==="Doubles"?"Team":"Player", render:r=>nameLinks(r.raw,disc)},
+      {k:"p", h:disc==="Doubles"?"Team":"Player", render:r=>{ const w=nameLinks(r.raw,disc); if(r.through) w.append(rkEl("span","evthru","to the semifinals")); return w; }},
       {k:"wl", h:"Won–lost", cls:"num", render:r=>`${r.w}–${r.l}`},
-      {k:"pts", h:"Points", cls:"num", render:r=>`${r.pf}–${r.pa}`}
+      {k:"pts", h:"Right picks", cls:"num", render:r=>`${r.pf}–${r.pa}`}
     ], rows));
     const ml=document.createElement("div"); ml.className="rrtie";
     g.forEach(m=>ml.appendChild(rrMatchLine(m)));
@@ -1728,7 +1878,7 @@ function teamEventView(mount, ms, tg){
         return s; }},
       {k:"ties", h:"Ties", cls:"num", render:r=>`${r.w}–${r.l}`},
       {k:"rub", h:"Matches", cls:"num", render:r=>`${r.rw}–${r.rl}`},
-      {k:"pts", h:"Points", cls:"num", render:r=>String(r.pts)}
+      ...(EV_PHONE.matches ? [] : [{k:"pts", h:"Right picks", cls:"num", render:r=>String(r.pts)}])
     ], gt));
     ties.filter(t=>t.ph==="G" && t.a.group===g.name).forEach(t=>col.appendChild(tieBox(t)));
     grid.appendChild(col);
@@ -2148,27 +2298,6 @@ function downloadCsv(cols, rows, filename){
 /* ==================================================================
    TABLE DEFINITIONS
    ================================================================== */
-const MATCH_COLS = [
-  {k:"event",h:"Event"}, {k:"season",h:"Season",cls:"mono"},
-  {k:"disc",h:"Discipline"}, {k:"stage",h:"Stage"},
-  {k:"round",h:"Round",cls:"rnd",sortAs:"level"},
-  {k:"winnerSeed",h:"Winner Seed",cls:"seed"},
-  {k:"winner",h:"Winner",cls:"win",render:r=>{
-      const nm=r.disc==="Doubles"?canonTeam(r.winner):canonName(r.winner);
-      if(r.disc==="Doubles") return esc(nm);
-      const b=document.createElement("button"); b.className="linkish"; b.textContent=nm;
-      b.addEventListener("click",()=>showPlayer(nm,"Singles")); return b;
-    }, csv:r=>r.disc==="Doubles"?canonTeam(r.winner):canonName(r.winner)},
-  {k:"winnerCountry",h:"Winner Country",cls:"ctry"},
-  {k:"loserSeed",h:"Loser Seed",cls:"seed"},
-  {k:"loser",h:"Loser",cls:"lose",render:r=>nameLinks(r.loser, r.disc),
-    csv:r=>r.disc==="Doubles"?canonTeam(r.loser):canonName(r.loser)},
-  {k:"loserCountry",h:"Loser Country",cls:"ctry"},
-  {k:"winnerScore",h:"Winner Score",cls:"num"}, {k:"loserScore",h:"Loser Score",cls:"num"},
-  {k:"winnerSC",h:"Winner SC Score",cls:"num"}, {k:"loserSC",h:"Loser SC Score",cls:"num"},
-  {k:"winnerRank",h:"Winner Rank",cls:"num"}, {k:"loserRank",h:"Loser Rank",cls:"num"}
-];
-
 function renderLuck(){
   if(!viewOn("v-luck")) return;
   const mount=$("luckMount"); if(!mount) return;
@@ -2311,30 +2440,108 @@ function renderManagers(){
   const dl=document.createElement("button"); dl.className="btn"; dl.textContent="Download CSV";
   bar.appendChild(field("", dl));
   mount.appendChild(bar);
-  const rows=managerRows(CAL_UI.mgrSeason);
+  mgrCss();
+  const sea=CAL_UI.mgrSeason, rows=managerRows(sea);
+  /* All seasons is a long table, so there the charts come first */
+  if(!sea) managerCharts(mount);
   const COLS=[{k:"manager",h:"Manager",render:r=>{
       const b=document.createElement("button"); b.className="linkish"; b.textContent=r.manager;
       b.addEventListener("click",()=>showManager(r.manager)); return b;
     }, csv:r=>r.manager},
-    {k:"events",h:"Tournaments run",cls:"num",desc:true},
-    {k:"seasons",h:"Seasons",cls:"num",desc:true},
-    {k:"span",h:"Active",cls:"mono",sortAs:"first"},
-    {k:"perSeason",h:"Per season",cls:"num",desc:true},
-    {k:"challengers",h:"Challengers",cls:"num"},
-    {k:"majors",h:"128 draws",cls:"num"},{k:"surfaces",h:"Surfaces"},{k:"run",h:"Including"}];
+    {k:"events",h:"Tournaments",cls:"num",desc:true},
+    {k:"slam",h:"Slams",cls:"num",desc:true}, {k:"masters",h:"Masters",cls:"num",desc:true},
+    {k:"atp",h:"Other ATP",cls:"num",desc:true}, {k:"ch",h:"Challengers",cls:"num",desc:true},
+    ...(rows.some(r=>r.awards) ? [{k:"awards",h:"Awards",cls:"num",desc:true,
+      render:r=>`<span title="${esc(r.awardList.join("\n"))}">${r.awards}</span>`, csv:r=>r.awards}] : []),
+    ...(sea ? [
+      {k:"ran",h:"Ran",sortAs:"lastOn",cls:"mgrran",render:r=>{
+        const s=document.createElement("span");
+        r.runs.forEach((c,i)=>{ const one=document.createElement("span"); one.className="one"; one.append(runLink(c), i<r.runs.length-1?",":""); s.append(one, " "); }); return s;
+      }, csv:r=>r.runs.map(c=>c.name).join(", ")}]
+    : [
+      {k:"most",h:"Ran most",sortAs:"mostN",desc:true,render:r=>{
+        if(!r.most) return "\u2014";
+        const s=document.createElement("span"), b=document.createElement("button"); b.className="linkish"; b.textContent=r.most.id;
+        b.addEventListener("click",()=>showTourney(r.most.id)); s.append(b, ` \u00d7${r.most.n}`); return s;
+      }, csv:r=>r.most?`${r.most.id} x${r.most.n}`:""},
+      {k:"lastOn",h:"Last run",desc:true,render:r=>nowMark(r.lastOn>=yearAgo(),
+        new Date(r.lastOn+"T12:00Z").toLocaleDateString("en-CA",{month:"short",year:"numeric",timeZone:"UTC"}), r.lastRun.name), csv:r=>r.lastOn},
+      {k:"seasons",h:"Seasons",cls:"num",desc:true},
+      {k:"span",h:"Active",cls:"mono",sortAs:"first"},
+      {k:"perSeason",h:"Per season",cls:"num",desc:true}])];
+  /* Only the table is redrawn when it is sorted, so the page stays where it is */
+  const holder=document.createElement("div"); mount.appendChild(holder);
+  const draw=()=>{
+    let st=CAL_UI.mgrSort||{k:"events",dir:-1};
+    if(!COLS.some(c=>c.k===st.k)) st={k:"events",dir:-1};
+    const by=(COLS.find(c=>c.k===st.k).sortAs)||st.k, text=typeof (rows[0]||{})[by]==="string";
+    rows.sort((a,b)=>(text ? String(a[by]).toLowerCase().localeCompare(String(b[by]).toLowerCase()) : a[by]-b[by])*st.dir
+      || b.events-a.events || a.manager.localeCompare(b.manager));
+    const x=holder.firstChild ? holder.firstChild.scrollLeft : 0;      // a phone has scrolled to get to this heading
+    const table=tableOf(COLS, rows, {sort:st, onSort:c=>{ CAL_UI.mgrSort={k:c.k, dir: st.k===c.k ? -st.dir : (c.desc?-1:1)}; draw(); }});
+    table.classList.add("mgrtable"); holder.replaceChildren(table); table.scrollLeft=x;
+  };
+  draw();
   dl.addEventListener("click",()=>downloadCsv(COLS, rows, "managers.csv"));
-  mount.appendChild(tableOf(COLS, rows));
   const p=document.createElement("p"); p.className="hint";
-  const oneYear=rows.filter(r=>r.seasons===1).length;
-  const sea=CAL_UI.mgrSeason;
-  const cancelled=CALENDAR.filter(c=>(!sea||c.season===sea) && !c.manager && !toCome(c)).length;
+  const noName=CALENDAR.filter(c=>(!sea||c.season===sea) && !c.manager && !toCome(c)).length;
   const next=sea ? CALENDAR.filter(c=>c.season===sea && toCome(c)) : [], open=next.filter(c=>!c.manager).length;
-  p.textContent=`${rows.length} managers \u00b7 ${rows.reduce((n,r)=>n+r.events,0)} tournaments`
-    + (oneYear?` \u00b7 ${oneYear} ran events in a single season`:"")
-    + (cancelled?` \u00b7 ${cancelled} cancelled events have no manager`:"")
+  const oneYear=sea ? 0 : rows.filter(r=>r.seasons===1).length, team=rows.reduce((n,r)=>n+r.team,0), count=(n,one,many)=>`${n} ${n===1?one:many}`;
+  p.textContent=`${count(rows.length,"manager","managers")} \u00b7 ${count(rows.reduce((n,r)=>n+r.events,0),"tournament","tournaments")}`
+    + (oneYear?` \u00b7 ${oneYear} ran tournaments in a single season`:"")
+    + (noName?` \u00b7 ${noName} more ${noName===1?"has":"have"} no manager on record`:"")
     + (next.length?` \u00b7 ${next.length} not played yet`:"")
-    + (open?` \u00b7 ${open} still without a manager`:"") + ".";
+    + (open?` \u00b7 ${open} still without a manager`:"") + "."
+    + " Other ATP is the 250s, the 500s, the Olympics and the ATP Finals."
+    + (team?` ${count(team,"team event or exhibition counts","team events and exhibitions count")} only under Tournaments.`:"");
   mount.appendChild(p);
+  if(sea) managerCharts(mount);
+}
+
+function runLink(c){
+  if(!eventMatchCount(c.event, c.season)){ const s=document.createElement("span"); s.className="dim"; s.textContent=c.name; return s; }
+  const b=document.createElement("button"); b.className="linkish"; b.textContent=c.name;
+  b.addEventListener("click",()=>showEvent(c.event,c.season)); return b;
+}
+/* How many people it takes, season by season. A year only just under way says
+   nothing yet, so it waits until it has some tournaments behind it. */
+function managerCharts(mount){
+  gameCss();
+  const by=new Map();
+  CALENDAR.forEach(c=>{ if(!c.manager || toCome(c)) return;
+    if(!by.has(c.season)) by.set(c.season,new Map()); const m=by.get(c.season), k=keyOf(c.manager); m.set(k,(m.get(k)||0)+1); });
+  const now=todayISO().slice(0,4);
+  const pts=[...by].map(([season,m])=>{ const n=[...m.values()].sort((a,b)=>b-a), all=n.reduce((a,b)=>a+b,0);
+    return {season, managers:m.size, all, top:Math.round(100*n.slice(0,5).reduce((a,b)=>a+b,0)/all)}; })
+    .filter(p=>p.season<now || p.all>=40).sort((a,b)=>a.season.localeCompare(b.season));
+  if(pts.length<2) return;
+  const grid=document.createElement("div"); grid.className="gbgrid2 mgrcharts";
+  const go=p=>{ CAL_UI.mgrSeason=p.x; renderManagers(); window.scrollTo(0,0); };
+  grid.appendChild(gameCard("Managers each season", seasonBars(pts.map(p=>({x:p.season, y:p.managers, tip:`${p.season}: ${p.managers} managers, ${p.all} tournaments.`})),
+    {label:"Managers each season", onClick:go, go:p=>`Show ${p.x}`}), "People who ran at least one tournament."));
+  grid.appendChild(gameCard("Run by the five busiest (%)", seasonBars(pts.map(p=>({x:p.season, y:p.top, tip:`${p.season}: ${p.top}% of ${p.all} tournaments.`})),
+    {label:"Share of tournaments run by the five busiest managers", onClick:go, go:p=>`Show ${p.x}`}), "The share of the season\u2019s tournaments run by its five busiest managers."));
+  mount.appendChild(grid);
+}
+function mgrCss(){
+  if($("mgrCss")) return;
+  const st=document.createElement("style"); st.id="mgrCss";
+  st.textContent=`
+.mgrcharts{margin:4px 0 22px}
+.hint + .mgrcharts{margin-top:26px}
+.mgrtable .one{white-space:nowrap}
+.mgrtable td.mgrran{white-space:normal;min-width:300px;line-height:1.7}
+.mgrtable td{vertical-align:top}
+.mgrtable .nowmark{white-space:nowrap}
+@media(max-width:700px){
+  .mgrtable th:first-child,.mgrtable td:first-child{position:sticky;left:0;z-index:1;background:var(--court)}
+  .mgrtable thead th:first-child{z-index:3}
+  .mgrtable td.mgrran{white-space:nowrap;min-width:0}
+  .gbgrid2.mgrcharts{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory}
+  .mgrcharts .gbcard{flex:0 0 90%;scroll-snap-align:start}
+}
+`;
+  document.head.appendChild(st);
 }
 
 /* Still around? A player is if they're on the newest ranking list, a pair if
@@ -2350,11 +2557,38 @@ const LAST_COL = {k:"lastOn",h:"Last played",desc:true,render:r=>r.lastOn
     ? nowMark(r.lastOn>=yearAgo(), new Date(r.lastOn+"T12:00Z").toLocaleDateString("en-CA",{month:"short",year:"numeric",timeZone:"UTC"}),
         r.lastOn>=yearAgo() ? "Played together in the past year" : "Not together in the past year")
     : "\u2014", csv:r=>r.lastOn};
+const HIGH_COL = {k:"high",h:"Career high",cls:"num",
+  render:r=>r.high===""?"\u2014":`<span title="First reached: ${esc(weekLabel(r.highW))}">#${r.high}</span>`, csv:r=>r.high};
+/* A won-lost record in one column. A spreadsheet still gets the two numbers. */
+const joinCol = (k, h, w, l) => ({k, h, cls:"num", sortAs:w, desc:true,
+  render:r=>r[w]||r[l] ? `${r[w]}\u2013${r[l]}` : "\u2014", csv:r=>`${r[w]}\u2013${r[l]}`,
+  split:[{h:h+" W",csv:r=>r[w]},{h:h+" L",csv:r=>r[l]}]});
+const forSheet = cols => cols.flatMap(c=>c.split||[c]);
+const RECORD_COLS = [
+  {k:"w",h:"W",cls:"num",desc:true}, {k:"l",h:"L",cls:"num",desc:true},
+  {k:"pct",h:"Win %",render:r=>wlBar(r.w,r.l),
+    csv:r=>(r.w+r.l)?Math.round(r.w/(r.w+r.l)*100)+"%":"",desc:true},
+  {k:"titles",h:"Titles",cls:"num",desc:true},
+  {k:"slams",h:"Slams",cls:"num",desc:true}, {k:"masters",h:"Masters",cls:"num",desc:true},
+  {k:"finals",h:"Finals lost",cls:"num",desc:true}, {k:"sfs",h:"Semis lost",cls:"num",desc:true},
+  {k:"played",h:"Tournaments",cls:"num",desc:true},
+  {k:"active",h:"Active",cls:"mono",sortAs:"y0"}];
+const SURFACE_COLS = [
+  {k:"surf_H",h:"Hard",cls:"mono",sortAs:"surfw_H",desc:true},
+  {k:"surf_CL",h:"Clay",cls:"mono",sortAs:"surfw_CL",desc:true},
+  {k:"surf_G",h:"Grass",cls:"mono",sortAs:"surfw_G",desc:true},
+  {k:"surf_IH",h:"Indoor",cls:"mono",sortAs:"surfw_IH",desc:true},
+  {k:"bestSurface",h:"Best surface",sortAs:"bestSurfacePct",desc:true}];
+const QUALIFYING_COLS = [
+  joinCol("asQ","As qualifier","mdQw","mdQl"), joinCol("asLL","As lucky loser","mdLLw","mdLLl"),
+  joinCol("qual","Qualifying","qw","ql"), {k:"qualified",h:"Times qualified",cls:"num",desc:true}];
+const LAST_TITLE_COL = {k:"lastTitle",h:"Latest title",sortAs:"lastTitleOn",desc:true};
 /* Puts the current ranking on each row; "" for a player who isn't ranked. */
 function withRank(rows, tour){
   const w=latestWeek(tour), by=new Map();
   ((w&&w.list)||[]).forEach(r=>{ const k=keyOf(r.name); if(!by.has(k)) by.set(k,r.rank); });
-  rows.forEach(r=>{ r.rankNow=by.get(r.key)||""; });
+  const ever=rankCareers(tour);
+  rows.forEach(r=>{ const c=ever.get(r.key); r.rankNow=by.get(r.key)||""; r.high=c?c.high:""; r.highW=c?c.highW:null; });
   return rows;
 }
 /* The All / yes / no filter beside those columns. */
@@ -2366,45 +2600,18 @@ const PLAYER_COLS = [
       b.addEventListener("click",()=>showPlayer(r.player,"Singles")); return b;
     }, csv:r=>r.player},
   {k:"country",h:"Country",cls:"ctry"},
-  RANK_COL,
-  {k:"w",h:"W",cls:"num",desc:true}, {k:"l",h:"L",cls:"num"},
-  {k:"pct",h:"Win %",render:r=>wlBar(r.w,r.l),
-    csv:r=>(r.w+r.l)?Math.round(r.w/(r.w+r.l)*100)+"%":"",desc:true},
-  {k:"titles",h:"Titles",cls:"num",desc:true}, {k:"finals",h:"Finals",cls:"num",desc:true},
-  {k:"sfs",h:"Semi-Finals",cls:"num",desc:true},
-  {k:"t10w",h:"W vs Top 10",cls:"num",desc:true}, {k:"t10l",h:"L vs Top 10",cls:"num"},
-  {k:"qw",h:"Q W",cls:"num",desc:true}, {k:"ql",h:"Q L",cls:"num"},
-  {k:"qualified",h:"Times Qualified",cls:"num",desc:true},
-  {k:"mdQw",h:"MD W as Q",cls:"num",desc:true}, {k:"mdQl",h:"MD L as Q",cls:"num"},
-  {k:"mdLLw",h:"MD W as LL",cls:"num",desc:true}, {k:"mdLLl",h:"MD L as LL",cls:"num"},
-  {k:"surf_H",h:"Hard",cls:"mono",sortAs:"surfw_H",desc:true},
-  {k:"surf_CL",h:"Clay",cls:"mono",sortAs:"surfw_CL",desc:true},
-  {k:"surf_G",h:"Grass",cls:"mono",sortAs:"surfw_G",desc:true},
-  {k:"surf_IH",h:"Indoor",cls:"mono",sortAs:"surfw_IH",desc:true},
-  {k:"bestSurface",h:"Best surface",sortAs:"bestSurfacePct",desc:true},
-  {k:"best",h:"Best win",cls:"num",sortAs:"bestNum",
-    render:r=>r.best?esc(r.best):"\u2014", csv:r=>r.best},
+  RANK_COL, ...RECORD_COLS, HIGH_COL, ...PICK_COLS,
+  joinCol("top10","vs Top 10","t10w","t10l"),
+  ...QUALIFYING_COLS, ...SURFACE_COLS,
   {k:"streak",h:"Longest run",cls:"num",desc:true},
-  {k:"lastTitle",h:"Most Recent Title",sortAs:"lastTitleOn",desc:true}
+  LAST_TITLE_COL
 ];
 
 const TEAM_COLS = [
   {k:"team",h:"Team",render:r=>nameLinks(r.team,"Doubles"), csv:r=>r.team},
   LAST_COL,
-  {k:"w",h:"W",cls:"num",desc:true}, {k:"l",h:"L",cls:"num"},
-  {k:"pct",h:"Win %",render:r=>wlBar(r.w,r.l),
-    csv:r=>(r.w+r.l)?Math.round(r.w/(r.w+r.l)*100)+"%":"",desc:true},
-  {k:"titles",h:"Titles",cls:"num",desc:true}, {k:"finals",h:"Finals",cls:"num",desc:true},
-  {k:"sfs",h:"Semi-Finals",cls:"num",desc:true},
-  {k:"qw",h:"Q W",cls:"num",desc:true}, {k:"ql",h:"Q L",cls:"num"},
-  {k:"qualified",h:"Times Qualified",cls:"num",desc:true},
-  {k:"mdQw",h:"MD W as Q",cls:"num",desc:true}, {k:"mdQl",h:"MD L as Q",cls:"num"},
-  {k:"surf_H",h:"Hard",cls:"mono",sortAs:"surfw_H",desc:true},
-  {k:"surf_CL",h:"Clay",cls:"mono",sortAs:"surfw_CL",desc:true},
-  {k:"surf_G",h:"Grass",cls:"mono",sortAs:"surfw_G",desc:true},
-  {k:"surf_IH",h:"Indoor",cls:"mono",sortAs:"surfw_IH",desc:true},
-  {k:"bestSurface",h:"Best surface",sortAs:"bestSurfacePct",desc:true},
-  {k:"lastTitle",h:"Most Recent Title",sortAs:"lastTitleOn",desc:true}
+  ...RECORD_COLS, ...PICK_COLS, ...QUALIFYING_COLS, ...SURFACE_COLS,
+  LAST_TITLE_COL
 ];
 
 /* The Doubles tab's "Players" view: each player's doubles record, whoever
@@ -2415,26 +2622,29 @@ const DPLAYER_COLS = [
       b.addEventListener("click",()=>showPlayer(r.player,"Doubles")); return b;
     }, csv:r=>r.player},
   {k:"country",h:"Country",cls:"ctry"},
-  RANK_COL,
-  {k:"partners",h:"Partners",cls:"num",desc:true}]
-  .concat(TEAM_COLS.filter(c=>c.k!=="team" && c!==LAST_COL));
+  RANK_COL]
+  .concat(RECORD_COLS, {k:"partners",h:"Partners",cls:"num",desc:true}, HIGH_COL,
+    TEAM_COLS.filter(c=>c.k!=="team" && c!==LAST_COL && !RECORD_COLS.includes(c)));
 
 /* The columns follow the Events filter: the main-draw views drop the
    qualifying columns, and a qualifying view keeps only what means something
    there (its W\u2013L is the qualifying record, "Times Qualified" its titles). */
-const QUAL_VIEW_COLS = new Set(["player","team","country","rankNow","lastOn","partners","w","l","pct","qualified",
-  "surf_H","surf_CL","surf_G","surf_IH","bestSurface","best","streak"]);
-const QUAL_ONLY_COLS = new Set(["qw","ql","qualified"]);
-function colsFor(cols, level){
-  if(!level || level==="all") return cols;
-  if(isQualLevel(level)) return cols.filter(c=>QUAL_VIEW_COLS.has(c.k));
-  return cols.filter(c=>!QUAL_ONLY_COLS.has(c.k));
+const QUAL_VIEW_COLS = new Set(["player","team","country","rankNow","high","lastOn","partners","active","played",
+  "w","l","pct","qualified","surf_H","surf_CL","surf_G","surf_IH","bestSurface","streak","picks","sets"]);
+const QUAL_ONLY_COLS = new Set(["qual","qualified"]);
+function colsFor(cols, level, surface, span){
+  const drop=new Set();
+  if(level && level!=="all" && !isQualLevel(level)) QUAL_ONLY_COLS.forEach(k=>drop.add(k));
+  if(level==="gs" || level==="ch"){ drop.add("slams"); drop.add("masters"); }       // every title, or none
+  if(surface) SURFACE_COLS.forEach(c=>drop.add(c.k));                               // the record is that surface's already
+  if(Array.isArray(span) && span[0] && span[0]===span[1]) drop.add("active");
+  return cols.filter(c=>!drop.has(c.k) && (!isQualLevel(level) || QUAL_VIEW_COLS.has(c.k)));
 }
 const playerLevel = () => val("pLevel") || "atp";
 const teamLevel   = () => val("tLevel") || "atp";
 const teamView    = () => val("tView") || "teams";
-const playerCols  = () => colsFor(PLAYER_COLS, playerLevel());
-const teamCols    = () => colsFor(teamView()==="players" ? DPLAYER_COLS : TEAM_COLS, teamLevel());
+const playerCols  = () => colsFor(PLAYER_COLS, playerLevel(), val("pSurf"), yearSpan("pFrom","pTo"));
+const teamCols    = () => colsFor(teamView()==="players" ? DPLAYER_COLS : TEAM_COLS, teamLevel(), val("tSurf"), yearSpan("tFrom","tTo"));
 
 const TITLE_COLS = [
   {k:"event",h:"Event",render:r=>{
@@ -2483,7 +2693,7 @@ const EST_NOTE_2006 = "Estimated ranking. The lists before 6 March 2006 are lost
 const estNote = w => (w && String(w.season)==="2006") ? EST_NOTE_2006 : EST_NOTE;
 /* A history entry keeps its week under .week, not .name, so it needs its own
    label helper — using weekLabel on one silently produced "undefined 2026". */
-const histLabel   = h => h ? h.week + (h.season ? ` ${h.season}` : "") : "";
+const histLabel   = h => h ? h.week + (h.season ? ` ${h.season}` : "") + (h.est ? " (est.)" : "") : "";
 const weekId      = w => `${w.tour||"Singles"}|${w.season||""}|${w.name}`;
 const tourSeasons = tour => [...new Set(tourWeeks(tour).map(w=>w.season).filter(Boolean))]
                               .sort((a,b)=>b.localeCompare(a));   // newest first
@@ -2531,7 +2741,7 @@ function playerHistory(tour, name){
   ws.forEach((w,i)=>{
     const hit = (w.list||[]).find(r => keyOf(r.name) === k);
     if(!hit){ prev = null; return; }
-    out.push({week:w.name, season:w.season, date:w.date, rank:hit.rank, span:span[i],
+    out.push({week:w.name, season:w.season, date:w.date, i, est:!!w.est, rank:hit.rank, span:span[i],
       points:hit.points, move: prev===null ? null : prev-hit.rank});
     prev = hit.rank;
   });
@@ -2571,197 +2781,91 @@ function yearEndWeeks(tour){
 
 /* ------------------------------------------------------------------
    CHARTS
-   One drawing routine for both metrics. Rank runs downward so number 1
-   sits at the top; points run upward the usual way.
+   One plan for the page and for the pictures: where each list falls, round
+   numbers up the side, and a line that breaks where somebody wasn't ranked.
+   Rank runs downward so number 1 sits at the top; points run upward.
    ------------------------------------------------------------------ */
 const SVGNS = "http://www.w3.org/2000/svg";
-const SERIES_COLOURS = ["var(--ball)", "var(--ball2)"];
+const SERIES_COLOURS = ["var(--ball)", "var(--ball2)", "#E8743B", "#A98BF0"];
+const SERIES_INK     = ["#DDF247", "#5FD3E8", "#E8743B", "#A98BF0"];      // the same four, for a canvas
 
+function chartPlan(series, metric, W, H, pad){
+  const isRank=metric==="rank", live=series.filter(s=>s.data.some(d=>d.date));
+  const all=live.flatMap(s=>s.data.filter(d=>d.date)), vals=all.map(d=>Number(d[metric]));
+  if(all.length<2) return null;
+  const min=Math.min(...vals), max=Math.max(...vals), nice=(room,n)=>[1,2,5,10,20,25,50,100,200,250,500,1000,2000,5000].find(s=>room/s<=n)||10000;
+  const step=nice(Math.max(1,max-min), H<200?3:5);
+  let lo=Math.floor(min/step)*step, hi=Math.ceil(max/step)*step; if(hi===lo) hi=lo+step; if(isRank) lo=Math.max(1,lo);
+  const ticks=[]; if(isRank && lo===1) ticks.push(1); for(let v=Math.ceil(lo/step)*step; v<=hi; v+=step) if(v>0 || !isRank) if(!(isRank && v<=1)) ticks.push(v);
+  if(isRank && ticks[0]===1 && ticks[1]-1<step*.6 && ticks.length>2) ticks.splice(1,1);
+  const t0=Math.min(...all.map(d=>+d.date)), t1=Math.max(...all.map(d=>+d.date)), wide=W-pad.l-pad.r, tall=H-pad.t-pad.b;
+  const x=d=>pad.l+wide*((+d-t0)/((t1-t0)||1)), y=v=>isRank ? pad.t+tall*((v-lo)/(hi-lo)) : pad.t+tall*(1-(v-lo)/(hi-lo));
+  /* years along the foot, or months when it is all one season or so */
+  const days=(t1-t0)/864e5, foot=[], a=new Date(t0), b=new Date(t1);
+  if(days>550){ for(let yr=a.getFullYear()+1; yr<=b.getFullYear(); yr++) foot.push([x(new Date(yr,0,1)), String(yr)]); }
+  else for(let m=new Date(a.getFullYear(),a.getMonth()+1,1); m<=b; m=new Date(m.getFullYear(),m.getMonth()+1,1)) foot.push([x(m), MONTH_NAMES[m.getMonth()].slice(0,3)]);
+  return {isRank, live, ticks, foot, x, y, t0, t1,
+    /* runs of consecutive lists; a list missed starts a new one */
+    runs:s=>{ const out=[]; let last=null; s.data.forEach(d=>{ if(!d.date) return; if(!last || (d.i!==undefined && last.i!==undefined && d.i>last.i+1)) out.push([]); out[out.length-1].push(d); last=d; }); return out; },
+    best:s=>s.data.reduce((m,d)=>isRank ? (d.rank<m.rank?d:m) : (Number(d.points)>Number(m.points)?d:m), s.data[0])};
+}
+/* labels no closer than gap, the last one kept */
+const chartThin = (list, gap) => { const out=[]; for(let i=list.length-1;i>=0;i--) if(!out.length || out[0][0]-list[i][0]>=gap) out.unshift(list[i]); return out; };
+
+/* series: [{name, data}] from playerHistory. metric: "rank" or "points" */
 function lineChart(series, metric){
-  const isRank = metric === "rank";
-  const W = 900, H = 270, padR = 18, padT = 18, padB = 42;
-  const padL = isRank ? 54 : 72;          // point totals need more room than "#12"
-  const svg = document.createElementNS(SVGNS,"svg");
-  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-  svg.setAttribute("class","chart");
-  svg.setAttribute("role","img");
-  const mk = (tag, attrs, cls) => {
-    const e = document.createElementNS(SVGNS, tag);
-    for(const k in attrs) e.setAttribute(k, attrs[k]);
-    if(cls) e.setAttribute("class", cls);
-    return e;
-  };
-
-  const live = series.filter(s => s.data.length);
-  const total = live.reduce((n,s)=>n+s.data.length, 0);
-  if(!total || live.every(s=>s.data.length < 2)){
-    const t = mk("text",{x:W/2,y:H/2,"text-anchor":"middle"},"cLabel");
-    t.textContent = total ? "Only one week recorded so far" : "Nothing to plot yet";
-    svg.appendChild(t); return svg;
-  }
-
-  const vals = live.flatMap(s=>s.data.map(d=>d[metric]));
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  if(lo === hi){ lo = isRank ? Math.max(1,lo-1) : Math.max(0,lo-1); hi = hi+1; }
-  const pad = Math.max(1, Math.round((hi-lo)*0.12));
-  lo = isRank ? Math.max(1, lo-pad) : Math.max(0, lo-pad);
-  hi = hi + pad;
-
-  // a common time axis across every series
-  const stamps = [...new Set(live.flatMap(s=>s.data.map(d=>d.date? d.date.getTime() : null)))]
-                   .filter(v=>v!==null).sort((a,b)=>a-b);
-  const useDates = stamps.length > 1;
-  const maxLen = Math.max(...live.map(s=>s.data.length));
-  const xOf = d => {
-    const span = W-padL-padR;
-    if(useDates && d.date){
-      const t0=stamps[0], t1=stamps[stamps.length-1];
-      return padL + span * ((d.date.getTime()-t0)/(t1-t0 || 1));
-    }
-    return padL + span * (maxLen===1 ? .5 : (d._i/(maxLen-1)));
-  };
-  const yOf = v => isRank
-    ? padT + (H-padT-padB) * ((v-lo)/(hi-lo))          // downward
-    : H-padB - (H-padT-padB) * ((v-lo)/(hi-lo));       // upward
-
-  // gridlines
-  const ticks=[], step=Math.max(1, Math.ceil((hi-lo)/4));
-  for(let v=lo; v<=hi; v+=step) ticks.push(v);
-  if(ticks[ticks.length-1]!==hi) ticks.push(hi);
-  ticks.forEach(v=>{
-    svg.appendChild(mk("line",{x1:padL,x2:W-padR,y1:yOf(v),y2:yOf(v)},"cGrid"));
-    const t=mk("text",{x:padL-8,y:yOf(v)+4,"text-anchor":"end"},"cLabel");
-    t.textContent = isRank ? "#"+v : String(v);
-    svg.appendChild(t);
-  });
-
-  live.forEach((s, si)=>{
-    s.data.forEach((d,i)=> d._i = i);
-    const col = SERIES_COLOURS[si % SERIES_COLOURS.length];
-    const d = s.data.map((p,i)=> (i?"L":"M")+xOf(p).toFixed(1)+" "+yOf(p[metric]).toFixed(1)).join(" ");
-    const path = mk("path",{d, fill:"none"},"cLine");
-    path.style.stroke = col;              // inline wins over the .cLine rule
-    svg.appendChild(path);
-    const bestIdx = isRank
-      ? s.data.indexOf(s.data.reduce((m,p)=> p.rank<m.rank?p:m, s.data[0]))
-      : -1;
-    s.data.forEach((p,i)=>{
-      const best = i===bestIdx;
-      const c = mk("circle",{cx:xOf(p), cy:yOf(p[metric]), r: best?4.5:2.6}, best?"":"cDot");
-      c.style.fill = best ? "var(--court)" : col;
-      if(best){ c.style.stroke = col; c.style.strokeWidth = "2.5"; }
-      const ttl=document.createElementNS(SVGNS,"title");
-      ttl.textContent = `${s.name} \u2014 ${p.week}${p.season?" "+p.season:""}: #${p.rank} (${p.points} pts)`;
-      c.appendChild(ttl); svg.appendChild(c);
-    });
-  });
-
-  // x labels
-  const ref = live.reduce((a,b)=> a.data.length>=b.data.length?a:b);
-  const multi = new Set(ref.data.map(d=>d.season)).size > 1;
-  const label = p => multi
-    ? (p.season||"") + " " + p.week.replace(/\s*\d+(st|nd|rd|th)?$/,"").slice(0,3)
-    : p.week.replace(/(st|nd|rd|th)$/,"");
-  /* keep a minimum gap between labels: weeks are unevenly spaced once several
-     seasons are loaded, so index-based thinning alone lets them collide */
-  const GAP = multi ? 108 : 92;
-  let lastX = -Infinity;
-  ref.data.forEach((p,i)=>{
-    const last = i===ref.data.length-1;
-    const x = xOf(p);
-    if(!last && (x-lastX) < GAP) return;
-    if(last && (x-lastX) < GAP*0.6){
-      const prev = svg.querySelector("text.cLabel[data-x]");
-      if(prev && svg.lastElementChild && svg.lastElementChild.classList.contains("cLabel"))
-        svg.lastElementChild.remove();
-    }
-    const anchor = i===0 ? "start" : last ? "end" : "middle";
-    const t=mk("text",{x, y:H-14, "text-anchor":anchor, "data-x":Math.round(x)},"cLabel");
-    t.textContent = label(p);
-    svg.appendChild(t);
-    lastX = x;
-  });
-
-  if(live.length>1){
-    live.forEach((s,si)=>{
-      const g=mk("g",{transform:`translate(${padL+si*180},${padT-4})`});
-      const ln=mk("line",{x1:0,x2:18,y1:0,y2:0,"stroke-width":2});
-      ln.style.stroke=SERIES_COLOURS[si%2]; g.appendChild(ln);
-      const t=mk("text",{x:24,y:4},"cLabel"); t.textContent=s.name; g.appendChild(t);
-      svg.appendChild(g);
-    });
-  }
-  return svg;
+  const phone=matchMedia("(max-width:700px)").matches, W=phone?360:900, H=phone?230:290, fs=phone?11.5:10.5, many=series.length>1;
+  const box=document.createElement("div"); box.className="rkchart";
+  const mk=(tag,attrs,cls)=>{ const e=document.createElementNS(SVGNS,tag); for(const k in attrs) e.setAttribute(k,attrs[k]); if(cls) e.setAttribute("class",cls); return e; };
+  const P=chartPlan(series, metric, W, H, {l:metric==="rank"?38:44, r:many&&!phone?128:12, t:28, b:26});
+  const svg=mk("svg",{viewBox:`0 0 ${W} ${H}`,role:"img","aria-label":`${series.map(s=>s.name).join(", ")}: ${metric==="rank"?"ranking":"points"} over time`},"chart");
+  const text=(x,y,t,at,cls)=>{ const e=mk("text",{x,y,"text-anchor":at,style:`font-size:${fs}px`},cls||"cLabel"); e.textContent=t; svg.appendChild(e); return e; };
+  if(!P){ text(W/2,H/2,series.some(s=>s.data.length)?"Only one list so far":"Nothing to plot yet","middle"); box.appendChild(svg); return box; }
+  const colour=s=>SERIES_COLOURS[series.indexOf(s)%SERIES_COLOURS.length], say=v=>P.isRank?"#"+v:Number(v).toLocaleString();
+  if(many){ const lg=document.createElement("div"); lg.className="rkleg"; P.live.forEach(s=>{ const i=document.createElement("span"), d=document.createElement("i"); d.style.background=colour(s); i.append(d,s.name); lg.appendChild(i); }); box.appendChild(lg); }
+  const right=W-(many&&!phone?128:12);
+  P.ticks.forEach(v=>{ svg.appendChild(mk("line",{x1:P.isRank?38:44,x2:right,y1:P.y(v),y2:P.y(v)},"cGrid")); text((P.isRank?38:44)-7,P.y(v)+4,P.isRank?"#"+v:v>=10000?v/1000+"K":v.toLocaleString(),"end"); });
+  chartThin(P.foot, phone?44:52).forEach(([x,t])=>text(x,H-8,t,x>W-18?"end":"middle"));
+  P.live.forEach(s=>{
+    P.runs(s).forEach(run=>{
+      if(run.length===1){ const c=mk("circle",{cx:P.x(run[0].date),cy:P.y(run[0][metric]),r:2}); c.style.fill=colour(s); svg.appendChild(c); return; }
+      const p=mk("path",{d:run.map((d,i)=>(i?"L":"M")+P.x(d.date).toFixed(1)+" "+P.y(d[metric]).toFixed(1)).join(" "),fill:"none"},"cLine"); p.style.stroke=colour(s); svg.appendChild(p); });
+    if(many) return;
+    const b=P.best(s), bx=P.x(b.date), by=P.y(b[metric]), c=mk("circle",{cx:bx,cy:by,r:4.5}); c.style.cssText=`fill:var(--court);stroke:${colour(s)};stroke-width:2.5`; svg.appendChild(c);
+    const t=text(bx,by-10,say(b[metric]),bx>right-30?"end":bx<70?"start":"middle","cLabel cBest"); t.style.fontWeight="600"; });
+  /* each line named at its end, pushed apart where two finish close together */
+  if(many && !phone){ const ends=P.live.map(s=>{ const d=s.data[s.data.length-1]; return {s,x:P.x(d.date),y:P.y(d[metric])}; }).sort((a,b)=>a.y-b.y);
+    ends.forEach((e,i)=>{ e.at=Math.max(e.y, i?ends[i-1].at+14:18); }); for(let i=ends.length-1, cap=H-30;i>=0;i--){ ends[i].at=Math.min(ends[i].at,cap); cap=ends[i].at-14; }
+    ends.forEach(e=>{ const c=mk("circle",{cx:e.x,cy:e.y,r:4}); c.style.cssText=`fill:${colour(e.s)};stroke:var(--panel);stroke-width:2`; svg.appendChild(c);
+      const t=text(right+8,e.at+4,e.s.name.length>17?e.s.name.slice(0,16)+"\u2026":e.s.name,"start","cLabel cBest"); t.setAttribute("data-of",e.s.name); }); }
+  /* the list under the finger or pointer */
+  const rule=mk("line",{y1:28,y2:H-26,x1:0,x2:0,visibility:"hidden"},"cRule"), dots=P.live.map(s=>{ const c=mk("circle",{r:4,visibility:"hidden"}); c.style.cssText=`fill:${colour(s)};stroke:var(--panel);stroke-width:2`; return c; });
+  svg.append(rule,...dots);
+  const tip=document.createElement("div"); tip.className="rktip"; tip.hidden=true;
+  const stamps=[...new Set(P.live.flatMap(s=>s.data.filter(d=>d.date).map(d=>+d.date)))].sort((a,b)=>a-b), by=P.live.map(s=>new Map(s.data.map(d=>[+d.date,d])));
+  const show=e=>{ const r=svg.getBoundingClientRect(), px=(e.clientX-r.left)*W/r.width, t=stamps.reduce((m,v)=>Math.abs(P.x(v)-px)<Math.abs(P.x(m)-px)?v:m, stamps[0]), x=P.x(t);
+    rule.setAttribute("x1",x); rule.setAttribute("x2",x); rule.setAttribute("visibility","visible"); let head="";
+    const lines=P.live.map((s,i)=>{ const d=by[i].get(t); dots[i].setAttribute("visibility",d?"visible":"hidden"); if(d){ head=histLabel(d); dots[i].setAttribute("cx",x); dots[i].setAttribute("cy",P.y(d[metric])); }
+      return `<div>${many?`<i style="background:${colour(s)}"></i>${esc(s.name)} `:""}${d?`<b>#${esc(d.rank)}</b> ${esc(Number(d.points).toLocaleString())} pts`:"not ranked"}</div>`; });
+    tip.innerHTML=`<span>${esc(head)}</span>${lines.join("")}`; tip.hidden=false; const at=x/W*r.width; tip.style.left=Math.max(0,Math.min(r.width-tip.offsetWidth, at+(at>r.width/2?-tip.offsetWidth-12:12)))+"px"; };
+  const hide=()=>{ tip.hidden=true; rule.setAttribute("visibility","hidden"); dots.forEach(c=>c.setAttribute("visibility","hidden")); };
+  svg.addEventListener("pointermove",show); svg.addEventListener("pointerdown",show); svg.addEventListener("pointerleave",hide);
+  const plot=document.createElement("div"); plot.className="rkplot"; plot.append(svg,tip); box.appendChild(plot);
+  rankCss(); return box;
 }
-
-/* ------------------------------------------------------------------
-   COLUMNS
-   ------------------------------------------------------------------ */
-const RANK_COLS = [
-  {k:"rank",h:"Rank",cls:"num"}, {k:"prev",h:"Prev",cls:"num"},
-  {k:"move",h:"Move",render:r=>moveCell(r.prev===""||r.prev==null?null:r.prev-r.rank, r.prev),
-    csv:r=>(r.prev===""?"new":r.prev-r.rank)},
-  {k:"name",h:"Player",csv:r=>canonName(r.name)},
-  {k:"country",h:"Country",cls:"ctry"},
-  {k:"points",h:"Points",cls:"num",desc:true},
-  {k:"events",h:"# Trn",cls:"num"}
-];
-const HIST_COLS = [
-  {k:"week",h:"Week"}, {k:"season",h:"Season",cls:"mono"},
-  {k:"rank",h:"Ranking",cls:"num"}, {k:"points",h:"Points",cls:"num"},
-  {k:"move",h:"Change",render:r=>moveCell(r.move,1), csv:r=>r.move??""}
-];
-function moveCell(d, prev){
-  if(prev===""||prev==null) return '<span class="dim">new</span>';
-  if(d===null||d===undefined) return '<span class="dim">\u2014</span>';
-  if(d>0) return `<span style="color:var(--ball)">\u25B2 ${d}</span>`;
-  if(d<0) return `<span style="color:var(--warn)">\u25BC ${-d}</span>`;
-  return '<span class="dim">\u2014</span>';
-}
-
-/* ------------------------------------------------------------------
-   VIEW STATE
-   ------------------------------------------------------------------ */
-const RANK_UI = {
-  Singles:{mount:"rankMount",  sub:"list", season:"", week:null, q:"", player:null,
-           metric:"rank", pSeason:"", cmpA:"", cmpB:"", sort:{k:"rank",dir:1}},
-  Doubles:{mount:"drankMount", sub:"list", season:"", week:null, q:"", player:null,
-           metric:"rank", pSeason:"", cmpA:"", cmpB:"", sort:{k:"rank",dir:1}}
-};
-
-function renderRankings(){ ["Singles","Doubles"].forEach(renderTour); }
-
-function renderTour(tour){
-  const st = RANK_UI[tour], mount = $(st.mount);
-  if(!mount) return;
-  const weeks = tourWeeks(tour);
-  mount.innerHTML = "";
-
-  if(!weeks.length){
-    mount.innerHTML = `<div class="empty"><strong>No ${tour.toLowerCase()} rankings yet</strong>
-      ${EDIT ? `Paste a ranking list on the Add data tab and set its tour to ${tour}.`
-             : "Nothing has been published here yet."}</div>`;
-    return;
-  }
-
-  // sub-navigation
-  const subs = [["list","Week list"],["records","No. 1s & top 10"],
-                ["yearend","Year-end"],["movers","Movers"],["compare","Compare"]];
-  const nav = document.createElement("div"); nav.className="subnav";
-  subs.forEach(([k,label])=>{
-    const b=document.createElement("button");
-    b.textContent=label; b.setAttribute("aria-pressed", String(st.sub===k && !st.player));
-    b.addEventListener("click",()=>{ st.sub=k; st.player=null; renderTour(tour); });
-    nav.appendChild(b);
-  });
-  mount.appendChild(nav);
-
-  if(st.player)              renderHistoryPanel(tour, mount);
-  else if(st.sub==="records") renderRankRecords(tour, mount);
-  else if(st.sub==="yearend") renderYearEnd(tour, mount);
-  else if(st.sub==="movers")  renderMovers(tour, mount);
-  else if(st.sub==="compare") renderCompare(tour, mount);
-  else                        renderWeekPanel(tour, mount);
+/* the same chart as a picture */
+function chartPicture(o){
+  const H=520, many=o.series.length>1, F=PIC.mono(22);
+  return picSheet({eyebrow:o.eyebrow, title:o.title, sub:o.sub, titleSize:92, height:H+(many?56:0), body:(c,x,top,inner)=>{
+    if(many){ let at=x; o.series.forEach((s,i)=>{ c.fillStyle=SERIES_INK[i%4]; c.fillRect(at,top+6,28,8); at+=40+picText(c,s.name,at+40,top+19,{font:PIC.sans(27)})+40; }); top+=56; }
+    const P=chartPlan(o.series,o.metric,inner,H,{l:86,r:14,t:48,b:52}); if(!P) return;
+    P.ticks.forEach(v=>{ picLine(c,x+86,top+P.y(v),x+inner-14,top+P.y(v),PIC.rule); picText(c,P.isRank?"#"+v:v.toLocaleString(),x+72,top+P.y(v)+8,{font:F,color:PIC.slate,align:"right"}); });
+    chartThin(P.foot,92).forEach(([fx,t])=>picText(c,t,x+fx,top+H-8,{font:F,color:PIC.slate,align:"center"}));
+    P.live.forEach(s=>{ const ink=SERIES_INK[o.series.indexOf(s)%4]; c.strokeStyle=ink; c.lineWidth=4; c.lineJoin=c.lineCap="round";
+      P.runs(s).forEach(run=>{ c.beginPath(); run.forEach((d,i)=>{ const X=x+P.x(d.date), Y=top+P.y(d[o.metric]); i?c.lineTo(X,Y):c.moveTo(X,Y); }); if(run.length===1) c.lineTo(x+P.x(run[0].date)+.1,top+P.y(run[0][o.metric])); c.stroke(); });
+      if(!many){ const b=P.best(s), X=x+P.x(b.date), Y=top+P.y(b[o.metric]); c.beginPath(); c.arc(X,Y,9,0,7); c.fillStyle=PIC.court; c.fill(); c.lineWidth=5; c.stroke();
+        picText(c,P.isRank?"#"+b.rank:Number(b.points).toLocaleString(),X,Y-20,{font:PIC.mono(26,600),align:X>x+inner-60?"right":X<x+150?"left":"center"}); } });
+  }});
 }
 
 /* helper: a labelled control block */
@@ -2789,7 +2893,8 @@ function tableOf(cols, rows, opts){
       if(o.sort.k===c.k) th.classList.add("sorted");
       th.addEventListener("click",()=>o.onSort(c));
     } else { th.className="nosort"; th.textContent=c.h; }
-    if(c.cls==="num") th.style.textAlign="right";
+    if(/\bnum\b/.test(c.cls||"")) th.style.textAlign="right";
+    if(/\bwide\b/.test(c.cls||"")) th.classList.add("wide");
     htr.appendChild(th);
   });
   thead.appendChild(htr); tbl.appendChild(thead);
@@ -2817,576 +2922,541 @@ function tableOf(cols, rows, opts){
   return wrap;
 }
 
-/* ---------------- week list ---------------- */
-function renderWeekPanel(tour, mount){
-  const st=RANK_UI[tour];
-  const seasons=tourSeasons(tour);
-  if(seasons.length && !seasons.includes(st.season)) st.season = seasons[0];
-  let weeks = tourWeeks(tour).filter(w=>!st.season || w.season===st.season);
-  if(!weeks.length) weeks = tourWeeks(tour);
-  if(!weeks.some(w=>weekId(w)===st.week)) st.week = weekId(weeks[weeks.length-1]);
-  const week = weeks.find(w=>weekId(w)===st.week) || weeks[weeks.length-1];
+/* ------------------------------------------------------------------
+   THE RANKINGS PAGES
+   Singles and Doubles are the same page twice. Four views (a list, the
+   no. 1s and top 10, year-end, compare) and one player's history, each
+   with its own address:
+     #rankings, #rankings/2026-03-30, #rankings/no1, #rankings/year-end/2015,
+     #rankings/compare/Snowwy/Jaker, #rank/Singles/Snowwy   (#drankings for doubles)
+   ------------------------------------------------------------------ */
+const RANK_START = () => ({sub:"list", season:"", week:null, q:"", player:null, metric:"rank", pSeason:"", cmp:[], ye:"", want:"", sort:{k:"rank",dir:1}, all:false, open:new Set()});
+const RANK_UI = {
+  Singles:{mount:"rankMount",  view:"rankings",  ...RANK_START()},
+  Doubles:{mount:"drankMount", view:"drankings", ...RANK_START()}
+};
+const RANK_VIEWS = [["list","Rankings"],["records","No. 1s & top 10"],["yearend","Year-end"],["compare","Compare"]];
+const RANK_ADDR = {records:"no1", yearend:"year-end", compare:"compare"};
+const rankTourOf = view => view==="drankings" ? "Doubles" : "Singles";
 
-  const bar=document.createElement("div"); bar.className="controls";
-  if(seasons.length>1)
-    bar.appendChild(field("Season", selectOf(seasons.map(s=>[s,s]), st.season,
-      v=>{ st.season=v; st.week=null; renderTour(tour); }), "xs"));
-  bar.appendChild(field("Week", selectOf(
-    weeks.slice().reverse().map(w=>[weekId(w), weekLabel(w)]), st.week,
-    v=>{ st.week=v; renderTour(tour); }), "md"));
-  const inp=document.createElement("input");
-  inp.type="text"; inp.placeholder="Player or country\u2026"; inp.value=st.q;
-  inp.addEventListener("input",()=>{ st.q=inp.value; renderTour(tour);
-    const el=$(st.mount).querySelector(".controls input");
-    if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } });
-  bar.appendChild(field("Search", inp, "grow"));
-  const dl=document.createElement("button"); dl.className="btn"; dl.textContent="Download CSV";
-  bar.appendChild(field("", dl));
-  mount.appendChild(bar);
-  if(week && week.est){
-    const en=document.createElement("p"); en.className="hint"; en.textContent=estNote(week);
-    mount.appendChild(en);
+/* One tour's lists: where everybody stood in each, and the first and last list
+   they were in. Worked out once and kept until the data changes. */
+let RK_IX = {};
+function rankIx(tour){
+  const was=RK_IX[tour]; if(was && was.n===WEEKS.length) return was;
+  const ws=tourWeeks(tour), first=new Map(), last=new Map(), at=new Map(), pos=ws.map((w,i)=>{ at.set(weekId(w),i); const m=new Map();
+    (w.list||[]).forEach(r=>{ const k=keyOf(r.name); if(m.has(k)) return; m.set(k,r); if(!first.has(k)) first.set(k,i); last.set(k,i); }); return m; });
+  return (RK_IX[tour]={n:WEEKS.length, ws, span:weekSpans(ws), pos, at, first, last, follow:new Map(), best:{i:-1}, tally:null});
+}
+const rankBlank = v => v==="" || v==null;
+/* Does this list's own "previous" column agree with the list before it here?
+   Where it doesn't, a list between the two isn't on the site. */
+function rankFollows(ix, i){
+  if(i<1) return false;
+  if(!ix.follow.has(i)){ let n=0, ok=0; ix.pos[i].forEach((r,k)=>{ if(rankBlank(r.prev)) return; n++; const p=ix.pos[i-1].get(k); if(p && Number(p.rank)===Number(r.prev)) ok++; }); ix.follow.set(i, n>0 && ok/n>=.6); }
+  return ix.follow.get(i);
+}
+/* everybody's best rank in the lists before this one */
+function rankBestBefore(ix, i){
+  if(ix.best.i!==i){ const m=new Map(); for(let j=0;j<i;j++) ix.pos[j].forEach((r,k)=>{ if(!(m.get(k)<=r.rank)) m.set(k,r.rank); }); ix.best={i,m}; }
+  return ix.best.m;
+}
+/* The rankings' own year is over once a list has come out after its last
+   tournament, or the next season has one. */
+function rankYearOver(tour, season){
+  const ws=rankIx(tour).ws, newest=ws.length ? ws[ws.length-1] : null; if(!newest || newest.season>season) return true;
+  const ends=CALENDAR.filter(c=>c.season===season && c.date).map(eventEnds).sort(), end=ends[ends.length-1];
+  return !!(end && newest.date && isoOf(newest.date)>=end);
+}
+
+/* ---- addresses ---- */
+function rankHash(tour, full){
+  const st=RANK_UI[tour], ws=rankIx(tour).ws;
+  if(st.player) return `rank/${tour}/${enc(st.player)}`;
+  if(st.sub==="list"){ if(st.want) return `${st.view}/${st.want}${st.q.trim()?"/"+enc(st.q.trim()):""}`; const i=rankIx(tour).at.get(st.week), w=ws[i]; if(!w || (!full && i===ws.length-1 && !st.q.trim())) return st.view;
+    return `${st.view}/${w.date?isoOf(w.date):enc(w.name+" "+w.season)}${st.q.trim()?"/"+enc(st.q.trim()):""}`; }
+  const more=st.sub==="yearend" && st.ye ? [st.ye] : st.sub==="compare" ? st.cmp.map(enc) : [];
+  return [st.view, RANK_ADDR[st.sub], ...more].join("/");
+}
+function rankFromHash(tour, parts){
+  const st=RANK_UI[tour], [a,b]=parts; Object.assign(st, {player:null, pSeason:"", q:"", week:null, season:"", sub:"list", all:false, want:""});
+  if(!a) return;
+  const sub=Object.keys(RANK_ADDR).find(k=>RANK_ADDR[k]===a);
+  if(sub){ st.sub=sub; if(sub==="yearend") st.ye=b||""; if(sub==="compare") st.cmp=parts.slice(1).filter(Boolean).slice(0,4).map(canonName); return; }
+  if(/^\d{4}-\d\d-\d\d$/.test(a)) st.want=a;                 // found when the list is drawn: older ones load last
+  st.q=b||"";
+}
+/* a step the browser's Back button can take back */
+function rankGo(tour, to, other){
+  const from=RANK_UI[tour], st=RANK_UI[other||tour]; Object.assign(st, to);
+  setHash(rankHash(other||tour));
+  if(other){ openView(st.view); return; }
+  renderTour(tour); const m=$(from.mount); if(m && m.getBoundingClientRect().top<0) scrollTo(0, m.getBoundingClientRect().top+scrollY-8);
+}
+
+function rankCss(){
+  if($("rankCss")) return;
+  const st=document.createElement("style"); st.id="rankCss";
+  st.textContent=`
+.rkgrid{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(270px,1fr);gap:26px 38px;align-items:start}
+.rkgrid table{font-size:13.5px}
+.rkgrid tbody td{padding:7px 10px}
+.rkgrid thead th{padding:9px 10px 7px}
+.rkside h4{margin:0 0 2px;font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:19px;text-transform:uppercase;letter-spacing:.03em}
+.rkside .hint{margin:0}
+.rkhigh{margin-left:8px;font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ball);white-space:nowrap}
+.rkup{color:var(--ball)} .rkdn{color:var(--warn)}
+.rklist td.rkno{font-weight:600}
+.rklist small{display:none}
+.rkstep{display:flex;gap:8px}
+.rkstep .btn{padding-left:11px;padding-right:11px}
+.rkfoot{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:14px 0 0;font-size:12px;color:var(--slate)}
+.rkhead{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin:2px 0 2px}
+.rkhead h3{margin:0 !important}
+.rkhead .btn{margin-left:4px}
+.rkctl{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:20px 0 10px}
+.rkctl .subnav{margin:0}
+.rkctl select{width:auto;background:var(--panel);color:var(--line);border:1px solid var(--rule-strong);padding:6px 9px;font-family:"IBM Plex Mono",monospace;font-size:12px}
+.rkplot{position:relative;touch-action:pan-y}
+.rkleg{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 8px 4px;font-size:12.5px;color:var(--line)}
+.rkleg i,.rktip i,.rkkey{display:inline-block;width:14px;height:4px;border-radius:2px;margin-right:7px;vertical-align:middle}
+.rktip{position:absolute;top:6px;pointer-events:none;background:var(--court);border:1px solid var(--rule-strong);padding:7px 10px;font-size:12px;line-height:1.55;white-space:nowrap;z-index:2}
+.rktip span{display:block;color:var(--slate);font-size:11px}
+.cRule{stroke:var(--rule-strong);stroke-width:1}
+.cLabel.cBest{fill:var(--line)}
+.rktime{margin:6px 0 4px}
+.rkyr{display:grid;grid-template-columns:44px minmax(0,1fr);align-items:center;gap:8px;margin:0 0 3px}
+.rkyr>span{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--slate)}
+.rkbar{position:relative;height:24px;background:rgba(232,239,234,.03)}
+.rkseg{position:absolute;top:0;bottom:0;border:0;padding:0 5px;margin:0;font:500 11.5px "IBM Plex Sans",system-ui,sans-serif;line-height:24px;text-align:left;white-space:nowrap;overflow:hidden;
+  color:var(--line);background:#24394A;cursor:pointer;border-right:2px solid var(--court);box-sizing:border-box}
+.rkseg.alt{background:#1B2D3B}
+.rkseg.top{color:#0B1620;font-weight:600}
+.rkseg:hover,.rkseg[aria-pressed=true]{outline:2px solid var(--line);outline-offset:-2px;z-index:2}
+.rkseg:focus-visible{outline:2px solid var(--ball);z-index:3}
+.rksay{min-height:20px;margin:8px 0 0;font-size:13px;color:var(--slate)}
+.rkmon{display:flex;justify-content:space-between;margin:0 0 6px 52px;font-family:"IBM Plex Mono",monospace;font-size:10px;color:var(--slate)}
+.rkse td{vertical-align:middle}
+.rkse button.rkopen{background:none;border:0;padding:0;font:inherit;color:var(--line);cursor:pointer}
+.rkse button.rkopen::before{content:"\\25B8";display:inline-block;width:16px;color:var(--slate)}
+.rkse button.rkopen[aria-expanded=true]::before{content:"\\25BE";color:var(--ball)}
+.rkse tr.rkdet>td{padding:0 0 14px 24px;background:rgba(232,239,234,.02)}
+.rkse tr.rkdet thead th{position:static}
+.rkchips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px}
+.rkchip{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--rule-strong);padding:5px 6px 5px 10px;font-size:13px}
+.rkchip button{background:none;border:0;color:var(--slate);font-size:16px;line-height:1;padding:2px 6px;cursor:pointer}
+.rkchip button:hover{color:var(--ball)}
+.rkye3 td{white-space:normal}
+.rkshow{display:none}
+@media(max-width:1000px){ .rkgrid{grid-template-columns:minmax(0,1fr)} .rkside{order:-1}
+  .rkside:not(.open) .rkrest{display:none} .rkshow{display:inline-block;margin-top:12px} .rkside.open .rkshow{display:none} }
+@media(max-width:700px){
+  .rkp{display:none !important}
+  .rklist small{display:block;font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--slate);line-height:1.5;white-space:nowrap}
+  .rkgrid tbody td,.rkgrid thead th{padding-left:0;padding-right:12px}
+  .rkgrid tbody td:last-child,.rkgrid thead th:last-child{padding-right:0}
+  .rklist td{vertical-align:top}
+  .rklist td.rknm{width:99%;white-space:normal;overflow-wrap:anywhere}
+  .rkhigh{display:block;margin:2px 0 0}
+  .rkweek .xs{width:88px}
+  .rkweek .md{flex:1;min-width:0;width:auto}
+  .rkweek .grow{flex:1 1 100%}
+  .rkwrap{white-space:normal !important}
+  .rkse td,.rkse th{padding-left:0 !important;padding-right:10px !important}
+  .rkse tr.rkdet>td{padding-left:16px}
+  .rkbar,.rkseg{height:22px} .rkseg{line-height:22px;font-size:10.5px;padding:0 4px}
+  .rktip{font-size:11.5px}
+  .rkye3 table{table-layout:fixed} .rkye3 th:first-child{width:46px}
+  .rkye3 td,.rkye3 th{padding-left:0 !important;padding-right:6px !important;vertical-align:top;overflow-wrap:anywhere}
+  .rkye3 td{font-size:11.5px} .rkye3 .sskind{display:block;margin-left:0}
+  .rkye3 .linkish{text-align:left}
+  .rkcmp td,.rkcmp th{padding-left:0;padding-right:9px}
+  #rankMount .reccard td,#rankMount .reccard th,#drankMount .reccard td,#drankMount .reccard th{padding-left:4px;padding-right:5px}
+}
+`;
+  document.head.appendChild(st);
+}
+
+/* ---- the page ---- */
+function renderRankings(){ ["Singles","Doubles"].forEach(renderTour); }
+
+function renderTour(tour){
+  const st=RANK_UI[tour], mount=$(st.mount); if(!mount || !viewOn("v-"+st.view)) return;
+  const weeks=tourWeeks(tour);
+  if(!weeks.length){
+    mount.innerHTML=`<div class="empty"><strong>${LOADING?"Loading\u2026":`No ${tour.toLowerCase()} rankings yet`}</strong>
+      ${LOADING?"":EDIT?`Paste a ranking list on the Add data tab and set its tour to ${tour}.`:"Nothing has been published here yet."}</div>`;
+    return;
   }
+  recCss(); tabCss(); seasonCss(); rankCss();
+  const typing=document.activeElement && mount.contains(document.activeElement) && document.activeElement.id ? [document.activeElement.id, document.activeElement.selectionStart] : null;
+  mount.innerHTML="";
+  const top=document.createElement("div"); top.className="rectop";
+  const nav=document.createElement("div"); nav.className="subnav";
+  /* the other tour, at the same view, list, season or player */
+  ["Singles","Doubles"].forEach(t=>{ const b=document.createElement("button"); b.type="button"; b.textContent=t; b.setAttribute("aria-pressed",String(t===tour));
+    b.addEventListener("click",()=>{ if(t===tour) return; const w=rankIx(tour).ws[rankIx(tour).at.get(st.week)], same=w && w.date && w!==latestWeek(tour) ? tourWeeks(t).filter(x=>x.date && x.date<=w.date).pop() : null;
+      rankGo(tour, {sub:st.sub, player:st.player, week:same?weekId(same):null, want:"", season:"", q:st.q, ye:st.ye, cmp:st.cmp.slice(), metric:st.metric, pSeason:"", all:false}, t); }); nav.appendChild(b); });
+  const tools=document.createElement("div"); tools.className="ttools"; top.append(nav,tools); mount.appendChild(top);
+  const bar=document.createElement("div"); bar.className="recbar"; bar.setAttribute("role","group"); bar.setAttribute("aria-label","Parts of the rankings");
+  RANK_VIEWS.forEach(([k,label])=>{ const b=document.createElement("button"); b.type="button"; b.textContent=label; b.setAttribute("aria-pressed",String(!st.player && st.sub===k));
+    b.addEventListener("click",()=>rankGo(tour,{sub:k, player:null, pSeason:"", ...(k==="list"?{week:null,want:"",season:"",q:"",all:false}:{})})); bar.appendChild(b); });
+  mount.appendChild(bar);
+  const body=document.createElement("div"); mount.appendChild(body); if(OLDER && (st.player || st.sub!=="list")) rkNote(body,"Loading the older lists\u2026");
+  const page=st.player ? rankPlayer(tour,body) : st.sub==="records" ? rankTop(tour,body) : st.sub==="yearend" ? rankYears(tour,body) : st.sub==="compare" ? rankCompare(tour,body) : rankList(tour,body);
 
-  const q=st.q.trim().toLowerCase();
-  let rows=(week?week.list:[]).filter(r=>!q||hay(canonName(r.name),r.country).includes(q));
-  dl.addEventListener("click",()=>downloadCsv(RANK_COLS, rows,
-    `${tour.toLowerCase()}-rankings-${weekLabel(week).replace(/\s+/g,"-")}.csv`));
+  const link=document.createElement("button"); link.type="button"; link.className="btn sm"; link.textContent="Copy link";
+  link.addEventListener("click",()=>copyText(siteLink(rankHash(tour,true))).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ link.textContent="Copy link"; },1800)));
+  tools.append(link);
+  if(page.post) tools.append(mtfButton(page.post));
+  if(page.pic) tools.append(pictureButton(page.pic));
+  if(page.csv){ const b=document.createElement("button"); b.type="button"; b.className="btn sm"; b.textContent="Download CSV"; b.addEventListener("click",page.csv); tools.append(b); }
+  const how=document.createElement("p"); how.className="hint"; how.style.marginTop="22px"; how.append("How points and lists work: "); const hb=document.createElement("button"); hb.type="button"; hb.className="linkish"; hb.textContent="the ranking rules"; hb.addEventListener("click",()=>showGame("rules","rankings")); how.append(hb,"."); mount.appendChild(how);
+  if(typing){ const e=$(typing[0]); if(e){ e.focus(); try{ e.setSelectionRange(typing[1],typing[1]); }catch(x){} } }
+  rankAddress(tour);
+}
+function rankAddress(tour){
+  if(EDIT || !["rankings","drankings","rank"].includes(location.hash.slice(1).split("/")[0])) return;
+  const h="#"+rankHash(tour); if(location.hash!==h) try{ history.replaceState(history.state,"",h); }catch(e){}      // no extra step for the back button
+}
 
-  const {k,dir}=st.sort;
-  rows=rows.slice().sort((a,b)=>{
-    const x=a[k], y=b[k], nx=parseFloat(x), ny=parseFloat(y);
-    if(!isNaN(nx)&&!isNaN(ny)) return (nx-ny)*dir;
-    return String(x??"").toLowerCase().localeCompare(String(y??"").toLowerCase())*dir;
-  });
+/* ---- small parts ---- */
+const rkEl = (tag,cls,...kids) => { const e=document.createElement(tag); if(cls) e.className=cls; e.append(...kids.filter(k=>k!=null)); return e; };
+function rkWho(tour, name, label){ const b=rkEl("button","linkish",label||canonName(name)); b.type="button"; b.addEventListener("click",()=>rankGo(tour,{player:canonName(name),pSeason:""})); return b; }
+const rkSigned = n => n>0 ? "+"+n.toLocaleString() : n<0 ? "\u2212"+(-n).toLocaleString() : "0";
+const rkWeeks = n => `${n.toLocaleString()} week${n===1?"":"s"}`;
+function rkTiles(mount, list){ const g=rkEl("div","statgrid"); list.filter(Boolean).forEach(([k,v,note])=>{ const c=rkEl("div","stat"); c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(note||"")}</span>`; g.appendChild(c); }); mount.appendChild(g); return g; }
+const rkNote = (mount, text) => { const p=rkEl("p","hint",text); p.style.margin="0 0 12px"; mount.appendChild(p); return p; };
 
-  mount.appendChild(tableOf(RANK_COLS, rows, {
-    sort:st.sort,
-    onSort:c=>{ st.sort={k:c.k, dir: st.sort.k===c.k ? -st.sort.dir : (c.desc?-1:1)}; renderTour(tour); },
-    onPlayer:n=>{ st.player=n; renderTour(tour); }
-  }));
-  const hint=document.createElement("p"); hint.className="hint";
-  hint.textContent = rows.length ? "Click a player to see their ranking history."
-                                 : "Nothing matches that search.";
-  mount.appendChild(hint);
+/* A table in a card with its own ways to pass it on, cut to the first ten. */
+function rkCard(tour, grid, o){
+  if(!o.rows.length) return;
+  const st=RANK_UI[tour], id=o.title, top=o.top||10, card=rkEl("div","reccard"), head=rkEl("div","rh"), h=rkEl("h4","",o.title), body=rkEl("div",""); let rows=o.rows, cols=o.cols;
+  if(o.by){ const rk=recRanks({by:o.by, rows}); rows=rows.map((r,i)=>({...r,_rk:rk[i]})); cols=[{k:"_rk",h:"#",cls:"num rk"}, ...cols.map(c=>c.k===o.by[0]?{...c,cls:(c.cls||"")+" rv"}:c)]; }
+  const n=()=>st.open.has(id)?rows.length:Math.min(top,rows.length);
+  const draw=()=>{ const shown=rows.slice(0,n()), t=tableOf(cols,shown); if(cols[0].h==="#") t.querySelector("th").classList.add("rkh"); cols.forEach((c,i)=>{ if(/\brkp\b/.test(c.cls||"")) t.querySelectorAll("th")[i].classList.add("rkp"); });
+    [...t.querySelectorAll("tbody tr")].forEach((tr,i)=>{ if(shown[i]._rk===1) tr.classList.add("rec1"); }); body.replaceChildren(t); };
+  head.appendChild(h); const btn=(t,go)=>{ const b=rkEl("button","",t); b.type="button"; b.addEventListener("click",()=>go(b)); head.appendChild(b); return b; };
+  if(rows.length>top){ const say=()=>st.open.has(id)?"First "+top:"All "+rows.length.toLocaleString(); btn(say(),b=>{ st.open.has(id)?st.open.delete(id):st.open.add(id); b.textContent=say(); draw(); }); }
+  const what=`${o.title} (${tour.toLowerCase()} rankings)`;
+  head.appendChild(mtfButton(()=>mtfTable(what, cols, rows.slice(0,Math.min(n(),50)), siteLink(rankHash(tour))),"Copy for MTF",""));
+  head.appendChild(pictureButton(()=>({title:o.title, file:[tour,"rankings",o.title], make:()=>tablePicture(`${tour} rankings`, o.title, o.hint||"", body.querySelector("table"))}),"Picture",""));
+  btn("CSV",()=>downloadCsv([...cols.map(c=>c.k==="_rk"?{...c,h:"Rank"}:c), ...(o.extra||[])], rows, recSlug(`${tour} ${o.title}`)+".csv"));
+  card.appendChild(head); if(o.hint) card.appendChild(rkEl("p","rnote",o.hint)); draw(); card.appendChild(body); grid.appendChild(card);
+}
+
+/* ---------------- one list, and what changed in it ---------------- */
+function rankRows(tour, i){
+  const ix=rankIx(tour), w=ix.ws[i], best=rankBestBefore(ix,i), ok=rankFollows(ix,i), old=i?ix.pos[i-1]:null;
+  return (w.list||[]).map(r=>{ const k=keyOf(r.name), was=best.get(k), p=ok?old.get(k):null, none=rankBlank(r.prev);
+    return {k, raw:r.name, rank:Number(r.rank), prev:none?null:Number(r.prev), move:none?null:r.prev-r.rank, fresh:none && i>0 ? (ix.first.get(k)===i?"new":"back") : "", name:canonName(r.name), country:r.country||canonCountry(r.name)||"",
+      points:Number(r.points), gain:p?r.points-p.points:null, events:r.events, best:Math.min(was||9999,r.rank), was:was||null, high:!!was && r.rank<was}; });
+}
+const rkMove = r => r.move==null ? `<span class="dim">${r.fresh||"\u2014"}</span>` : r.move>0 ? `<span class="rkup">\u25B2 ${r.move}</span>` : r.move<0 ? `<span class="rkdn">\u25BC ${-r.move}</span>` : '<span class="dim">\u2014</span>';
+
+function rankStory(tour, i, rows){
+  if(!i) return [];
+  const ix=rankIx(tour), ok=rankFollows(ix,i), old=ix.pos[i-1], out=[], add=(k,list,say)=>{ if(list.length) out.push({k, lines:list.map(r=>({name:r.name, say:say(r)}))}); };
+  const seen=new Set(), uniq=rows.filter(r=>!seen.has(r.k) && seen.add(r.k)), by=f=>(a,b)=>f(b)-f(a) || a.rank-b.rank;
+  /* how long each no. 1 has been there, this list's week included */
+  const since=k=>{ let n=1; for(let j=i-1;j>=0 && (ix.pos[j].get(k)||{}).rank===1;j--) n+=ix.span[j]; return n; };
+  const ones=uniq.filter(r=>r.rank===1), before=[...old.entries()].filter(([,r])=>r.rank===1).map(([k])=>k);
+  add("No. 1", ones, r=>before.includes(r.k) ? `stays, ${ordinal(since(r.k))} week` : before.length ? `takes over from ${before.filter(k=>!ones.some(o=>o.k===k)).map(canonName).join(" and ")||"nobody: now level"}` : "");
+  add("Into the top 10", uniq.filter(r=>r.rank<=10 && (r.prev==null||r.prev>10)), r=>`#${r.rank}${r.prev?`, from #${r.prev}`:""}`);
+  if(ok) add("Out of the top 10", [...old.entries()].filter(([k,r])=>r.rank<=10 && !((ix.pos[i].get(k)||{rank:999}).rank<=10)).map(([k,r])=>({name:canonName(k), k, rank:r.rank})), r=>{ const n=ix.pos[i].get(r.k); return n?`now #${n.rank}`:"no longer ranked"; });
+  add("Career highs", uniq.filter(r=>r.high).sort((a,b)=>a.rank-b.rank), r=>`#${r.rank}, best was #${r.was}`);
+  if(ok) add("Most points gained", uniq.filter(r=>r.gain>0).sort(by(r=>r.gain)).slice(0,15), r=>`${rkSigned(r.gain)}, #${r.rank}`);
+  add("Biggest climbs", uniq.filter(r=>r.move>0).sort(by(r=>r.move)).slice(0,15), r=>`\u25B2 ${r.move} to #${r.rank}`);
+  add("Biggest falls", uniq.filter(r=>r.move<0).sort(by(r=>-r.move)).slice(0,15), r=>`\u25BC ${-r.move} to #${r.rank}`);
+  add("New to the rankings", uniq.filter(r=>r.fresh==="new"), r=>`#${r.rank}`);
+  add("Back in the rankings", uniq.filter(r=>r.fresh==="back"), r=>{ let j=i-1; while(j>=0 && !ix.pos[j].has(r.k)) j--; return `#${r.rank}${j>=0?`, last ranked ${weekLabel(ix.ws[j])}`:""}`; });
+  if(ok) add("No longer ranked", [...old.entries()].filter(([k])=>!ix.pos[i].has(k)).map(([k,r])=>({name:canonName(k), rank:r.rank})), r=>`was #${r.rank}`);
+  return out;
+}
+function rankSide(tour, i, story){
+  const ix=rankIx(tour), side=rkEl("div","rkside"); if(!i) return side;
+  side.append(rkEl("h4","","What changed"), rkEl("p","hint", rankFollows(ix,i) ? `Since the list of ${weekLabel(ix.ws[i-1])}.` : "The list posted just before this one isn\u2019t on the site, so the moves are the ones posted with it, and points gained is left out."));
+  const dl=rkEl("dl","ssstory");
+  story.forEach((it,at)=>{ const dd=rkEl("dd",at>2?"rkrest":""), show=n=>{ dd.replaceChildren(); it.lines.slice(0,n).forEach(l=>dd.append(rkEl("div","",rkWho(tour,l.name)," ",rkEl("span","dim",l.say)))); const left=it.lines.length-n;
+      if(left>0){ const b=rkEl("button","ssmore",`and ${left} more`); b.type="button"; b.addEventListener("click",()=>show(it.lines.length)); dd.append(b); } };
+    show(it.lines.length>5?4:it.lines.length); dl.append(rkEl("dt",at>2?"rkrest":"",it.k), dd); });
+  side.appendChild(dl);
+  if(story.length>3){ const b=rkEl("button","btn sm rkshow","More changes: "+story.slice(3).map(x=>x.k.toLowerCase()).slice(0,2).join(", ")+(story.length>5?"\u2026":"")); b.type="button"; b.addEventListener("click",()=>side.classList.add("open")); side.appendChild(b); }
+  return side;
+}
+
+/* names old and new, the country's code and name, in any order and without accents */
+function rankFinds(q){
+  const words=mFold(q).split(" ").filter(Boolean);
+  if(!RK_IX.was){ RK_IX.was=new Map(); ALIAS.forEach((to,from)=>{ const k=keyOf(from); RK_IX.was.set(k,(RK_IX.was.get(k)||"")+" "+mFold(from)); }); }
+  return r=>{ if(!words.length) return true;
+    const t=" "+[r.raw,r.name,r.country].map(x=>mFold(x||"")).join(" ")+(RK_IX.was.get(keyOf(r.raw||r.name))||""), land=CAL_LAND[r.country]||[]; return words.every(w=>t.includes(w.length<3?" "+w:w) || (w.length>3 && land.some(l=>l.startsWith(w)))); };
+}
+
+function rankList(tour, mount){
+  const st=RANK_UI[tour], ix=rankIx(tour), ws=ix.ws; let i=ix.at.get(st.week);
+  /* a date with no list of its own opens the one that counted that week */
+  if(st.want){ let j=ws.length-1; while(j>=0 && !(ws[j].date && isoOf(ws[j].date)<=st.want)) j--; if(j<0 && OLDER){ rkNote(mount,"Loading the older lists\u2026"); return {}; } i=Math.max(0,j); st.want=""; }
+  if(i===undefined){ i=ws.length-1; if(st.season) for(let j=ws.length-1;j>=0;j--) if(ws[j].season===st.season){ i=j; break; } }
+  const w=ws[i]; st.week=weekId(w); st.season="";
+  const rows=rankRows(tour,i), story=rankStory(tour,i,rows), ok=rankFollows(ix,i), id=s=>`rk${tour[0]}${s}`;
+  /* which list */
+  const go=j=>{ st.week=weekId(ws[j]); st.want=""; st.all=false; renderTour(tour); };
+  const bar=rkEl("div","controls rkweek"), older=rkEl("button","btn","\u2190"), newer=rkEl("button","btn","\u2192"); older.type=newer.type="button";
+  older.setAttribute("aria-label","The list before"); newer.setAttribute("aria-label","The next list"); older.disabled=!i; newer.disabled=i===ws.length-1; [older,newer].forEach(b=>{ if(b.disabled) b.style.opacity=".35"; });
+  older.addEventListener("click",()=>go(i-1)); newer.addEventListener("click",()=>go(i+1));
+  const seasons=tourSeasons(tour), lists=ws.map((x,j)=>[x,j]).filter(([x])=>x.season===w.season).reverse();
+  bar.append(field("Season", selectOf(seasons.map(s=>[s,s]), w.season, v=>{ let j=ws.length-1; while(j>0 && ws[j].season!==v) j--; go(j); }), "xs"),
+    field("List", selectOf(lists.map(([x,j])=>[String(j), x.name+(x.est?" (est.)":"")]), String(i), v=>go(+v)), "md"), field("", rkEl("div","rkstep",older,newer), "rkarr"));
+  const inp=document.createElement("input"); inp.type="text"; inp.id=id("Q"); inp.autocomplete="off"; inp.spellcheck=false; inp.placeholder="Player or country\u2026"; inp.value=st.q; const f=field("Search",inp,"grow"); f.querySelector("label").htmlFor=inp.id; bar.appendChild(f); mount.appendChild(bar);
+  if(w.est) rkNote(mount, estNote(w)).style.marginTop="12px";
+
+  const grid=rkEl("div","rkgrid"), left=rkEl("div",""); grid.style.marginTop="18px"; grid.append(left, rankSide(tour,i,story)); mount.appendChild(grid);
+  const cols=[{k:"rank",h:"#",cls:"num rkno"}, {k:"move",h:"Move",cls:"rkp",render:rkMove,csv:r=>r.move==null?r.fresh:r.move,desc:true},
+    {k:"name",h:"Player",cls:"rknm",render:r=>{ const s=rkEl("span","",rkWho(tour,r.name)); if(r.high) s.append(rkEl("span","rkhigh","career high")); const m=rkEl("small","",r.country); m.insertAdjacentHTML("beforeend",` &nbsp;${rkMove(r)}`); s.append(m); return s; },csv:r=>r.name},
+    {k:"country",h:"Country",cls:"ctry rkp"}, {k:"points",h:"Points",cls:"num",desc:true,render:r=>{ const s=rkEl("span","",r.points.toLocaleString()); if(r.gain) s.append(rkEl("small","",rkSigned(r.gain))); return s; },csv:r=>r.points},
+    ...(ok ? [{k:"gain",h:"Gained",cls:"num rkp",desc:true,render:r=>r.gain==null?'<span class="dim">\u2014</span>':r.gain?`<span class="${r.gain>0?"rkup":"dim"}">${rkSigned(r.gain)}</span>`:'<span class="dim">0</span>',csv:r=>r.gain??""}] : []),
+    {k:"events",h:"Trn",cls:"num rkp",desc:true}, {k:"best",h:"Career high",cls:"num rkp",render:r=>"#"+r.best,csv:r=>r.best}];
+  const pick=()=>{ const {k,dir}=st.sort, fits=rankFinds(st.q); return rows.filter(fits).sort((a,b)=>{ const x=a[k], y=b[k]; if(x==null||y==null) return (x==null)-(y==null) || a.rank-b.rank;
+    return (typeof x==="number" ? x-y : String(x).localeCompare(String(y)))*dir || a.rank-b.rank; }); };
+  const draw=()=>{
+    const found=pick(), cut=!st.q.trim() && !st.all && found.length>60 ? 50 : found.length, t=tableOf(cols, found.slice(0,cut), {sort:st.sort, onSort:c=>{ st.sort={k:c.k, dir:st.sort.k===c.k?-st.sort.dir:c.desc?-1:1}; draw(); }});
+    t.classList.add("rklist"); cols.forEach((c,n)=>{ if(/\brkp\b/.test(c.cls||"")) t.querySelectorAll("th")[n].classList.add("rkp"); }); const kids=[t], foot=rkEl("div","rkfoot");
+    if(!found.length){ kids.length=0; const e=rkEl("div","empty"); e.innerHTML=`<strong>Nobody in this list for \u201c${esc(st.q.trim())}\u201d</strong>`;
+      const fits=rankFinds(st.q), ever=[...ix.last.entries()].map(([k,j])=>({k,name:canonName(k),country:canonCountry(k)||"",j})).filter(fits).sort((a,b)=>b.j-a.j).slice(0,6);
+      if(ever.length){ e.append("Ranked at another time: "); ever.forEach((r,n)=>e.append(n?", ":"", rkWho(tour,r.name), ` (last ${weekLabel(ws[r.j])})`)); } else e.append(`Nobody by that name has been ranked in ${tour.toLowerCase()}.`); kids.push(e); }
+    if(cut<found.length){ const b=rkEl("button","btn",`Show all ${found.length}`); b.type="button"; b.addEventListener("click",()=>{ st.all=true; draw(); }); foot.append(b, rkEl("span","",`${cut} shown`)); }
+    else if(found.length) foot.append(rkEl("span","",st.q.trim()?`${found.length} of ${rows.length} players`:`${rows.length} players`));
+    if(found.length) foot.append(rkEl("span","","Pick a player for their ranking history.")); kids.push(foot); left.replaceChildren(...kids); };
+  inp.addEventListener("input",()=>{ st.q=inp.value; draw(); rankAddress(tour); }); draw();
+
+  const label=weekLabel(w), post=()=>{ const top=rows.slice().sort((a,b)=>a.rank-b.rank).filter(r=>r.rank<=10);
+    return [bb(`${tour} rankings, ${label}`), ...top.map(r=>`${r.rank} (${r.prev||(r.fresh?"NR":"\u2013")}) ${r.name} (${r.country}) ${r.points.toLocaleString()}`), ...(story.length ? ["", bb("What changed"), ...story.map(it=>`${it.k}: ${it.lines.slice(0,5).map(l=>`${l.name}${l.say?` (${l.say})`:""}`).join(", ")}${it.lines.length>5?` and ${it.lines.length-5} more`:""}`)] : []), "", siteLink(rankHash(tour,true))].join("\n"); };
+  const pic=()=>({title:`${tour} rankings`, file:[tour,"rankings",w.date?isoOf(w.date):label], cut:"10", cuts:[["Top 10","10"],["Top 20","20"],["Top 30","30"]], cutName:c=>"top "+c, make:c=>{
+    const pc=[{k:"rank",h:"#",cls:"num rk"},{k:"move",h:"Move",cls:"mono",render:rkMove},{k:"name",h:"Player"},{k:"country",h:"",cls:"mono rk"},{k:"points",h:"Points",cls:"num",render:r=>r.points.toLocaleString()},...(ok?[{k:"gain",h:"Gained",cls:"num",render:r=>r.gain==null?"\u2014":rkSigned(r.gain)}]:[])];
+    return tablePicture("Tennis Tipping rankings", `${tour} rankings`, label, tableOf(pc, rows.slice().sort((a,b)=>a.rank-b.rank).filter(r=>r.rank<=+(c||10)))); }});
+  return {post, pic, csv:()=>downloadCsv([{k:"rank",h:"Rank"},{h:"Previous",csv:r=>r.prev??""},...cols.slice(1).map(c=>c.k==="best"?{...c,h:"Career high so far"}:c)], pick(), `${tour.toLowerCase()}-rankings-${w.date?isoOf(w.date):recSlug(label)}.csv`)};
 }
 
 /* ------------------------------------------------------------------
    RANKING RECORDS
    Weeks spent at the top and in the top ten, and the run of number ones
-   week by week. Doubles partnerships share a rank, so a week can have
-   more than one holder; every one of them is counted.
+   week by week. Doubles partners share a rank, so a list can have more
+   than one no. 1; every one of them is counted, each for their own time.
+   The Records page reads the same figures.
    ------------------------------------------------------------------ */
 function rankTallies(tour){
-  const ws=tourWeeks(tour);
-  const no1=new Map(), top10=new Map(), firstAt=new Map(), lastAt=new Map();
-  const firstSeen=new Map(), lastSeen=new Map(), bestPts=new Map();
-  const streak=new Map(), bestStreak=new Map(), lastIdx=new Map();
-  const climbs=[];
-  const timeline=[];
-  const span=weekSpans(ws);
-
-  ws.forEach((w,i)=>{
-    const holders=[], wk=span[i], seen=new Set();
-    (w.list||[]).forEach(r=>{
-      const k=keyOf(r.name);
-      /* A player listed twice in one list (a pasted-twice week, or an old
-         name left behind after a rename) counts once, at the first row. */
-      if(seen.has(k)) return;
-      seen.add(k);
-      if(!firstSeen.has(k)) firstSeen.set(k,w);
-      lastSeen.set(k,w);
-
-      const bp=bestPts.get(k);
-      if(!bp || Number(r.points)>bp.points) bestPts.set(k,{points:Number(r.points), week:w, rank:r.rank});
-
-      /* A top-10 run only continues if the player was in the top 10 in the
-         immediately preceding week; missing a week ends it. */
-      if(r.rank<=10){
-        top10.set(k,(top10.get(k)||0)+wk);
-        const run = lastIdx.get(k)===i-1 ? (streak.get(k)||0)+wk : wk;
-        streak.set(k,run); lastIdx.set(k,i);
-        if(run > ((bestStreak.get(k)||{}).weeks||0)) bestStreak.set(k,{weeks:run, to:w});
-      }
-      if(r.rank===1){
-        no1.set(k,(no1.get(k)||0)+wk);
-        if(!firstAt.has(k)) firstAt.set(k,w);
-        lastAt.set(k,w);
-        holders.push(k);
-      }
-      const prev=r.prev;
-      if(prev!=="" && prev!=null){
-        const d=Number(prev)-Number(r.rank);
-        if(d>0) climbs.push({key:k, gain:d, from:Number(prev), to:Number(r.rank), week:w});
-      }
+  const ix=rankIx(tour); if(ix.tally) return ix.tally;
+  const {ws,span}=ix, no1=new Map(), top10=new Map(), firstAt=new Map(), lastAt=new Map(), bestPts=new Map(), bestStreak=new Map(), run=new Map(), climbs=[], said=new Set(), timeline=[];
+  ix.pos.forEach((m,i)=>{
+    const w=ws[i], wk=span[i], holders=[];
+    m.forEach((r,k)=>{
+      const pts=Number(r.points), bp=bestPts.get(k); if(!bp || pts>bp.points) bestPts.set(k,{points:pts, week:w, rank:r.rank});
+      /* a run in the top 10 goes on only from one list to the next */
+      if(r.rank<=10){ top10.set(k,(top10.get(k)||0)+wk); const was=run.get(k), now=was && was.i===i-1 ? {i,weeks:was.weeks+wk} : {i,weeks:wk}; run.set(k,now); if(now.weeks>((bestStreak.get(k)||{}).weeks||0)) bestStreak.set(k,{weeks:now.weeks,to:w}); }
+      if(r.rank===1){ no1.set(k,(no1.get(k)||0)+wk); if(!firstAt.has(k)) firstAt.set(k,w); lastAt.set(k,w); holders.push(k); }
+      /* one list repeats the "previous" column of another, so a climb counts once */
+      const gain=rankBlank(r.prev)?0:Number(r.prev)-Number(r.rank), id=[k,r.prev,r.rank].join("|"); if(gain>0 && !(gain>40 && said.has(id))){ climbs.push({key:k, gain, from:Number(r.prev), to:Number(r.rank), week:w}); if(gain>40) said.add(id); }
     });
-    timeline.push({w, holders, wk});
+    timeline.push({w, i, holders, wk});
   });
-  return {no1, top10, firstAt, lastAt, firstSeen, lastSeen, bestPts, bestStreak, climbs, timeline};
+  return (ix.tally={no1, top10, firstAt, lastAt, firstSeen:new Map([...ix.first].map(([k,i])=>[k,ws[i]])), lastSeen:new Map([...ix.last].map(([k,i])=>[k,ws[i]])), bestPts, bestStreak, climbs, timeline});
 }
 
-/* Consecutive weeks under the same holder collapse into one reign, which is
-   how a run at the top actually reads. */
+/* Each player's own time at the top: it doesn't end because somebody joined or
+   left them there. Partners who came and went together share one line. */
 function no1Reigns(tour, tallies){
-  const {timeline}=tallies || rankTallies(tour);
-  const out=[]; let cur=null;
+  const {timeline}=tallies||rankTallies(tour), on=new Map(), done=[];
   timeline.forEach(({w,holders,wk})=>{
-    if(!holders.length){ cur=null; return; }
-    const sig=holders.slice().sort().join("|");
-    if(cur && cur.sig===sig){ cur.weeks+=wk; cur.to=w; return; }
-    cur={sig, keys:holders.slice(), from:w, to:w, weeks:wk};
-    out.push(cur);
+    [...on.keys()].forEach(k=>{ if(!holders.includes(k)){ done.push(on.get(k)); on.delete(k); } });
+    holders.forEach(k=>{ const r=on.get(k); if(r){ r.weeks+=wk; r.to=w; } else on.set(k,{keys:[k], from:w, to:w, weeks:wk}); });
   });
-  return out.reverse();
-}
-
-/* Someone missing from the most recent week isn't ranked any more, so their
-   last figure is a leaving position rather than a current one. */
-function isActive(tour, key, tallies){
-  const last=latestWeek(tour); if(!last) return false;
-  const seen=(tallies||rankTallies(tour)).lastSeen.get(key);
-  return !!seen && seen===last;
+  done.push(...on.values());
+  const by=new Map(); done.forEach(r=>{ const id=weekId(r.from)+weekId(r.to), e=by.get(id); if(e) e.keys.push(...r.keys); else by.set(id,r); });
+  return [...by.values()].sort((a,b)=>b.from.date-a.from.date || b.to.date-a.to.date);
 }
 
 function recordRows(tour){
-  const t=rankTallies(tour);
-  const reigns=no1Reigns(tour, t);
-  const last=latestWeek(tour);
-  const runsFor=new Map(), longest=new Map();
-  reigns.forEach(r=>r.keys.forEach(k=>{
-    runsFor.set(k,(runsFor.get(k)||0)+1);
-    longest.set(k, Math.max(longest.get(k)||0, r.weeks));
-  }));
-
-  const yearEnd=new Map();
-  yearEndWeeks(tour).forEach(w=>(w.list||[]).forEach(r=>{
-    if(r.rank===1){ const k=keyOf(r.name); yearEnd.set(k,(yearEnd.get(k)||0)+1); }
-  }));
-
-  const status=k=>(t.lastSeen.get(k)===last) ? "" : `left after ${weekLabel(t.lastSeen.get(k))}`;
-
-  const one=[...t.no1.entries()].map(([k,v])=>({
-    key:k, player:canonName(k), country:canonCountry(k), weeks:v,
-    reigns:runsFor.get(k)||0, longest:longest.get(k)||0, yearEnd:yearEnd.get(k)||0,
-    first:weekLabel(t.firstAt.get(k)), last:weekLabel(t.lastAt.get(k))
-  })).sort((a,b)=>b.weeks-a.weeks || a.player.localeCompare(b.player));
-
-  const ten=[...t.top10.entries()].map(([k,v])=>({
-    key:k, player:canonName(k), country:canonCountry(k), weeks:v,
-    streak:(t.bestStreak.get(k)||{}).weeks||0,
-    streakEnd:weekLabel((t.bestStreak.get(k)||{}).to),
-    atNo1:t.no1.get(k)||0
-  })).sort((a,b)=>b.weeks-a.weeks || a.player.localeCompare(b.player));
-
-  const points=[...t.bestPts.entries()].map(([k,v])=>({
-    key:k, player:canonName(k), country:canonCountry(k),
-    points:v.points, rank:v.rank, week:weekLabel(v.week)
-  })).sort((a,b)=>b.points-a.points).slice(0,40);
-
-  const climbs=t.climbs.slice().sort((a,b)=>b.gain-a.gain).slice(0,25).map(c=>({
-    player:canonName(c.key), country:canonCountry(c.key),
-    gain:c.gain, from:c.from, to:c.to, week:weekLabel(c.week)
-  }));
-
-  const byCountry=new Map();
-  t.no1.forEach((v,k)=>{
-    const c=canonCountry(k)||"\u2014";
-    if(!byCountry.has(c)) byCountry.set(c,{country:c, weeks:0, players:new Set()});
-    const e=byCountry.get(c); e.weeks+=v; e.players.add(canonName(k));
-  });
-  const countries=[...byCountry.values()].map(e=>({
-    country:e.country, weeks:e.weeks, count:e.players.size,
-    who:[...e.players].sort().join(", ")
-  })).sort((a,b)=>b.weeks-a.weeks);
-
-  const debuts=[...t.firstSeen.entries()].map(([k,w])=>({
-    key:k, player:canonName(k), country:canonCountry(k),
-    debut:weekLabel(w), date:w.date,
-    lastSeen:weekLabel(t.lastSeen.get(k)),
-    status:status(k) ? "left" : "active"
-  })).sort((a,b)=>(b.date&&a.date)?b.date-a.date:0).slice(0,40);
-
+  const t=rankTallies(tour), reigns=no1Reigns(tour,t), last=latestWeek(tour), runsFor=new Map(), longest=new Map();
+  reigns.forEach(r=>r.keys.forEach(k=>{ runsFor.set(k,(runsFor.get(k)||0)+1); longest.set(k,Math.max(longest.get(k)||0,r.weeks)); }));
+  const yearEnd=new Map(); yearEndWeeks(tour).filter(w=>rankYearOver(tour,w.season)).forEach(w=>{ const seen=new Set(); (w.list||[]).forEach(r=>{ const k=keyOf(r.name); if(r.rank===1 && !seen.has(k)){ seen.add(k); yearEnd.set(k,(yearEnd.get(k)||0)+1); } }); });
+  const who=k=>({key:k, name:canonName(k), player:canonName(k), country:canonCountry(k)}), order=(a,b)=>b.weeks-a.weeks || a.player.localeCompare(b.player);
+  const one=[...t.no1].map(([k,v])=>({...who(k), weeks:v, reigns:runsFor.get(k)||0, longest:longest.get(k)||0, yearEnd:yearEnd.get(k)||0, first:weekLabel(t.firstAt.get(k)), last:weekLabel(t.lastAt.get(k))})).sort(order);
+  const ten=[...t.top10].map(([k,v])=>({...who(k), weeks:v, streak:(t.bestStreak.get(k)||{}).weeks||0, streakEnd:weekLabel((t.bestStreak.get(k)||{}).to), atNo1:t.no1.get(k)||0})).sort(order);
+  const points=[...t.bestPts].map(([k,v])=>({...who(k), points:v.points, rank:v.rank, week:weekLabel(v.week)})).sort((a,b)=>b.points-a.points).slice(0,40);
+  const climbs=t.climbs.slice().sort((a,b)=>b.gain-a.gain).slice(0,25).map(c=>({...who(c.key), gain:c.gain, from:c.from, to:c.to, week:weekLabel(c.week)}));
+  /* a week counts once for a country, however many of its players share the top */
+  const land=new Map(); t.timeline.forEach(({holders,wk})=>new Set(holders.map(k=>canonCountry(k)||"\u2014")).forEach(c=>{ if(!land.has(c)) land.set(c,{country:c,weeks:0,players:new Set()}); const e=land.get(c); e.weeks+=wk; holders.forEach(k=>{ if((canonCountry(k)||"\u2014")===c) e.players.add(k); }); }));
+  const countries=[...land.values()].map(e=>({country:e.country, weeks:e.weeks, count:e.players.size, who:[...e.players].sort((a,b)=>t.no1.get(b)-t.no1.get(a)).map(canonName).join(", ")})).sort((a,b)=>b.weeks-a.weeks);
+  const debuts=[...t.firstSeen].map(([k,w])=>({...who(k), debut:weekLabel(w), date:w.date, lastSeen:weekLabel(t.lastSeen.get(k)), status:t.lastSeen.get(k)===last?"active":"left"})).sort((a,b)=>(b.date&&a.date)?b.date-a.date:0).slice(0,40);
   return {one, ten, points, climbs, countries, debuts, reigns, tallies:t};
 }
 
-/* ---------------- records ---------------- */
-/* Named apart from the overview's renderRecords(): two functions with one
-   name meant the later one replaced this, and this tab came up empty. */
-function renderRankRecords(tour, mount){
-  const st=RANK_UI[tour];
-  const R=recordRows(tour);
-  const go=x=>{ st.player=x; renderTour(tour); };
+/* The no. 1s as a picture of the years: one bar a season, a block for whoever
+   was on top, the players with the most weeks in colour. */
+function rankSpells(tour, R){
+  const day=864e5, out=[]; R.tallies.timeline.forEach(({w,i,holders})=>{ if(!w.date || !holders.length) return; const ws=rankIx(tour).ws, n=ws[i+1]; let to=n && n.date ? +n.date : +w.date+7*day;
+    if(w.date<FREEZE_TO && to>+FREEZE_FROM) to=Math.max(+w.date+7*day, +FREEZE_FROM);      // the ranking stood still in 2020
+    const id=holders.slice().sort().join("|"), last=out[out.length-1]; if(last && last.id===id && last.to>=+w.date) last.to=to; else out.push({id, keys:holders, from:+w.date, to, w, end:w}); out[out.length-1].end=w; });
+  return out;
+}
+function rankTimeline(tour, R){
+  const spells=rankSpells(tour,R), tops=R.one.slice(0,4).map(r=>r.key), box=rkEl("div","rktime"), leg=rkEl("div","rkleg"), say=rkEl("p","rksay","Pick a block to see who and how long.");
+  tops.forEach((k,n)=>{ const i=document.createElement("i"); i.style.background=SERIES_COLOURS[n]; leg.append(rkEl("span","",i,`${canonName(k)}, ${rkWeeks(R.one[n].weeks)}`)); }); box.append(leg);
+  box.append(rkEl("div","rkmon",...["Jan","Apr","Jul","Oct","Dec"].map(m=>rkEl("span","",m))));
+  const years=[...new Set(spells.flatMap(s=>[new Date(s.from).getFullYear(), new Date(s.to-1).getFullYear()]))].sort((a,b)=>b-a);
+  years.forEach(y=>{ const a=+new Date(y,0,1), b=+new Date(y+1,0,1), bar=rkEl("div","rkbar"); let alt=0;
+    spells.filter(s=>s.to>a && s.from<b).forEach(s=>{ const l=Math.max(a,s.from), r=Math.min(b,s.to), seg=rkEl("button","rkseg"+(alt++%2?" alt":"")), top=tops.findIndex(k=>s.keys.includes(k)), names=s.keys.map(canonName).join(" / "), weeks=Math.round((s.to-s.from)/6048e5);
+      seg.type="button"; seg.style.left=(l-a)/(b-a)*100+"%"; seg.style.width=(r-l)/(b-a)*100+"%"; seg.dataset.name=names; const tip=`${names}: ${weekLabel(s.w)}${s.end===s.w?"":` to ${weekLabel(s.end)}`}, ${rkWeeks(weeks)}`; seg.title=tip; seg.setAttribute("aria-label",tip); seg.setAttribute("aria-pressed","false");
+      if(top>=0){ seg.classList.add("top"); seg.style.background=SERIES_COLOURS[top]; }
+      seg.addEventListener("click",()=>{ box.querySelectorAll(".rkseg[aria-pressed=true]").forEach(x=>x.setAttribute("aria-pressed","false")); seg.setAttribute("aria-pressed","true");
+        say.replaceChildren(); s.keys.forEach((k,n)=>say.append(n?" / ":"", rkWho(tour,k))); say.append(tip.slice(names.length)); });
+      bar.appendChild(seg); });
+    box.append(rkEl("div","rkyr",rkEl("span","",String(y)),bar)); });
+  box.append(say);
+  /* a name goes in a block only where all of it fits */
+  requestAnimationFrame(()=>{ const c=document.createElement("canvas").getContext("2d"); box.querySelectorAll(".rkseg").forEach(s=>{ const f=getComputedStyle(s); c.font=`${f.fontWeight} ${f.fontSize} ${f.fontFamily}`; const room=s.clientWidth-parseFloat(f.paddingLeft)*2+1, n=s.dataset.name; if(c.measureText(n).width<=room) s.textContent=n; }); });
+  return {box, pic:()=>({title:`${tour} no. 1s`, file:[tour,"no 1s"], make:()=>picSheet({eyebrow:"Tennis Tipping rankings", title:`${tour} no. 1s`, sub:`${tops.map((k,n)=>`${canonName(k)} ${R.one[n].weeks} weeks`).join(" \u00b7 ")}`, titleSize:92, height:years.length*48+34, body:(c,x,at,inner)=>{
+    const L=x+86, wide=inner-86; ["Jan","Apr","Jul","Oct"].forEach((m,n)=>picText(c,m,L+wide*n/4,at+18,{font:PIC.mono(20),color:PIC.slate}));
+    years.forEach((y,n)=>{ const a=+new Date(y,0,1), b=+new Date(y+1,0,1), Y=at+32+n*48; let alt=0; picText(c,String(y),x,Y+29,{font:PIC.mono(25),color:PIC.slate});
+      spells.filter(s=>s.to>a && s.from<b).forEach(s=>{ const l=L+wide*(Math.max(a,s.from)-a)/(b-a), r=L+wide*(Math.min(b,s.to)-a)/(b-a), top=tops.findIndex(k=>s.keys.includes(k)); c.fillStyle=top>=0?SERIES_INK[top]:alt%2?"#1B2D3B":"#24394A"; alt++; c.fillRect(l,Y,Math.max(1,r-l-3),40);
+        const nm=s.keys.map(canonName).join(" / "), F=PIC.sans(22,top>=0?600:500); if(picWidth(nm,F)<=r-l-16) picText(c,nm,l+7,Y+28,{font:F,color:top>=0?"#0B1620":PIC.line}); }); }); }})})};
+}
 
-  if(!R.one.length){
-    mount.innerHTML+=`<div class="empty"><strong>Nothing to show yet</strong>Load some ranking weeks first.</div>`;
-    return;
-  }
-
-  const ws=tourWeeks(tour);
-  if(ws.some(w=>w.est)){
-    const en=document.createElement("p"); en.className="hint";
-    en.textContent="Weeks from 2007 to 2010 (and February 2006) are counted from estimated rankings (marked est.), rebuilt from the results.";
-    mount.appendChild(en);
-  }
-  const bestOne=R.one.reduce((m,o)=>o.longest>m.longest?o:m, R.one[0]);
-  const bestTen=R.ten.reduce((m,o)=>o.streak>m.streak?o:m, R.ten[0]);
-  const grid=document.createElement("div"); grid.className="statgrid";
-  const covered=weekSpans(ws).reduce((a,b)=>a+b,0);
-  [["Weeks covered", String(covered), `${ws.length} lists, ${weekLabel(ws[0])} onward`],
-   ["Players at no. 1", String(R.one.length), "all time"],
-   ["Separate reigns", String(R.reigns.length), "runs at the top"],
-   ["Longest reign", `${bestOne.longest} wks`, bestOne.player],
-   ["Longest top-10 run", `${bestTen.streak} wks`, bestTen.player],
-   ["Most points held", R.points[0].points.toLocaleString(), `${R.points[0].player}, ${R.points[0].week}`]
-  ].forEach(([k,v,note])=>{
-    const c=document.createElement("div"); c.className="stat";
-    c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(note||"")}</span>`;
-    grid.appendChild(c);
-  });
-  mount.appendChild(grid);
-
-  const section=(title, note, cols, rows, file, opts)=>{
-    const h=document.createElement("h3"); h.className="sec"; h.textContent=title;
-    mount.appendChild(h);
-    if(note){ const p=document.createElement("p"); p.className="lede"; p.textContent=note; mount.appendChild(p); }
-    const bar=document.createElement("div"); bar.className="controls";
-    const b=document.createElement("button"); b.className="btn"; b.textContent="Download CSV";
-    b.addEventListener("click",()=>downloadCsv(cols, rows, `${tour.toLowerCase()}-${file}.csv`));
-    bar.appendChild(field("", b)); mount.appendChild(bar);
-    mount.appendChild(tableOf(cols, rows, opts||{onPlayer:go}));
-  };
-
-  section("Weeks at no. 1",
-    "Calendar weeks: a list counts for every week until the next list is posted. The 2020 ranking freeze (16 March to 24 August) is not counted.", [
-    {k:"player",h:"Player",csv:r=>r.player},{k:"country",h:"Country",cls:"ctry"},
-    {k:"weeks",h:"Weeks at no. 1",cls:"num"},{k:"reigns",h:"Reigns",cls:"num"},
-    {k:"longest",h:"Longest reign",cls:"num"},{k:"yearEnd",h:"Year-end no. 1",cls:"num"},
-    {k:"first",h:"First"},{k:"last",h:"Most recent"}
-  ], R.one, "weeks-at-no1");
-
-  section("Weeks in the top 10",
-    "Longest run counts unbroken weeks \u2014 dropping out for a single week starts it again.", [
-    {k:"player",h:"Player",csv:r=>r.player},{k:"country",h:"Country",cls:"ctry"},
-    {k:"weeks",h:"Weeks in top 10",cls:"num"},{k:"streak",h:"Longest run",cls:"num"},
-    {k:"streakEnd",h:"Run ended"},{k:"atNo1",h:"of those, at no. 1",cls:"num"}
-  ], R.ten, "weeks-in-top-10");
-
-  section("Highest points ever held", "The single best points total each player has recorded.", [
-    {k:"player",h:"Player",csv:r=>r.player},{k:"country",h:"Country",cls:"ctry"},
-    {k:"points",h:"Points",cls:"num"},{k:"rank",h:"Rank then",cls:"num"},{k:"week",h:"Week"}
-  ], R.points, "highest-points");
-
-  section("Biggest weekly climbs", "The largest single-week rises anywhere in the record.", [
-    {k:"gain",h:"Places gained",cls:"num",render:r=>`<span style="color:var(--ball)">\u25B2 ${r.gain}</span>`,csv:r=>r.gain},
-    {k:"player",h:"Player",csv:r=>r.player},{k:"country",h:"Country",cls:"ctry"},
-    {k:"from",h:"From",cls:"num"},{k:"to",h:"To",cls:"num"},{k:"week",h:"Week"}
-  ], R.climbs, "biggest-climbs", {});
-
-  section("Weeks at no. 1 by country", "", [
-    {k:"country",h:"Country",cls:"ctry"},{k:"weeks",h:"Weeks",cls:"num"},
-    {k:"count",h:"Players",cls:"num"},{k:"who",h:"Who"}
-  ], R.countries, "no1-by-country", {});
-
-  section("Most recent debuts", "The week each player first appeared in the rankings.", [
-    {k:"player",h:"Player",csv:r=>r.player},{k:"country",h:"Country",cls:"ctry"},
-    {k:"debut",h:"First ranked"},{k:"lastSeen",h:"Last ranked"},
-    {k:"status",h:"Status",render:r=>r.status==="active"
-      ? '<span style="color:var(--ball)">active</span>' : '<span class="dim">no longer ranked</span>',
-      csv:r=>r.status}
-  ], R.debuts, "debuts");
-
-  const h=document.createElement("h3"); h.className="sec"; h.textContent="Every reign, newest first";
-  mount.appendChild(h);
-  const note=document.createElement("p"); note.className="lede";
-  note.textContent="Consecutive lists under the same player are grouped into one reign, counted in calendar weeks.";
-  mount.appendChild(note);
-  const rows=R.reigns.map(r=>({
-    holder:r.keys.map(k=>canonName(k)).join(" \u00b7 "),
-    country:[...new Set(r.keys.map(k=>canonCountry(k)))].join(" \u00b7 "),
-    from:weekLabel(r.from), to:weekLabel(r.to), weeks:r.weeks,
-    span:r.from===r.to ? weekLabel(r.from) : `${weekLabel(r.from)} \u2013 ${weekLabel(r.to)}`
-  }));
-  const bar=document.createElement("div"); bar.className="controls";
-  const b=document.createElement("button"); b.className="btn"; b.textContent="Download CSV";
-  b.addEventListener("click",()=>downloadCsv(
-    [{k:"holder",h:"No. 1"},{k:"country",h:"Country"},{k:"from",h:"From"},{k:"to",h:"To"},{k:"weeks",h:"Weeks"}],
-    rows, `${tour.toLowerCase()}-no1-reigns.csv`));
-  bar.appendChild(field("", b)); mount.appendChild(bar);
-  mount.appendChild(tableOf([
-    {k:"holder",h:"No. 1"},{k:"country",h:"Country",cls:"ctry"},
-    {k:"span",h:"Weeks held"},{k:"weeks",h:"Weeks",cls:"num"}], rows));
+function rankTop(tour, mount){
+  const R=recordRows(tour), ws=rankIx(tour).ws; if(!R.one.length){ mount.innerHTML=`<div class="empty"><strong>Nothing to show yet</strong></div>`; return {}; }
+  if(ws.some(w=>w.est)) rkNote(mount,"Weeks from 2007 to 2010 (and February 2006) come from estimated rankings, rebuilt from the results.");
+  const one=R.one.reduce((m,o)=>o.longest>m.longest?o:m,R.one[0]), ten=R.ten.reduce((m,o)=>o.streak>m.streak?o:m,R.ten[0]), tie=(l,k,v)=>l.filter(r=>r[k]===v).map(r=>r.player).slice(0,3).join(", ");
+  rkTiles(mount,[["Weeks covered",rankIx(tour).span.reduce((a,b)=>a+b,0).toLocaleString(),`${ws.length} lists since ${weekLabel(ws[0])}`],["Players at no. 1",String(R.one.length),"all time"],["Most weeks at no. 1",String(R.one[0].weeks),tie(R.one,"weeks",R.one[0].weeks)],
+    ["Longest reign",rkWeeks(one.longest),tie(R.one,"longest",one.longest)],["Longest run in the top 10",rkWeeks(ten.streak),tie(R.ten,"streak",ten.streak)],["Most points held",R.points[0].points.toLocaleString(),`${R.points[0].player}, ${R.points[0].week}`]]);
+  const h=rkEl("h3","sec",`${tour} no. 1s by year`); mount.appendChild(h); const T=rankTimeline(tour,R); mount.appendChild(T.box);
+  const g=rkEl("div","recgrid"); g.style.marginTop="26px"; mount.appendChild(g);
+  const who={k:"name",h:"Player",render:r=>rkWho(tour,r.player),csv:r=>r.player}, num=(k,h,c)=>({k,h,cls:"num"+(c?" "+c:"")}), land={h:"Country",csv:r=>r.country};
+  rkCard(tour,g,{title:"Weeks at no. 1", by:["weeks"], hint:"A list counts for every week until the next one. The 2020 freeze (16 March to 24 August) isn\u2019t counted.", cols:[who,num("weeks","Weeks"),num("reigns","Reigns"),num("longest","Longest"),num("yearEnd","Year-ends","rkp")], rows:R.one, extra:[land,{k:"first",h:"First list at no. 1"},{k:"last",h:"Latest list at no. 1"}]});
+  rkCard(tour,g,{title:"Weeks in the top 10", by:["weeks"], hint:"Missing one list ends a run.", cols:[who,num("weeks","Weeks"),num("streak","Longest run"),num("atNo1","At no. 1")], rows:R.ten, extra:[land,{k:"streakEnd",h:"Run ended"}]});
+  const reigns=R.reigns.map(r=>({keys:r.keys, weeks:r.weeks, from:weekLabel(r.from), to:weekLabel(r.to), when:r.from===r.to?weekLabel(r.from):`${weekLabel(r.from)} \u2013 ${weekLabel(r.to)}`}));
+  rkCard(tour,g,{title:"Every reign, newest first", hint:tour==="Doubles"?"Each player\u2019s own time at the top. Partners who came and went together share a line.":"", cols:[{k:"name",h:"No. 1",render:r=>{ const s=rkEl("span",""); r.keys.forEach((k,n)=>s.append(n?" / ":"",rkWho(tour,k))); return s; },csv:r=>r.keys.map(canonName).join(" / ")},{k:"when",h:"Held",cls:"rkwrap",render:r=>esc(r.when),csv:r=>r.when},num("weeks","Weeks")], rows:reigns});
+  rkCard(tour,g,{title:"Most points ever held", by:["points"], hint:"Each player\u2019s best total.", cols:[who,{...num("points","Points"),render:r=>r.points.toLocaleString(),csv:r=>r.points},num("rank","Rank then"),{k:"week",h:"List",cls:"rkp"}], rows:R.points, extra:[land]});
+  rkCard(tour,g,{title:"Biggest climbs", by:["gain"], hint:"From one list to the next. No list comes out during a Grand Slam, so those climbs cover two weeks.", cols:[who,num("gain","Places"),{k:"to",h:"From, to",cls:"mono",render:r=>`#${r.from} \u2192 #${r.to}`,csv:r=>`${r.from} to ${r.to}`},{k:"week",h:"List",cls:"rkp"}], rows:R.climbs, extra:[land]});
+  rkCard(tour,g,{title:"Weeks at no. 1 by country", by:["weeks"], hint:tour==="Doubles"?"A week counts once for a country, even when both partners are from there.":"", cols:[{k:"country",h:"Country",cls:"mono"},num("weeks","Weeks"),num("count","Players"),{k:"who",h:"Who",cls:"rkp",render:r=>{ const l=r.who.split(", "); return esc(l.slice(0,3).join(", "))+(l.length>3?` <span class="dim">+${l.length-3}</span>`:""); },csv:r=>r.who}], rows:R.countries});
+  rkCard(tour,g,{title:"Newest names", hint:"The first list each player was in.", cols:[who,{k:"debut",h:"First ranked"},{k:"status",h:"Now",render:r=>r.status==="active"?'<span class="rkup">ranked</span>':'<span class="dim">not ranked</span>',csv:r=>r.status}], rows:R.debuts, extra:[land,{k:"lastSeen",h:"Last ranked"}]});
+  return {pic:T.pic, post:()=>[bb(`${tour}: most weeks at no. 1`), ...R.one.slice(0,10).map((r,n)=>`${n+1}. ${r.player}: ${r.weeks} (longest reign ${r.longest})`), "", bb("Most weeks in the top 10"), ...R.ten.slice(0,10).map((r,n)=>`${n+1}. ${r.player}: ${r.weeks}`), "", siteLink(rankHash(tour))].join("\n")};
 }
 
 /* ---------------- year-end ---------------- */
-function renderYearEnd(tour, mount){
-  const st=RANK_UI[tour];
-  const ends=yearEndWeeks(tour);
-  if(!ends.length){
-    mount.innerHTML+=`<div class="empty"><strong>No completed seasons</strong>Year-end needs at least one week with a season on it.</div>`;
-    return;
-  }
-  const p=document.createElement("p"); p.className="lede";
-  p.textContent="The final ranking week of each season.";
-  mount.appendChild(p);
+function rankYears(tour, mount){
+  const st=RANK_UI[tour], ix=rankIx(tour), ends=yearEndWeeks(tour), over=ends.map(w=>rankYearOver(tour,w.season));
+  let n=ends.findIndex(w=>w.season===st.ye); if(n<0){ if(st.ye && OLDER) return {}; n=0; st.ye=""; }
+  const w=ends[n], done=over[n], before=ends[n+1], was=before?ix.pos[ix.at.get(weekId(before))]:null, seen=new Set();
+  const rows=(w.list||[]).slice().sort((a,b)=>a.rank-b.rank).filter(r=>{ const k=keyOf(r.name); return !seen.has(k) && seen.add(k); }).map(r=>{ const k=keyOf(r.name), p=was&&was.get(k); return {k, rank:Number(r.rank), name:canonName(r.name), country:r.country||canonCountry(r.name)||"", points:Number(r.points), events:r.events, last:p?p.rank:null, move:p?p.rank-r.rank:null}; });
+  const go=i=>rankGo(tour,{ye:i?ends[i].season:"", all:false}), top=rkEl("div","sstop"), step=(t,i,say)=>{ const b=rkEl("button","btn sm",t); b.type="button"; b.setAttribute("aria-label",say); if(!ends[i]){ b.disabled=true; b.style.opacity=".4"; } else b.addEventListener("click",()=>go(i)); return b; };
+  const pick=selectOf(ends.map((e,i)=>[String(i),e.season]), String(n), v=>go(+v)); pick.setAttribute("aria-label","Season");
+  top.append(rkEl("h3","sec",`${w.season} ${done?"year-end":"so far"}`), rkEl("div","ssctl",step(`\u2190 ${(ends[n+1]||{}).season||""}`.trim(),n+1,"Season before"),pick,step(`${(ends[n-1]||{}).season||""} \u2192`.trim(),n-1,"Season after"))); mount.appendChild(top);
+  rkNote(mount,`${done?"The last list of the season":"The newest list"}: ${weekLabel(w)}.${w.est?" "+estNote(w):""}`).style.marginTop="6px";
+  const grid=rkEl("div","rkgrid"), left=rkEl("div",""), side=rkEl("div",""); mount.appendChild(grid); grid.append(left,side);
+  const ysay=r=>was ? r.last==null?'<span class="dim">\u2014</span>':`#${r.last}` : "", cols=[{k:"rank",h:"#",cls:"num rkno"},{k:"name",h:"Player",cls:"rknm",render:r=>{ const s=rkEl("span","",rkWho(tour,r.name)); s.append(rkEl("small","",`${r.country}${was?` \u00b7 ${before.season}: ${r.last?"#"+r.last:"\u2013"}`:""}`)); return s; },csv:r=>r.name},
+    {k:"country",h:"Country",cls:"ctry rkp"},{k:"points",h:"Points",cls:"num",render:r=>r.points.toLocaleString(),csv:r=>r.points},{k:"events",h:"Trn",cls:"num rkp"},...(was?[{k:"last",h:`End of ${before.season}`,cls:"num rkp",render:ysay,csv:r=>r.last??""}]:[])];
+  const draw=()=>{ const t=tableOf(cols, st.all?rows:rows.slice(0,20)); t.classList.add("rklist"); cols.forEach((c,i)=>{ if(/\brkp\b/.test(c.cls||"")) t.querySelectorAll("th")[i].classList.add("rkp"); }); const foot=rkEl("div","rkfoot"); if(!st.all && rows.length>20){ const b=rkEl("button","btn",`Show all ${rows.length}`); b.type="button"; b.addEventListener("click",()=>{ st.all=true; draw(); }); foot.append(b); } left.replaceChildren(t,foot); }; draw();
 
-  /* Doubles partnerships share a rank, so more than one player can sit at
-     the top. List all of them rather than picking one arbitrarily. */
-  const champs=ends.map(w=>{
-    const list=(w.list||[]).slice().sort((a,b)=>a.rank-b.rank);
-    const top=list.length?list[0].rank:null;
-    const tied=list.filter(r=>r.rank===top);
-    return {season:w.season, week:w.name,
-            name: tied.map(r=>canonName(r.name)).join(" \u00b7 "),
-            country: [...new Set(tied.map(r=>r.country))].join(" \u00b7 "),
-            points: tied.length?tied[0].points:"",
-            _one: tied.length===1 ? canonName(tied[0].name) : null};
-  });
-  const CH=[{k:"season",h:"Season",cls:"mono"},{k:"week",h:"Final week"},
-            {k:"name",h:"Year-end no. 1"},
-            {k:"country",h:"Country",cls:"ctry"},{k:"points",h:"Points",cls:"num"}];
-  mount.appendChild(tableOf(CH, champs));
-
-  const h=document.createElement("h3"); h.className="sec"; h.textContent="Full year-end list";
-  mount.appendChild(h);
-
-  if(!ends.some(w=>weekId(w)===st.yeWeek)) st.yeWeek = weekId(ends[0]);
-  const bar=document.createElement("div"); bar.className="controls";
-  bar.appendChild(field("Season", selectOf(ends.map(w=>[weekId(w), `${w.season} \u2014 ${w.name}`]),
-    st.yeWeek, v=>{ st.yeWeek=v; renderTour(tour); }), "md"));
-  const dl=document.createElement("button"); dl.className="btn"; dl.textContent="Download CSV";
-  bar.appendChild(field("", dl));
-  mount.appendChild(bar);
-
-  const wk=ends.find(w=>weekId(w)===st.yeWeek)||ends[0];
-  const rows=(wk.list||[]).slice().sort((a,b)=>a.rank-b.rank);
-  dl.addEventListener("click",()=>downloadCsv(RANK_COLS, rows,
-    `${tour.toLowerCase()}-year-end-${wk.season}.csv`));
-  mount.appendChild(tableOf(RANK_COLS, rows, {onPlayer:n=>{ st.player=n; renderTour(tour); }}));
-}
-
-/* ---------------- movers ---------------- */
-function renderMovers(tour, mount){
-  const st=RANK_UI[tour];
-  const weeks=tourWeeks(tour);
-  if(!weeks.some(w=>weekId(w)===st.mvWeek)) st.mvWeek = weekId(weeks[weeks.length-1]);
-  const week=weeks.find(w=>weekId(w)===st.mvWeek)||weeks[weeks.length-1];
-
-  const bar=document.createElement("div"); bar.className="controls";
-  bar.appendChild(field("Week", selectOf(weeks.slice().reverse().map(w=>[weekId(w), weekLabel(w)]),
-    st.mvWeek, v=>{ st.mvWeek=v; renderTour(tour); }), "md"));
-  mount.appendChild(bar);
-
-  const moved=(week.list||[])
-    .filter(r=>r.prev!=="" && r.prev!=null)
-    .map(r=>({...r, delta:r.prev-r.rank}))
-    .filter(r=>r.delta!==0);
-  const newcomers=(week.list||[]).filter(r=>r.prev===""||r.prev==null);
-
-  const COLS=[{k:"delta",h:"Move",render:r=>moveCell(r.delta,1),csv:r=>r.delta},
-    {k:"name",h:"Player",csv:r=>canonName(r.name)},
-    {k:"country",h:"Country",cls:"ctry"},
-    {k:"prev",h:"From",cls:"num"},{k:"rank",h:"To",cls:"num"},
-    {k:"points",h:"Points",cls:"num"}];
-
-  const pair=document.createElement("div"); pair.className="pairgrid";
-  [["Biggest risers", moved.slice().sort((a,b)=>b.delta-a.delta).slice(0,15)],
-   ["Biggest fallers", moved.slice().sort((a,b)=>a.delta-b.delta).slice(0,15)]
-  ].forEach(([title,rows])=>{
-    const col=document.createElement("div");
-    const h=document.createElement("p"); h.className="blockhead"; h.textContent=title;
-    col.appendChild(h);
-    if(rows.length) col.appendChild(tableOf(COLS, rows, {onPlayer:n=>{ st.player=n; renderTour(tour); }}));
-    else { const e=document.createElement("p"); e.className="hint"; e.textContent="Nobody moved this week."; col.appendChild(e); }
-    pair.appendChild(col);
-  });
-  mount.appendChild(pair);
-
-  if(newcomers.length){
-    const h=document.createElement("h3"); h.className="sec";
-    h.textContent=`New entries \u2014 ${newcomers.length}`;
-    mount.appendChild(h);
-    mount.appendChild(tableOf(
-      [{k:"rank",h:"Rank",cls:"num"},{k:"name",h:"Player",csv:r=>canonName(r.name)},
-       {k:"country",h:"Country",cls:"ctry"},{k:"points",h:"Points",cls:"num"}],
-      newcomers.slice().sort((a,b)=>a.rank-b.rank),
-      {onPlayer:n=>{ st.player=n; renderTour(tour); }}));
-  }
+  /* every season's top three, and who has been there most */
+  const third=(e,rk)=>{ const s=new Set(), l=(e.list||[]).filter(r=>r.rank===rk).filter(r=>!s.has(keyOf(r.name)) && s.add(keyOf(r.name))).map(r=>canonName(r.name)); return l; };
+  const three=ends.map((e,i)=>({season:e.season, i, est:e.est, so:!over[i], a:third(e,1), b:third(e,2), c:third(e,3)})), cell=k=>r=>{ const s=rkEl("span",""); if(!r[k].length){ s.className="dim"; s.textContent="\u2014"; } r[k].forEach((nm,j)=>s.append(j?" / ":"",rkWho(tour,nm))); return s; };
+  const g=rkEl("div",""); side.appendChild(g);
+  rkCard(tour,g,{title:"Top three every year", top:30, hint:tour==="Doubles"?"Partners often share a place, and the next one is then skipped.":"", cols:[{k:"season",h:"Season",cls:"mono",render:r=>{ const b=rkEl("button","linkish",r.season); b.type="button"; b.addEventListener("click",()=>go(r.i)); return rkEl("span","",b,r.est?rkEl("span","sskind","est."):null,r.so?rkEl("span","sskind","so far"):null); },csv:r=>r.season+(r.est?" (est.)":"")},
+    ...[["a","No. 1"],["b","No. 2"],["c","No. 3"]].map(([k,h])=>({k,h,render:cell(k),csv:r=>r[k].join(" / ")}))], rows:three}); g.querySelector(".reccard").classList.add("rkye3");
+  const count=new Map(); ends.forEach((e,i)=>{ if(!over[i]) return; const s=new Set(); (e.list||[]).forEach(r=>{ const k=keyOf(r.name); if(s.has(k)||r.rank>10) return; s.add(k); const c=count.get(k)||{key:k,player:canonName(k),n:0,one:0,best:99,years:[]}; c.n++; if(r.rank===1) c.one++; c.best=Math.min(c.best,r.rank); c.years.push(e.season); count.set(k,c); }); });
+  const g2=rkEl("div","recgrid"); g2.style.marginTop="28px"; mount.appendChild(g2);
+  rkCard(tour,g2,{title:"Most year-end top 10s", by:["n","one"], cols:[{k:"name",h:"Player",render:r=>rkWho(tour,r.player),csv:r=>r.player},{k:"n",h:"Seasons",cls:"num"},{k:"one",h:"At no. 1",cls:"num"},{k:"best",h:"Best",cls:"num",render:r=>"#"+r.best,csv:r=>r.best}], rows:[...count.values()].sort((a,b)=>b.n-a.n||b.one-a.one||a.best-b.best||a.player.localeCompare(b.player)), extra:[{h:"Which",csv:r=>r.years.slice().reverse().join(", ")}]});
+  const title=`${tour} ${done?"year-end":"rankings, "}${done?" rankings":"so far"} ${w.season}`.replace("rankings, so far","rankings so far,");
+  return {post:()=>[bb(`${title}${w.est?" (est.)":""}`), ...rows.slice(0,st.all?50:20).map(r=>`${r.rank}. ${r.name} (${r.country}) ${r.points.toLocaleString()}`), "", siteLink(rankHash(tour)+(st.ye?"":"/"+w.season))].join("\n"),
+    pic:()=>({title, file:[tour,done?"year end":"so far",w.season], cut:"10", cuts:[["Top 10","10"],["Top 20","20"]], cutName:c=>"top "+c, make:c=>tablePicture("Tennis Tipping rankings", title, weekLabel(w), tableOf([{k:"rank",h:"#",cls:"num rk"},{k:"name",h:"Player"},{k:"country",h:"",cls:"mono rk"},{k:"points",h:"Points",cls:"num",render:r=>r.points.toLocaleString()},...(was?[{k:"last",h:"End of "+before.season,cls:"num",render:r=>r.last?"#"+r.last:"\u2014"}]:[])], rows.filter(r=>r.rank<=+(c||10))))}),
+    csv:()=>downloadCsv(cols.map(c=>c.k==="rank"?{...c,h:"Rank"}:c), rows, `${tour.toLowerCase()}-year-end-${w.season}.csv`)};
 }
 
 /* ---------------- compare ---------------- */
-function renderCompare(tour, mount){
-  const st=RANK_UI[tour];
-  const names=[...new Set(tourWeeks(tour).flatMap(w=>(w.list||[]).map(r=>canonName(r.name))))]
-                .sort((a,b)=>a.toLowerCase().localeCompare(b.toLowerCase()));
-
-  const dl=document.createElement("datalist"); dl.id="cmpNames_"+tour;
-  names.forEach(nm=>{ const o=document.createElement("option"); o.value=nm; dl.appendChild(o); });
-  mount.appendChild(dl);
-
-  const bar=document.createElement("div"); bar.className="controls";
-  const mkInput=(val,ph,set)=>{
-    const i=document.createElement("input"); i.type="text"; i.value=val; i.placeholder=ph;
-    i.setAttribute("list","cmpNames_"+tour);
-    i.addEventListener("change",()=>{ set(i.value); renderTour(tour); });
-    return i;
-  };
-  bar.appendChild(field("Player one", mkInput(st.cmpA,"Start typing\u2026",v=>st.cmpA=v), "grow"));
-  bar.appendChild(field("Player two", mkInput(st.cmpB,"Start typing\u2026",v=>st.cmpB=v), "grow"));
-  bar.appendChild(field("Metric", selectOf([["rank","Ranking"],["points","Points"]], st.metric,
-    v=>{ st.metric=v; renderTour(tour); }), "xs"));
-  mount.appendChild(bar);
-
-  const series=[st.cmpA, st.cmpB].filter(Boolean)
-    .map(nm=>({name:canonName(nm), data:playerHistory(tour, nm)}));
-  if(!series.length){
-    const e=document.createElement("div"); e.className="empty";
-    e.innerHTML="<strong>Pick two players</strong>Their ranking lines are drawn on one chart.";
-    mount.appendChild(e); return;
-  }
-  const missing=series.filter(s=>!s.data.length);
-  if(missing.length){
-    const m=document.createElement("div"); m.className="msg warn";
-    m.textContent=`No ${tour.toLowerCase()} ranking weeks for ${missing.map(s=>s.name).join(" or ")}.`;
-    mount.appendChild(m);
-  }
-  const box=document.createElement("div"); box.className="chartbox";
-  box.appendChild(lineChart(series, st.metric));
-  mount.appendChild(box);
-
-  const newest=latestWeek(tour);
-  const rows=series.filter(s=>s.data.length).map(s=>{
-    const st2=historyStats(s.data);
-    const live = !!newest && st2.current.week===newest.name && (st2.current.season||"")===(newest.season||"");
-    return {name:s.name, current: live ? "#"+st2.current.rank : "NR", high:"#"+st2.careerHigh.rank,
-      weeks:st2.weeks, no1:st2.atNo1, top10:st2.inTop10,
-      points:st2.current.points};
-  });
-  mount.appendChild(tableOf([
-    {k:"name",h:"Player"},{k:"current",h:"Current",cls:"num"},{k:"high",h:"Career high",cls:"num"},
-    {k:"points",h:"Points",cls:"num"},{k:"weeks",h:"Weeks ranked",cls:"num"},
-    {k:"no1",h:"Weeks at no. 1",cls:"num"},{k:"top10",h:"Weeks in top 10",cls:"num"}
-  ], rows));
+function rankCompare(tour, mount){
+  const st=RANK_UI[tour], ix=rankIx(tour), last=ix.ws.length-1, id=`rk${tour[0]}C`; st.cmp=[...new Map(st.cmp.map(n=>[keyOf(n),canonName(n)])).values()].slice(0,4);
+  const chips=rkEl("div","rkchips"), set=l=>{ st.cmp=l; rankAddress(tour); renderTour(tour); };
+  st.cmp.forEach((n,i)=>{ const d=document.createElement("i"), x=rkEl("button","","\u00d7"); d.className="rkkey"; d.style.background=SERIES_COLOURS[i]; x.type="button"; x.setAttribute("aria-label","Remove "+n); x.addEventListener("click",()=>set(st.cmp.filter(m=>m!==n))); chips.append(rkEl("span","rkchip",rkEl("span","",d,n),x)); });
+  const msg=rkEl("p","hint"); msg.style.margin="0 0 12px";
+  if(st.cmp.length<4){
+    const inp=document.createElement("input"), dl=document.createElement("datalist"), bar=rkEl("div","controls"); inp.type="text"; inp.id=id; inp.autocomplete="off"; inp.placeholder=st.cmp.length?"Add another player\u2026":"Add a player\u2026"; dl.id=id+"L"; inp.setAttribute("list",dl.id);
+    [...ix.last.keys()].map(canonName).sort((a,b)=>a.localeCompare(b)).forEach(n=>{ const o=document.createElement("option"); o.value=n; dl.appendChild(o); });
+    const add=()=>{ const v=inp.value.trim(); if(!v) return; const near=rkResolve(ix,v);
+      if(near.length===1){ inp.value=""; set([...st.cmp, near[0]]); }
+      else { msg.replaceChildren(); if(!near.length) msg.append(`Nobody called \u201c${v}\u201d has been ranked in ${tour.toLowerCase()}.`); else { msg.append("Did you mean "); near.slice(0,5).forEach((n,i,a)=>{ const b=rkEl("button","linkish",n); b.type="button"; b.addEventListener("click",()=>set([...st.cmp,n])); msg.append(i?(i===a.length-1?" or ":", "):"",b); }); msg.append("?"); } } };
+    inp.addEventListener("change",add); inp.addEventListener("keydown",e=>{ if(e.key==="Enter") add(); }); const f=field(`Up to four players`,inp,"grow"); f.querySelector("label").htmlFor=id; bar.append(f,dl); bar.style.marginBottom="12px"; mount.append(bar); }
+  mount.append(chips,msg);
+  if(!st.cmp.length){ const e=rkEl("div","empty"); e.innerHTML="<strong>Pick players to compare</strong>Their rankings go on one chart. Or start with "; const quick=(t,l)=>{ const b=rkEl("button","btn sm",t); b.type="button"; b.style.margin="3px"; b.addEventListener("click",()=>set(l)); return b; };
+    const R=recordRows(tour); e.append(document.createElement("br"),quick("The top four now",ix.ws[last].list.slice().sort((a,b)=>a.rank-b.rank).slice(0,4).map(r=>canonName(r.name))),quick("Most weeks at no. 1",R.one.slice(0,4).map(r=>r.player)),quick("Most weeks in the top 10",R.ten.slice(0,4).map(r=>r.player))); mount.appendChild(e); return {}; }
+  const series=st.cmp.map(n=>({name:n, data:playerHistory(tour,n)})), none=series.filter(s=>!s.data.length); if(none.length && !OLDER) rkNote(mount,`${none.map(s=>s.name).join(" and ")}: never ranked in ${tour.toLowerCase()}.`);
+  const some=series.filter(s=>s.data.length); if(!some.length) return {};
+  rankChart(tour, mount, series, [...new Set(some.flatMap(s=>s.data.map(d=>d.season)))].sort().reverse());
+  const rows=series.map((s,i)=>{ if(!s.data.length) return null; const x=historyStats(s.data), on=ix.last.get(keyOf(s.name))===last; return {name:s.name, i, now:on?x.current.rank:null, points:on?Number(x.current.points):null, high:x.careerHigh.rank, when:histLabel(x.careerHigh), weeks:x.weeks, top10:x.inTop10, no1:x.atNo1, most:Math.max(...s.data.map(d=>Number(d.points)))}; }).filter(Boolean);
+  const cols=[{k:"name",h:"Player",render:r=>{ const d=document.createElement("i"); d.className="rkkey"; d.style.background=SERIES_COLOURS[r.i]; return rkEl("span","",d,rkWho(tour,r.name)); },csv:r=>r.name},{k:"now",h:"Now",cls:"num",render:r=>r.now?"#"+r.now:'<span class="dim">NR</span>',csv:r=>r.now?"#"+r.now:"NR"},{k:"high",h:"High",cls:"num",render:r=>`<span title="First reached: ${esc(r.when)}">#${r.high}</span>`,csv:r=>"#"+r.high},{k:"most",h:"Most points",cls:"num rkp",render:r=>r.most.toLocaleString(),csv:r=>r.most},{k:"weeks",h:"Weeks ranked",cls:"num rkp"},{k:"top10",h:"In top 10",cls:"num"},{k:"no1",h:"At no. 1",cls:"num"}];
+  const t=tableOf(cols,rows); t.classList.add("rkcmp"); cols.forEach((c,i)=>{ if(/\brkp\b/.test(c.cls||"")) t.querySelectorAll("th")[i].classList.add("rkp"); }); mount.appendChild(t);
+  let ahead="";
+  if(some.length===2){ const [a,b]=some.map(s=>keyOf(s.name)); let n=0,x=0,y=0; ix.pos.forEach(m=>{ const p=m.get(a), q=m.get(b); if(!p||!q) return; n++; if(p.rank<q.rank) x++; else if(q.rank<p.rank) y++; });
+    if(n) ahead=`${some[0].name} was ranked higher in ${x.toLocaleString()} of the ${n.toLocaleString()} lists they were both in, ${some[1].name} in ${y.toLocaleString()}${n-x-y?`, level in ${n-x-y}`:""}.`;
+    const p=rkEl("p","rksay",ahead+" "), go=rkEl("button","linkish","Their head to head"); go.type="button"; go.addEventListener("click",()=>openH2H(some[0].name,some[1].name,tour)); p.append(go); mount.appendChild(p); }
+  const names=some.map(s=>s.name), title=names.join(", ");
+  return {post:()=>[bb(`${tour} rankings: ${title}`), ...rows.map(r=>`${r.name}: ${r.now?"#"+r.now+" now":"not ranked now"}, career high #${r.high} (${r.when}), ${rkWeeks(r.top10)} in the top 10, ${r.no1} at no. 1`), ...(ahead?[ahead]:[]), "", siteLink(rankHash(tour))].join("\n"),
+    pic:()=>({title, file:[tour,"compare",...names], make:()=>chartPicture({eyebrow:`${tour} ${st.metric==="rank"?"rankings":"ranking points"}${st.pSeason?" \u00b7 "+st.pSeason:""}`, title:names.join(" v "), sub:"", metric:st.metric, series:rankCut(series,st.pSeason)})}), csv:()=>downloadCsv(cols, rows, `${tour.toLowerCase()}-compare.csv`)};
+}
+/* a typed name: itself, an old name, or those it could be the start of */
+function rkResolve(ix, text){
+  if(ix.last.has(keyOf(text))) return [canonName(text)];
+  const f=mFold(text), all=[...ix.last.entries()].sort((a,b)=>b[1]-a[1]).map(([k])=>k), same=all.filter(k=>mFold(canonName(k))===f || mFold(k)===f); if(same.length) return same.map(canonName);
+  return f ? all.filter(k=>mFold(canonName(k)).includes(f)).map(canonName) : [];
+}
+const rankCut = (series, season) => season ? series.map(s=>({...s, data:s.data.filter(d=>d.season===season)})) : series;
+/* the chart, with ranking or points and the years to show */
+function rankChart(tour, mount, series, seasons){
+  const st=RANK_UI[tour], ctl=rkEl("div","rkctl"), nav=rkEl("div","subnav"), box=rkEl("div","chartbox"); if(st.pSeason && !seasons.includes(st.pSeason)) st.pSeason="";
+  const draw=()=>{ box.replaceChildren(lineChart(rankCut(series,st.pSeason), st.metric)); [...nav.children].forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.k===st.metric))); };
+  [["rank","Ranking"],["points","Points"]].forEach(([k,t])=>{ const b=rkEl("button","",t); b.type="button"; b.dataset.k=k; b.addEventListener("click",()=>{ st.metric=k; draw(); }); nav.appendChild(b); });
+  const s=selectOf([["","Whole career"],...seasons.map(x=>[x,x])], st.pSeason, v=>{ st.pSeason=v; draw(); }); s.setAttribute("aria-label","Years on the chart"); ctl.append(nav,s); mount.append(ctl,box); draw();
 }
 
 /* ---------------- one player's history ---------------- */
-function renderHistoryPanel(tour, mount){
-  const st=RANK_UI[tour];
-  const hist=playerHistory(tour, st.player);
-  const stats=historyStats(hist, st.pSeason);
-  const newest=latestWeek(tour);
-  if(stats) stats.active = !!newest && stats.current.week===newest.name &&
-    (stats.current.season||"")===(newest.season||"");
+function rankPlayer(tour, mount){
+  const st=RANK_UI[tour], ix=rankIx(tour), name=canonName(st.player), k=keyOf(name), hist=playerHistory(tour,name), s=historyStats(hist), last=ix.ws.length-1, on=ix.last.get(k)===last;
+  const back=rkEl("button","btn sm",`\u2190 ${tour} rankings`), page=rkEl("button","btn sm","Player page \u2192"); back.type=page.type="button"; back.addEventListener("click",()=>rankGo(tour,{player:null,pSeason:"",sub:"list"})); page.addEventListener("click",()=>showPlayer(name,tour)); back.style.marginBottom="12px"; mount.appendChild(back);
+  const h=rkEl("h3","sec",name); h.append(" ",rkEl("span","ctry",canonCountry(name)||"")); mount.appendChild(rkEl("div","rkhead",h,page));
+  if(!s && OLDER) return {};
+  if(!s){ const e=rkEl("div","empty"); e.innerHTML=`<strong>Never ranked in ${tour.toLowerCase()}</strong>${esc(name)} isn\u2019t in any ${tour.toLowerCase()} list.`; mount.appendChild(e); return {}; }
+  rkNote(mount,`${tour} ranking history${on?"":`: not ranked now, last in the list of ${histLabel(s.current)}`}.`);
+  const now=ix.pos[last].get(k), hi=s.careerHigh.rank, atHigh=sumSpan(hist.filter(d=>d.rank===hi)), ends=yearEndWeeks(tour).filter(w=>rankYearOver(tour,w.season)).map(w=>({season:w.season, r:ix.pos[ix.at.get(weekId(w))].get(k)})).filter(x=>x.r), be=ends.length?ends.reduce((m,x)=>x.r.rank<m.r.rank?x:m,ends[0]):null, most=hist.reduce((m,d)=>Number(d.points)>Number(m.points)?d:m,hist[0]);
+  rkTiles(mount,[["Now",on?"#"+now.rank:"NR",on?`${Number(now.points).toLocaleString()} points`:`last ranked #${s.current.rank}`],["Career high","#"+hi,`${histLabel(s.careerHigh)}, ${rkWeeks(atHigh)} there`],be&&["Best year-end","#"+be.r.rank,ends.filter(x=>x.r.rank===be.r.rank).map(x=>x.season).join(", ")],
+    s.atNo1?["Weeks at no. 1",s.atNo1.toLocaleString(),""]:null,["Weeks in the top 10",s.inTop10.toLocaleString(),""],["Weeks ranked",s.weeks.toLocaleString(),`since ${histLabel(s.debut)}`],["Most points",Number(most.points).toLocaleString(),histLabel(most)]]);
+  rankChart(tour, mount, [{name, data:hist}], s.seasons);
 
-  const bar0=document.createElement("div");
-  bar0.style.cssText="display:flex;gap:9px;flex-wrap:wrap;align-items:center";
-  const back=document.createElement("button");
-  back.className="btn sm"; back.textContent="\u2190 Back";
-  back.addEventListener("click",()=>{ st.player=null; st.pSeason=""; renderTour(tour); });
-  bar0.appendChild(back);
-
-  /* jump to the same player on the other tour without hunting for them */
-  const other = tour==="Singles" ? "Doubles" : "Singles";
-  const otherHist = playerHistory(other, st.player);
-  const swap=document.createElement("button");
-  swap.className="btn sm";
-  swap.textContent=`${other} ranking \u2192`;
-  if(otherHist.length){
-    swap.addEventListener("click",()=>showRanking(other, st.player));
-  } else {
-    swap.disabled=true; swap.style.opacity=".45";
-    swap.title=`No ${other.toLowerCase()} ranking weeks for this player`;
-  }
-  bar0.appendChild(swap);
-  mount.appendChild(bar0);
-
-  const h=document.createElement("h3"); h.className="sec"; h.style.margin="12px 0 2px";
-  h.innerHTML=`${esc(canonName(st.player))} <span class="ctry" style="font-size:13px">${esc(canonCountry(st.player))}</span>`;
-  mount.appendChild(h);
-  const sub=document.createElement("p"); sub.className="lede"; sub.style.margin="0 0 16px";
-  sub.textContent = stats && !stats.active
-    ? `${tour} ranking history \u2014 no longer ranked, last appeared ${histLabel(stats.current)}`
-    : `${tour} ranking history`;
-  mount.appendChild(sub);
-
-  if(!stats){
-    const e=document.createElement("div"); e.className="empty";
-    e.innerHTML=`<strong>Never ranked in ${tour.toLowerCase()}</strong>This player doesn't appear in any ${tour.toLowerCase()} ranking week.`;
-    mount.appendChild(e); return;
-  }
-
-  if(stats.seasons.length>1){
-    const bar=document.createElement("div"); bar.className="controls";
-    bar.appendChild(field("Season for the high and low",
-      selectOf(stats.seasons.map(s=>[s,s]), stats.season, v=>{ st.pSeason=v; renderTour(tour); }), "sm"));
-    mount.appendChild(bar);
-  }
-
-  /* A rank from two years ago isn't a current rank. Anyone missing from the
-     newest week reads as NR, with their leaving position kept alongside. */
-  const cards=[
-    stats.active
-      ? ["Current","#"+stats.current.rank, histLabel(stats.current)]
-      : ["Current","NR", `not ranked since ${histLabel(stats.current)}`],
-    ...(stats.active ? [] : [["Last ranked","#"+stats.current.rank, histLabel(stats.current)]]),
-    ["Career high","#"+stats.careerHigh.rank, histLabel(stats.careerHigh)],
-    ["Season high", stats.seasonHigh?"#"+stats.seasonHigh.rank:"\u2014", histLabel(stats.seasonHigh)],
-    ["Season low",  stats.seasonLow ?"#"+stats.seasonLow.rank :"\u2014", histLabel(stats.seasonLow)],
-    ["Weeks at no. 1", String(stats.atNo1), stats.atNo1?"career":""],
-    ["Weeks in top 10", String(stats.inTop10), stats.inTop10?"career":""],
-    ["Weeks ranked", String(stats.weeks), stats.seasons.slice(0,4).join(", ")+(stats.seasons.length>4?"\u2026":"")],
-    ["First ranked", histLabel(stats.debut), "debut"]
-  ];
-  const grid=document.createElement("div"); grid.className="statgrid";
-  cards.forEach(([k,v,note])=>{
-    const c=document.createElement("div"); c.className="stat";
-    c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span>
-                 <span class="note">${esc(note||"")}</span>`;
-    grid.appendChild(c);
-  });
-  mount.appendChild(grid);
-
-  const toggle=document.createElement("div"); toggle.className="subnav"; toggle.style.margin="0 0 12px";
-  [["rank","Ranking"],["points","Points"]].forEach(([k,label])=>{
-    const b=document.createElement("button"); b.textContent=label;
-    b.setAttribute("aria-pressed", String(st.metric===k));
-    b.addEventListener("click",()=>{ st.metric=k; renderTour(tour); });
-    toggle.appendChild(b);
-  });
-  mount.appendChild(toggle);
-
-  const box=document.createElement("div"); box.className="chartbox";
-  box.appendChild(lineChart([{name:canonName(st.player), data:hist}], st.metric));
-  mount.appendChild(box);
-
-  const bar=document.createElement("div"); bar.className="controls";
-  const dl=document.createElement("button"); dl.className="btn"; dl.textContent="Download CSV";
-  dl.addEventListener("click",()=>downloadCsv(HIST_COLS, hist,
-    `${canonName(st.player).replace(/\W+/g,"_")}-${tour.toLowerCase()}-ranking.csv`));
-  bar.appendChild(field("", dl));
-  mount.appendChild(bar);
-
-  mount.appendChild(tableOf(HIST_COLS, hist.slice().reverse()));
+  /* a line a season, each opening to its lists */
+  const rows=s.seasons.map(y=>{ const l=hist.filter(d=>d.season===y), e=ends.find(x=>x.season===y), b=l.reduce((m,d)=>d.rank<m.rank?d:m,l[0]), w=l.reduce((m,d)=>d.rank>m.rank?d:m,l[0]); return {season:y, list:l, est:l.some(d=>d.est), end:e?e.r.rank:null, so:!rankYearOver(tour,y), high:b.rank, low:w.rank, points:Math.max(...l.map(d=>Number(d.points))), weeks:sumSpan(l), top10:sumSpan(l.filter(d=>d.rank<=10)), no1:sumSpan(l.filter(d=>d.rank===1))}; });
+  const cols=[{k:"season",h:"Season",cls:"mono",render:r=>{ const b=rkEl("button","rkopen",r.season); b.type="button"; b.setAttribute("aria-expanded","false"); return rkEl("span","",b,r.est?rkEl("span","sskind","est."):null); },csv:r=>r.season+(r.est?" (est.)":"")},{k:"end",h:"Year-end",cls:"num",render:r=>r.end?"#"+r.end:`<span class="dim">${r.so?"so far":"NR"}</span>`,csv:r=>r.end?"#"+r.end:r.so?"":"NR"},{k:"high",h:"High",cls:"num",render:r=>"#"+r.high,csv:r=>"#"+r.high},{k:"low",h:"Low",cls:"num",render:r=>"#"+r.low,csv:r=>"#"+r.low},{k:"points",h:"Most points",cls:"num rkp",render:r=>r.points.toLocaleString(),csv:r=>r.points},{k:"weeks",h:"Weeks",cls:"num"},...(s.inTop10?[{k:"top10",h:"Top 10",cls:"num"}]:[]),...(s.atNo1?[{k:"no1",h:"No. 1",cls:"num rkp"}]:[])];
+  mount.appendChild(rkEl("h3","sec","Season by season")); const t=tableOf(cols,rows); t.classList.add("rkse"); cols.forEach((c,i)=>{ if(/\brkp\b/.test(c.cls||"")) t.querySelectorAll("th")[i].classList.add("rkp"); });
+  const HC=[{k:"week",h:"List",render:d=>esc(d.week+(d.est?" (est.)":""))},{k:"rank",h:"Rank",cls:"num",render:d=>"#"+d.rank},{k:"points",h:"Points",cls:"num",render:d=>Number(d.points).toLocaleString()},{k:"move",h:"Change",render:d=>rkMove({move:d.move,fresh:d.i&&d.move==null?(ix.first.get(k)===d.i?"new":"back"):""})}];
+  [...t.querySelectorAll("tbody tr")].forEach((tr,i)=>{ const b=tr.querySelector(".rkopen"); b.addEventListener("click",()=>{ const open=b.getAttribute("aria-expanded")==="true"; b.setAttribute("aria-expanded",String(!open)); if(open){ tr.nextSibling.remove(); return; } const x=rkEl("tr","rkdet"), td=rkEl("td","",tableOf(HC,rows[i].list.slice().reverse())); td.colSpan=cols.length; x.appendChild(td); tr.after(x); }); });
+  mount.appendChild(t);
+  const head=`${on?"#"+now.rank+" now":"Not ranked now"}, career high #${hi} (${histLabel(s.careerHigh)}), ${rkWeeks(s.inTop10)} in the top 10${s.atNo1?`, ${s.atNo1} at no. 1`:""}`;
+  return {post:()=>[bb(`${name}: ${tour.toLowerCase()} ranking`), head+".", "", ...rows.map(r=>`${r.season}: ${r.end?"year-end #"+r.end+", ":""}high #${r.high}, low #${r.low}`), "", siteLink(rankHash(tour))].join("\n"),
+    pic:()=>({title:`${name}: ${tour.toLowerCase()} ranking`, file:[name,tour,"ranking"], make:()=>chartPicture({eyebrow:`${tour} ${st.metric==="rank"?"ranking":"ranking points"}${st.pSeason?" \u00b7 "+st.pSeason:""}`, title:name, sub:head, metric:st.metric, series:rankCut([{name,data:hist}],st.pSeason)})}),
+    csv:()=>downloadCsv([{k:"season",h:"Season"},{k:"week",h:"List"},{h:"Date",csv:d=>d.date?isoOf(d.date):""},{k:"rank",h:"Rank"},{k:"points",h:"Points"},{h:"Change",csv:d=>d.move??""},{h:"Estimated",csv:d=>d.est?"yes":""}], hist, `${recSlug(name)||"player"}-${tour.toLowerCase()}-ranking.csv`)};
 }
 
 /* Jump straight to a player's ranking history from anywhere. */
-function showRanking(tour, name){
-  setHash(`rank/${enc(tour)}/${enc(canonName(name))}`);
-  const st=RANK_UI[tour];
-  st.player=canonName(name); st.pSeason=""; st.sub="list";
-  renderTour(tour);
-  const btn=document.querySelector(`#nav button[data-view="${tour==="Doubles"?"drankings":"rankings"}"]`);
-  if(btn) btn.click();
-}
+function showRanking(tour, name){ rankGo(tour, {player:canonName(name), pSeason:"", sub:"list"}, tour); }
 
 /* ==================================================================
    CALENDAR AND TOURNAMENT PAGES
-   The calendar is the season's index: every tournament with its week,
-   date, surface, draw size and manager. Each row opens that
-   tournament's own page.
+   The calendar is the season's index: every tournament by month and week,
+   with who won it, or while it's to come its draw and whether it still
+   needs a manager. Each one opens the tournament's own page.
    ================================================================== */
 let CALENDAR = [];
 const SURFACE_NAME = {H:"Hard", CL:"Clay", G:"Grass", IH:"Indoor hard"};
-const CAL_UI = {season:"", q:"", surface:"", manager:"", showCH:false};
+const CAL_START = {season:"", events:"atp", surface:"", month:"", manager:"", open:"", q:""};      // open: still without a manager
+const CAL_UI = {...CAL_START};
 
 /* This is called once per match by surfaceOf and the date ordering, so a linear
    scan of three thousand calendar rows each time turned into hundreds of
@@ -3433,9 +3503,21 @@ function calSeasons(){
   return [...new Set(CALENDAR.map(c=>c.season))].sort((a,b)=>b.localeCompare(a));
 }
 
-function eventMatchCount(event, season){
-  return MATCHES.filter(m=>m.event===event && (!season || m.season===season) && !m.isBye).length;
+/* How many matches each tournament has and its finals, worked out once and kept
+   until the data changes. Counting afresh for every row of the calendar went
+   through the whole archive each time, twice a row. */
+let CAL_MEMO = null;
+function calMemo(){
+  if(CAL_MEMO && CAL_MEMO.n===MATCHES.length && CAL_MEMO.cal===CALENDAR) return CAL_MEMO;
+  const count=new Map(), won=new Map(), add=k=>count.set(k,(count.get(k)||0)+1);
+  MATCHES.forEach(m=>{
+    if(m.isBye) return;
+    const k=m.event+"|"+m.season; add(m.event); add(k);
+    if(m.round==="F" && m.stage==="Main" && !isTeamEvent(m.event)){ if(!won.has(k)) won.set(k,[]); won.get(k).push(m); }
+  });
+  return (CAL_MEMO={n:MATCHES.length, cal:CALENDAR, count, won, text:new Map(), week:new Map()});
 }
+const eventMatchCount = (event, season) => calMemo().count.get(season ? event+"|"+season : event) || 0;
 
 /* ------------------------------------------------------------------
    READING A CALENDAR
@@ -3494,7 +3576,8 @@ function parseCalendar(text, seasonOverride){
     });
     if(!rest.length){ bad.push(line.trim()); return; }
     const manager = rest.length>1 ? rest[rest.length-1] : "";
-    const name    = rest.length>1 ? rest.slice(0,-1).join(" ") : rest[0];
+    /* "Basel 500" is Basel, as in every other season */
+    const name    = (rest.length>1 ? rest.slice(0,-1).join(" ") : rest[0]).replace(/\s+(250|500|1000)$/,"");
     if(!name){ bad.push(line.trim()); return; }
 
     const d0=dates[0];
@@ -3574,7 +3657,11 @@ on("btnCal","click",()=>{
      been set by hand to keep it apart from another tournament. */
   const had=new Map(CALENDAR.map(c=>[c.season+"|"+c.code+"|"+c.name, c.event]));
   rows.forEach(r=>{ const e=had.get(r.season+"|"+r.code+"|"+r.name); if(e) r.event=e; });
-  CALENDAR = CALENDAR.filter(c=>!incoming.has(c.season+"|"+c.code)).concat(rows);
+  /* a replaced row keeps its place in the file; new ones go at the end */
+  const slot=r=>r.season+"|"+r.code, put=new Set();
+  CALENDAR = CALENDAR.flatMap(c=>{ const k=slot(c); if(!incoming.has(k)) return [c];
+    if(put.has(k)) return []; put.add(k); return rows.filter(r=>slot(r)===k); });
+  CALENDAR = CALENDAR.concat(rows.filter(r=>!put.has(slot(r))));
   separateSharedEvents(seasons);
   CAL_INDEX=null;
   const replaced=before + rows.length - CALENDAR.length;
@@ -3600,103 +3687,362 @@ on("btnCal","click",()=>{
   setVal("calIn",""); markDirty(); refreshAll();
 });
 
+/* The filters above the list. They are made once and kept, so typing in the
+   search is never interrupted; calDraw does the list under them. */
+const CAL_SHOW = 200;
+let CAL_N = CAL_SHOW, CAL_SEEN = {groups:[], rows:[], champs:true};
+const calNoun = (level, n) => level==="ch" ? (n===1?"Challenger or Futures event":"Challengers and Futures") : (level==="atp"?"tour event":"tournament")+(n===1?"":"s");
+
+function calCss(){
+  if($("calCss")) return;
+  const st=document.createElement("style"); st.id="calCss";
+  st.textContent=`
+#calList{margin-top:18px;--calcols:minmax(150px,1.5fr) 66px 124px minmax(110px,1fr) minmax(170px,1.45fr) minmax(96px,.8fr)}
+#calList.ahead{--calcols:minmax(180px,1.6fr) 90px 150px minmax(140px,1fr)}
+.calgrp{margin:0 0 30px;scroll-margin-top:50px}
+.calhd,.calwk{display:grid;grid-template-columns:104px minmax(0,1fr);gap:0 16px}
+.calhd{align-items:end;border-bottom:1px solid var(--rule-strong);padding:0 0 6px}
+.calhd h3{margin:0;font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:22px;line-height:1;text-transform:uppercase;letter-spacing:.03em}
+.calcols,.calev{display:grid;grid-template-columns:var(--calcols);gap:0 16px}
+.calcols span{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--slate)}
+.calwk{border-bottom:1px solid var(--rule);padding:5px 0}
+.callb{padding:6px 0;font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--slate);white-space:nowrap}
+.calev{padding:5px 0;font-size:13.5px;align-items:baseline}
+.calev>*{min-width:0;overflow-wrap:anywhere}
+.calev .cn{font-weight:600}
+.calev .cn small{font-weight:400;font-size:11px;color:var(--slate);margin-left:8px;white-space:nowrap}
+.calev .cn small.ctry{font-family:"IBM Plex Mono",monospace}
+.calev .cd{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--slate)}
+.calev .cup{grid-column:span 2}
+.calev .copen{color:var(--ball);font-weight:600}
+.calev .cd i,.calev .ph{display:none;font-style:normal}
+#calBar{margin:14px 0 18px}
+#calBar button{font-size:11px}
+.calmore{display:block;margin-top:3px}
+@media(min-width:701px) and (max-width:1000px){
+  #calList{--calcols:minmax(120px,1.4fr) 62px minmax(90px,1fr) minmax(130px,1.4fr) minmax(124px,.8fr)}
+  #calList:not(.ahead) .cd,#calList:not(.ahead) .calcols .hd,#calList:not(.ahead) .calkey{display:none}
+  .calhd,.calwk{grid-template-columns:92px minmax(0,1fr)}
+}
+@media(max-width:700px){
+  #calCtl .grow{flex-basis:100%}
+  #calCtl .keep:not(.grow){flex:1;width:auto}
+  #calCtl .keep select{width:100%}
+  #calCtl .foldbtn{padding-left:9px;padding-right:9px;letter-spacing:.03em}
+  .calgrp{margin-bottom:24px;scroll-margin-top:46px}
+  .calcols{display:none}
+  .calhd,.calwk{display:block}
+  .calhd h3{font-size:24px}
+  .calwk{padding:0 0 5px}
+  .callb{padding:9px 0 0}
+  #calList .calev{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-auto-flow:row dense;gap:1px 12px;padding:5px 0 6px;font-size:14px;line-height:1.45}
+  .calev+.calev{border-top:1px solid var(--rule)}
+  .calev .cn{font-size:16px}
+  .calev .cn,.calev .cd,.calev .cw{grid-column:1}
+  .calev .cs,.calev .cm{grid-column:2;text-align:right}
+  .calev .cm{grid-row:2;max-width:170px}
+  .calev .cw+.cw{grid-column:1/-1}
+  .calev .cw:empty{display:none}
+  .calev .ph,.calev .cd i{display:inline;color:var(--slate);font-family:"IBM Plex Sans",sans-serif;font-size:13px}
+  #calList:not(.ahead) .cd,#calList:not(.ahead) .calkey{display:none}
+}
+`;
+  document.head.appendChild(st);
+}
+
+function calControls(){
+  const mount=$("calMount"); if($("calCtl")) return;
+  tabCss(); recCss(); calCss(); mount.innerHTML="";
+  const bar=document.createElement("div"); bar.className="controls fold"; bar.id="calCtl";
+  const set=(k,v)=>{ CAL_UI[k]=v; CAL_N=CAL_SHOW; calDraw(); };
+  const q=document.createElement("input"); q.type="text"; q.id="calQ"; q.autocomplete="off"; q.spellcheck=false; q.placeholder="Tournament, country, champion\u2026";
+  q.addEventListener("input",()=>set("q",q.value));
+  const sel=(id,label,opts,go,cls)=>{ const s=selectOf(opts,null,go); s.id=id; const f=field(label,s,cls); f.querySelector("label").htmlFor=id; return f; };
+  const f0=field("Search",q,"grow keep"); f0.querySelector("label").htmlFor="calQ";
+  const fold=document.createElement("button"); fold.type="button"; fold.className="btn foldbtn"; fold.id="calFold"; fold.setAttribute("aria-expanded","false"); fold.setAttribute("aria-controls","calCtl");
+  fold.addEventListener("click",()=>fold.setAttribute("aria-expanded",String(bar.classList.toggle("open"))));
+  bar.append(f0, sel("calSea","Season",[],v=>set("season",v),"sm keep"), sel("calEvs","Events",REC_LEVELS,v=>set("events",v),"sm keep sel"), fold,
+    sel("calSurf","Surface",[],v=>set("surface",v),"sm"), sel("calMon","Month",[["","All"],...MONTH_NAMES.map((m,i)=>[String(i+1),m])],v=>set("month",v),"sm"),
+    sel("calMan","Manager",[],v=>{ CAL_UI.open=v==="?open"?"1":""; set("manager",v==="?open"?"":v); },"md"));
+
+  const tbar=document.createElement("div"); tbar.className="tbar"; const stat=document.createElement("p"); stat.className="tstat"; stat.id="calStat"; stat.setAttribute("role","status");
+  const tools=document.createElement("div"); tools.className="ttools"; const btn=(text,go)=>{ const b=document.createElement("button"); b.type="button"; b.className="btn sm"; b.textContent=text; b.addEventListener("click",()=>go(b)); return b; };
+  tools.append(btn("Copy link", b=>copyText(siteLink(calHash())).then(()=>{ b.textContent="Copied"; },()=>{ b.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ b.textContent="Copy link"; },1800))),
+    mtfButton(calPost), pictureButton(calPicture,"",undefined,true), btn("Download CSV", calCsv), btn("Tournament history \u2192", ()=>showTourney(EVENT_UI.tourney||"Australian Open")));
+  tbar.append(stat, tools);
+  const jump=document.createElement("div"); jump.className="recbar"; jump.id="calBar"; jump.setAttribute("role","group"); jump.setAttribute("aria-label","Go to a month");
+  const list=document.createElement("div"); list.id="calList";
+  mount.append(bar, tbar, jump, list);
+}
+/* what there is to choose from, and what is chosen */
+function calOptions(seasons){
+  const ui=CAL_UI, put=(id, opts, val)=>{ const s=$(id), has=JSON.stringify(opts); if(s.dataset.has!==has){ s.dataset.has=has; s.replaceChildren(...selectOf(opts).children); } s.value=val; };
+  const mine=ui.season==="all" ? CALENDAR : CALENDAR.filter(c=>c.season===ui.season);
+  put("calSea", [...seasons.map(s=>[s,s]), ["all","All seasons"]], ui.season);
+  put("calSurf", [["","All"], ...[...new Set(CALENDAR.map(c=>c.surface))].filter(Boolean).sort().map(s=>[s,SURFACE_NAME[s]||s])], ui.surface);
+  /* whoever ran something this season, and the one picked in another */
+  const mans=mgrNames(mine); if(ui.manager && !mans.includes(ui.manager)) mans.push(ui.manager);
+  const open=mine.filter(calOpen).length;
+  put("calMan", [["","All"], ...(open||ui.open?[["?open",`Still open (${open})`]]:[]), ...mans.sort((a,b)=>a.localeCompare(b)).map(m=>[m,m])], ui.open?"?open":ui.manager);
+  $("calEvs").value=ui.events; $("calMon").value=ui.month;
+  const q=$("calQ"); if(q.value!==ui.q && (document.activeElement!==q || !q.value.trim() || !ui.q)) q.value=ui.q;
+  const n=[ui.surface,ui.month,ui.manager||ui.open].filter(Boolean).length; $("calFold").textContent=`Filters${n?` (${n})`:""}`;
+}
+/* The season being played; between seasons, the next one. */
+function calNow(seasons){
+  const today=todayISO(), of=s=>CALENDAR.filter(c=>c.season===s && c.date);
+  return seasons.find(s=>of(s).some(c=>c.date<=today) && of(s).some(c=>eventEnds(c)>=today))
+    || [...seasons].reverse().find(s=>of(s).some(toCome)) || seasons[0];
+}
+
 function renderCalendar(){
   if(!viewOn("v-calendar")) return;
   const mount=$("calMount"); if(!mount) return;
-  mount.innerHTML="";
   if(!CALENDAR.length){
-    mount.innerHTML=`<div class="empty"><strong>No calendar loaded</strong>
-      ${EDIT?"Paste one on the Add data tab.":"Nothing has been published here yet."}</div>`;
+    mount.innerHTML=`<div class="empty"><strong>${LOADING?"Loading\u2026":"No calendar loaded"}</strong>
+      ${LOADING?"":EDIT?"Paste one on the Add data tab.":"Nothing has been published here yet."}</div>`;
     return;
   }
-  const seasons=calSeasons();
-  if(!seasons.includes(CAL_UI.season)) CAL_UI.season=seasons[0];
+  calControls(); calDraw();
+}
 
-  const bar=document.createElement("div"); bar.className="controls";
-  if(seasons.length>1)
-    bar.appendChild(field("Season", selectOf(seasons.map(s=>[s,s]), CAL_UI.season,
-      v=>{CAL_UI.season=v; renderCalendar();}), "xs"));
-  const surfaces=[...new Set(CALENDAR.map(c=>c.surface))].sort();
-  bar.appendChild(field("Surface", selectOf([["","All"]].concat(surfaces.map(s=>[s,SURFACE_NAME[s]||s])),
-    CAL_UI.surface, v=>{CAL_UI.surface=v; renderCalendar();}), "sm"));
-  const mans=mgrNames(CALENDAR).sort();
-  if(CAL_UI.manager) CAL_UI.manager=mgrName(CAL_UI.manager);
-  bar.appendChild(field("Manager", selectOf([["","All"]].concat(mans.map(m=>[m,m])),
-    CAL_UI.manager, v=>{CAL_UI.manager=v; renderCalendar();}), "md"));
-  const inp=document.createElement("input");
-  inp.type="text"; inp.placeholder="Tournament or country\u2026"; inp.value=CAL_UI.q;
-  inp.addEventListener("input",()=>{ CAL_UI.q=inp.value; renderCalendar();
-    const el=$("calMount").querySelector(".controls input");
-    if(el){ el.focus(); el.setSelectionRange(el.value.length,el.value.length); } });
-  bar.appendChild(field("Search", inp, "grow"));
-  mount.appendChild(bar);
+/* the season and the filters, kept in the address: #calendar/season=2015&surface=CL */
+function calHash(){
+  const out=["season="+enc(CAL_UI.season)];
+  Object.keys(CAL_START).forEach(k=>{ const v=String(CAL_UI[k]).trim(); if(k!=="season" && v && v!==CAL_START[k]) out.push(k+"="+enc(v)); });
+  return "calendar/"+out.join("&");
+}
+function calFromHash(query){
+  Object.assign(CAL_UI, CAL_START); CAL_N=CAL_SHOW;
+  String(query||"").split("&").forEach(p=>{
+    if(/^(\d{4}|all)$/.test(p)){ CAL_UI.season=p; return; }              // #calendar/2015
+    const i=p.indexOf("="), k=p.slice(0,i); if(i<1 || !(k in CAL_START)) return;
+    let v=""; try{ v=decodeURIComponent(p.slice(i+1).replace(/\+/g," ")); }catch(e){ return; }
+    if(k==="events" ? REC_LEVELS.some(l=>l[0]===v) : k==="month" ? /^([1-9]|1[0-2])$/.test(v) : k==="open" ? v==="1" : k==="surface" ? SURFACE_NAME[v] : true) CAL_UI[k]=v; });
+}
 
-  const chk=document.createElement("label"); chk.className="check"; chk.style.margin="10px 0 4px";
-  const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=CAL_UI.showCH;
-  cb.addEventListener("change",()=>{CAL_UI.showCH=cb.checked; renderCalendar();});
-  const sp=document.createElement("span"); sp.textContent="Show Challengers and Futures";
-  chk.appendChild(cb); chk.appendChild(sp); mount.appendChild(chk);
-  const hist=document.createElement("button"); hist.className="btn sm"; hist.style.margin="4px 0 12px";
-  hist.textContent="Tournament history \u2192";
-  hist.addEventListener("click",()=>showTourney(EVENT_UI.tourney||"Australian Open"));
-  mount.appendChild(hist);
+/* The week a tournament belongs to starts on the Monday nearest its first day:
+   the Finals and the team events start on a Sunday, some others midweek. A week
+   counts for the month most of it is in, and for its own season's year. */
+function calWeek(c){
+  const memo=calMemo(); let w=memo.week.get(c); if(w) return w;
+  if(!/^\d{4}-\d\d-\d\d$/.test(c.date||"")) w={mon:"9999", month:0, label:"No date", note:""};
+  else {
+    const d=new Date(c.date+"T12:00:00"); d.setDate(d.getDate()+3); d.setDate(d.getDate()-((d.getDay()+6)%7));
+    const mon=isoOf(d), sun=shiftDay(mon,6), mid=shiftDay(mon,3), y=mid.slice(0,4), end=c.challenger ? sun : eventEnds(c);
+    w={mon, month:y<c.season ? 1 : y>c.season ? 12 : +mid.slice(5,7),
+      label:mon.slice(5,7)===sun.slice(5,7) ? `${shortDay(mon)}\u2013${+sun.slice(8)}` : `${shortDay(mon)} \u2013 ${shortDay(sun)}`,
+      note:[c.date>shiftDay(mon,1) ? "from "+shortDay(c.date) : "", end>sun ? "until "+shortDay(end) : ""].filter(Boolean).join(", ")};
+  }
+  memo.week.set(c,w); return w;
+}
+const calOrder = (a,b) => calWeek(a).mon.localeCompare(calWeek(b).mon) || (parseInt(a.code,10)||0)-(parseInt(b.code,10)||0)
+  || String(a.code).localeCompare(String(b.code));
+const calOpen = c => !c.manager && toCome(c);
+const calLevel = (c, level) => level==="all" || (level==="ch")===!!c.challenger;
 
-  const q=CAL_UI.q.trim().toLowerCase();
-  const rows=CALENDAR.filter(c=>
-    c.season===CAL_UI.season &&
-    (CAL_UI.showCH || !c.challenger) &&
-    (!CAL_UI.surface || c.surface===CAL_UI.surface) &&
-    (!CAL_UI.manager || mgrName(c.manager)===CAL_UI.manager) &&
-    (!q || hay(c.name, c.country, c.manager, mgrName(c.manager)).includes(q)));
-
-  const wrap=document.createElement("div");
-  const head=document.createElement("div"); head.className="calrow calhead";
-  head.innerHTML=`<span>Week</span><span>Date</span><span>Tournament</span><span>Country</span>
-    <span>Surface</span><span>Draw</span><span>Manager</span>`;
-  wrap.appendChild(head);
-
-  rows.forEach(c=>{
-    const played=eventMatchCount(c.event, c.season);
-    const row=document.createElement("div");
-    row.className="calrow"+(played||toCome(c)?"":" notrack");
-    const name=document.createElement("span");
-    if(played){
-      const b=document.createElement("button"); b.className="linkish"; b.textContent=c.name;
-      b.addEventListener("click",()=>showEvent(c.event, c.season));
-      name.appendChild(b);
-      const n=document.createElement("span"); n.className="dim";
-      n.style.cssText="font-size:11px;margin-left:8px"; n.textContent=` ${played} matches`;
-      name.appendChild(n);
-    } else {
-      name.innerHTML=`${esc(c.name)} <span class="dim" style="font-size:11px">${toCome(c)?"not played yet":"no results yet"}</span>`;
-    }
-    row.innerHTML=`<span class="wk">${esc(c.code)}</span><span class="dt">${esc(c.date)}</span>`;
-    row.appendChild(name);
-    const rest=document.createElement("span"); rest.className="ctry"; rest.textContent=c.country;
-    const surf=document.createElement("span");
-    surf.innerHTML=`<span class="surf ${esc(c.surface)}" title="${esc(SURFACE_NAME[c.surface]||c.surface)}">${esc(c.surface)}</span>`;
-    const dr=document.createElement("span"); dr.className="mono";
-    dr.style.fontSize="11px"; dr.textContent=(c.draw||[]).join("/");
-    const mg=document.createElement("span");
-    const mb=document.createElement("button"); mb.className="linkish"; mb.textContent=mgrName(c.manager)||"\u2014";
-    mb.addEventListener("click",()=>{ CAL_UI.manager=mgrName(c.manager); renderCalendar(); });
-    mg.appendChild(mb);
-    row.appendChild(rest); row.appendChild(surf); row.appendChild(dr); row.appendChild(mg);
-    wrap.appendChild(row);
+/* What the search reads: names, places and managers anywhere in the word; the
+   surface, month, kind of event, country's name and champions from the start of one. */
+const CAL_SURF = {H:["hard"], CL:["clay"], G:["grass"], IH:["indoors"]};
+const CAL_LAND = Object.fromEntries(("ARG argentina|AUS australia|AUT austria|BEL belgium|BIH bosnia herzegovina|BMU bermuda|BOL bolivia|BRA brazil|BRN bahrain|BUL bulgaria"
+  +"|CAN canada|CHI chile|CHN china|COL colombia|CRO croatia|CZE czechia czech republic|DEN denmark|DOM dominican republic|ECU ecuador|ESP spain|FIN finland|FRA france"
+  +"|GBR great britain united kingdom england|GER germany|GRE greece|HKG hong kong|HUN hungary|IDN indonesia|IND india|IRL ireland|IRN iran|ISR israel|ITA italy|JAM jamaica|JPN japan"
+  +"|KAZ kazakhstan|KOR south korea|LUX luxembourg|MAS malaysia|MEX mexico|MKD north macedonia|MOL moldova|MON monaco|MOR morocco|NCL new caledonia|NED netherlands|NGA nigeria"
+  +"|NZL new zealand|PAK pakistan|PAN panama|PAR paraguay|PER peru|PHI philippines|POL poland|POR portugal|PRI puerto rico|QAT qatar|ROU romania|RSA south africa|RUS russia"
+  +"|SAU saudi arabia|SGP singapore|SLO slovenia|SMR san marino|SRB serbia|SUI switzerland|SVK slovakia|SWE sweden|THA thailand|TPE taiwan chinese taipei|TUN tunisia|TUR turkey"
+  +"|UAE united arab emirates|UKR ukraine|URU uruguay|USA united states america|UZB uzbekistan|VNM vietnam").split("|").map(x=>[x.slice(0,3), x.slice(4).split(" ")]));
+function calText(c){
+  const memo=calMemo(); let t=memo.text.get(c);
+  if(!t){
+    const mon=[...MONTH_WORDS][calWeek(c).month-1];
+    memo.text.set(c, t={
+      main:" "+[c.name, c.event, c.country, c.manager, mgrName(c.manager)].map(x=>mFold(x||"")).join(" "),
+      more:[String(c.season), ...(mon?[mon]:[]), ...(CAL_SURF[c.surface]||[]),
+        ...(c.challenger ? ["challengers", ...(/\b(FUT|F\d+)\b/.test(c.name)?["futures"]:[])] : allOnly(c.event) ? [] : ["atp"])],
+      land:CAL_LAND[c.country]||[],
+      won:(memo.won.get(c.event+"|"+c.season)||[]).map(m=>({disc:m.disc, name:sideOf(m,"winner"), fold:" "+mFold(m.winner)+" "+mFold(sideOf(m,"winner"))}))});
+  }
+  return t;
+}
+/* No match is false; a match is the champions it was found by, if any. */
+function calFinds(c, words){
+  const t=calText(c), by=new Set();
+  const all=words.every(w=>{
+    if(t.main.includes(w.length<3 ? " "+w : w)) return true;
+    if(w.length<3) return false;
+    if(t.more.some(x=>x.startsWith(w)) || (w.length>3 && t.land.some(x=>x.startsWith(w)))) return true;
+    const hit=t.won.filter(x=>x.fold.includes(" "+w)); hit.forEach(x=>by.add(x));
+    return hit.length>0;
   });
-  mount.appendChild(wrap);
+  return all && [...by];
+}
 
-  const tracked=rows.filter(c=>eventMatchCount(c.event,c.season)).length;
-  const p=document.createElement("p"); p.className="hint";
-  p.textContent=`${rows.length} tournaments \u00b7 ${tracked} with results \u00b7 `
-    + `${mgrNames(rows).length} managers`;
-  mount.appendChild(p);
+/* Who won it: the finals the Seasons page shows, or the country for a team event. */
+function calChamps(c){
+  const f=calMemo().won.get(c.event+"|"+c.season)||[], last=d=>f.filter(m=>m.disc===d).pop();
+  const cup=isTeamEvent(c.event) ? teamTitles().find(t=>t.event===c.event && t.season===c.season) : null;
+  return {s:last("Singles"), d:last("Doubles"), cup:cup?teamTitleText(cup):""};
+}
+const calWon = m => m ? sideOf(m,"winner") : "";
+/* why there is no champion to show */
+const calBlank = c => toCome(c) ? "to come" : eventMatchCount(c.event,c.season) ? "" : MATCH_SEASONS.has(c.season) && !loadedYears().has(+c.season) ? "loading\u2026" : "no results yet";
+/* main draws, each with its qualifying: "32+16Q" */
+function calSizes(c){
+  const d=c.draw||[], one=(n,q)=>n ? n+(q?`+${q}Q`:"") : "";
+  return d.length>2 ? [one(d[0],d[1]), one(d[2],d[3])] : [one(d[0]), one(d[1])];
+}
+
+function calDraw(){
+  const box=$("calList"); if(!box) return;
+  const ui=CAL_UI, seasons=calSeasons();
+  if(ui.season!=="all" && !seasons.includes(ui.season)) ui.season=calNow(seasons);
+  if(ui.manager) ui.manager=mgrName(ui.manager);
+  calOptions(seasons);
+  const words=mFold(ui.q.toLowerCase().replace(/\bindoor hard\b/g,"indoor")).split(" ").filter(Boolean);
+  const fits=CALENDAR.filter(c=>(!ui.surface || c.surface===ui.surface) && (!ui.manager || mgrName(c.manager)===ui.manager) && (!ui.open || calOpen(c))
+    && (!ui.month || calWeek(c).month===+ui.month) && calFinds(c, words));
+  const here=ui.season==="all" ? fits : fits.filter(c=>c.season===ui.season), rows=here.filter(c=>calLevel(c,ui.events)), hidden=here.length-rows.length;
+  rows.sort((a,b)=>b.season.localeCompare(a.season) || calOrder(a,b));
+  const asked=calWords().join(", ");
+  if(!EDIT && location.hash.slice(1).split("/")[0]==="calendar"){ const h="#"+calHash();
+    if(location.hash!==h) try{ history.replaceState(history.state, "", h); }catch(e){} }      // no extra step for the back button
+
+  /* a long season is split by month; a short list, or several seasons, by season */
+  const months=ui.season!=="all" && rows.length>12 && new Set(rows.map(c=>calWeek(c).month)).size>1, groups=[];
+  rows.forEach(c=>{ const id=months ? "m"+calWeek(c).month : c.season; let g=groups[groups.length-1];
+    if(!g || g.id!==id) groups.push(g={id, label:!months ? c.season : MONTH_NAMES[calWeek(c).month-1]||"No date", rows:[]}); g.rows.push(c); });
+  CAL_SEEN={groups, rows, champs:rows.some(c=>!toCome(c))};
+
+  const stat=$("calStat"), link=(text,go)=>{ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=text; b.addEventListener("click",()=>{ go(); CAL_N=CAL_SHOW; calDraw(); }); return b; };
+  const clear=()=>Object.assign(ui, CAL_START, {season:ui.season, events:ui.events});
+  stat.textContent=calSays()+(asked && rows.length ? ` Showing: ${asked}.` : "");
+  if(rows.length && hidden && asked){ const l=ui.events==="atp"?"ch":"atp"; stat.append(` ${hidden} ${calNoun(l,hidden)} also fit${hidden===1?"s":""}: `, link("show all", ()=>{ ui.events="all"; }), "."); }
+  if(rows.length && asked) stat.append(" ", link("Clear", clear));
+
+  const bar=$("calBar"); bar.replaceChildren(); bar.hidden=!months || groups.length<3; bar.style.display=bar.hidden?"none":"";
+  if(!bar.hidden) groups.forEach(g=>{ const b=document.createElement("button"); b.type="button"; b.textContent=g.label.slice(0,3); b.setAttribute("aria-label",g.label);
+    b.addEventListener("click",()=>$("cal-"+g.id).scrollIntoView({block:"start", behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})); bar.appendChild(b); });
+
+  box.classList.toggle("ahead", rows.length>0 && !CAL_SEEN.champs);
+  if(!rows.length){ box.replaceChildren(calEmpty(here, fits, asked, clear)); return; }
+  let left=CAL_N; const out=[];
+  groups.forEach(g=>{ if(left<=0) return; out.push(calGroup(g, g.rows.slice(0,left))); left-=g.rows.length; });
+  if(rows.length>CAL_N){ const p=document.createElement("p"), b=document.createElement("button"), s=document.createElement("span"); b.type="button"; b.className="btn"; b.textContent=`Show ${Math.min(CAL_SHOW,rows.length-CAL_N)} more`;
+    b.addEventListener("click",()=>{ CAL_N+=CAL_SHOW; const y=scrollY; calDraw(); scrollTo(0,y); });
+    s.className="dim"; s.style.marginLeft="12px"; s.textContent=`${CAL_N.toLocaleString()} of ${rows.length.toLocaleString()} shown`; p.append(b,s); out.push(p); }
+  if(rows.some(c=>(c.draw||[]).length)){ const p=document.createElement("p"); p.className="hint calkey"; p.textContent="Draw: singles \u00b7 doubles. +16Q is a qualifying draw of 16."; out.push(p); }
+  box.replaceChildren(...out);
+}
+
+/* a month, or a season when the list is short */
+function calGroup(g, rows){
+  const el=(tag,cls,...kids)=>{ const x=document.createElement(tag); if(cls) x.className=cls; x.append(...kids); return x; };
+  const sec=el("section","calgrp"), heads=CAL_SEEN.champs ? ["Tournament","Surface","Draw","Singles champion","Doubles champion","Manager"] : ["Tournament","Surface","Draw","Manager"];
+  sec.id="cal-"+g.id;
+  const cols=el("div","calcols",...heads.map(h=>el("span",h==="Draw"?"hd":"",h))); cols.setAttribute("aria-hidden","true");
+  sec.append(el("div","calhd",el("h3","",g.label),cols));
+  let wk=null, evs=null;
+  rows.forEach(c=>{
+    const w=calWeek(c);
+    if(w.mon!==wk){ wk=w.mon; evs=el("div","calevs"); sec.append(el("div","calwk",el("div","callb",w.label),evs)); }
+    evs.append(calRow(c,w,el));
+  });
+  return sec;
+}
+function calRow(c, w, el){
+  const n=eventMatchCount(c.event,c.season), row=el("div","calev"), name=el("span","cn"), won=calChamps(c), blank=calBlank(c);
+  if(n){ const b=el("button","linkish",c.name); b.type="button"; b.title=`${n} match${n===1?"":"es"}`; b.addEventListener("click",()=>showEvent(c.event,c.season)); name.append(b); } else name.append(c.name);
+  if(c.country) name.append(el("small","ctry",c.country));
+  if(w.note) name.append(" ",el("small","",w.note));
+  if(EDIT) name.append(" ",el("small","ctry",`${c.code} \u00b7 ${n} match${n===1?"":"es"}`));
+  const sf=el("span","cs",el("span","surf "+(c.surface||""),c.surface==="IH"?"Indoor":SURFACE_NAME[c.surface]||c.surface||"\u2014"));
+  const [s,d]=calSizes(c), size=el("span","cd"); if(s||d) size.append(el("i","","Draw "), [s,d].filter(Boolean).join(" \u00b7 "));
+  row.append(name, sf, size);
+  if(CAL_SEEN.champs){
+    if(won.cup) row.append(el("span","cw cup",el("span","ph","Winners "),won.cup));
+    else {
+      const cell=(m,disc,none)=>m ? el("span","cw",el("span","ph",disc+" "),nameLinks(calWon(m),disc)) : el("span","cw dim",...(none?[none]:[]));
+      row.append(cell(won.s,"Singles",blank||(won.d?"\u2014":"no final on the site")), cell(won.d,"Doubles",won.s?"\u2014":""));
+    }
+  }
+  const mg=el("span","cm");
+  if(c.manager){ const b=el("button","linkish",mgrName(c.manager)); b.type="button"; b.addEventListener("click",()=>showManager(c.manager)); mg.append(el("span","ph","Run by "),b); }
+  else mg.append(toCome(c) ? el("span","copen","Open") : el("span","dim","\u2014"));
+  row.append(mg); return row;
+}
+
+/* Nothing to list: say why, and where to look instead. */
+function calEmpty(here, fits, asked, clear){
+  const ui=CAL_UI, e=document.createElement("div"); e.className="empty";
+  const say=(a,b)=>{ e.innerHTML=`<strong>${esc(a)}</strong>${esc(b)}<br>`; };
+  const button=(text,go)=>{ const b=document.createElement("button"); b.type="button"; b.className="btn sm"; b.style.margin="3px"; b.textContent=text; b.addEventListener("click",()=>{ go(); CAL_N=CAL_SHOW; calDraw(); }); return b; };
+  const where=ui.season==="all" ? "any season" : ui.season, tail=asked?` ${asked}`:"";
+  if(here.length){
+    const l=ui.events==="atp"?"ch":"atp";
+    say(`No ${ui.events==="ch"?"Challengers":"tour events"} in ${where}${tail}`, `${here.length===1?"One":here.length} ${calNoun(l,here.length)} fit${here.length===1?"s":""}.`);
+    e.append(button("Show all events", ()=>{ ui.events="all"; }));
+  } else {
+    const other=new Map(); fits.forEach(c=>{ const o=other.get(c.season)||{n:0,lv:0}; o.n++; if(calLevel(c,ui.events)) o.lv++; other.set(c.season,o); });
+    say(`Nothing in ${where}${tail}`, other.size ? "Found in these seasons:" : ui.season==="all" ? "Try fewer filters, or fewer words in the search." : "Not found in any other season.");
+    [...other].sort((a,b)=>b[0].localeCompare(a[0])).forEach(([s,o])=>e.append(button(`${s} (${o.n})`, ()=>{ ui.season=s; if(o.lv<o.n) ui.events="all"; })));
+    if(other.size) e.append(document.createElement("br"));
+  }
+  if(asked) e.append(button("Clear the search and filters", clear));
+  return e;
+}
+
+/* ---- in words, and to pass on ---- */
+function calWords(){
+  const ui=CAL_UI;
+  return [ui.q.trim() && `for \u201c${ui.q.trim()}\u201d`, ui.month && `in ${MONTH_NAMES[ui.month-1]}`, ui.surface && `on ${(SURFACE_NAME[ui.surface]||ui.surface).toLowerCase()}`,
+    ui.manager && `run by ${ui.manager}`, ui.open && "without a manager"].filter(Boolean);
+}
+function calSays(){
+  const {rows}=CAL_SEEN, ui=CAL_UI, n=rows.length, count=f=>rows.filter(f).length; if(!n) return "";
+  const next=count(toCome), open=count(calOpen), none=count(c=>calBlank(c)==="no results yet"), mg=mgrNames(rows).length;
+  return [`${n.toLocaleString()} ${calNoun(ui.events,n)}${ui.season==="all"?"":" in "+ui.season}`, next ? next===n ? "all still to come" : `${next} still to come` : "",
+    none ? `${none} with no results on the site` : "", open ? `${open} still ${open===1?"needs":"need"} a manager` : "", mg ? `${mg} manager${mg===1?"":"s"}` : ""].filter(Boolean).join(" \u00b7 ")+".";
+}
+const calTitle = () => CAL_UI.season==="all" ? "Calendar, all seasons" : `${CAL_UI.season} calendar`;
+const calSub = () => [REC_LEVELS.find(l=>l[0]===CAL_UI.events)[1], ...calWords()].join(", ");
+/* one line a tournament: who won it, or its surface, draw and manager while it's to come */
+function calPost(){
+  const CAP=120, out=[bb(`${calTitle()} (${calSub().replace(/^A(?=ll)/,"a")})`)]; let n=0;
+  CAL_SEEN.groups.forEach(g=>{ if(n>=CAP) return; if(CAL_SEEN.groups.length>1) out.push("", bb(g.label));
+    g.rows.slice(0,CAP-n).forEach(c=>{ n++;
+      const w=calChamps(c), by=c.manager ? "manager "+mgrName(c.manager) : toCome(c) ? "manager needed" : "", bits=toCome(c)
+        ? [SURFACE_NAME[c.surface]||c.surface, (c.draw||[]).join("/")] : [w.cup || [calWon(w.s), calWon(w.d)].filter(Boolean).join(" | ") || calBlank(c)];
+      out.push(`${shortDay(c.date)}: ${[c.name, ...bits, by].filter(Boolean).join(" | ")}`); }); });
+  if(CAL_SEEN.rows.length>n) out.push("", `and ${CAL_SEEN.rows.length-n} more on the site`);
+  return out.concat("", siteLink(calHash())).join("\n");
+}
+/* A long list makes a picture nobody can read, so it goes a month (or a season) at a time. */
+function calPicture(){
+  const {groups,rows}=CAL_SEEN, MAX=30, long=rows.length>16 && groups.length>1, first=groups.find(g=>g.rows.some(toCome))||groups[0];
+  const make=cut=>{
+    const g=long ? groups.find(x=>x.id===cut)||first : null, list=(g ? g.rows : rows).slice(0,MAX), all=(g ? g.rows : rows).length, champs=list.some(c=>!toCome(c));
+    const cols=[{k:"date",h:"Date",cls:"mono"},{k:"name",h:"Tournament"},{k:"surface",h:"Surface",cls:"mono rk"},
+      ...(champs ? [{k:"s",h:"Singles champion"},{k:"d",h:"Doubles champion"}] : [{k:"draw",h:"Draw",cls:"mono"}]),{k:"m",h:"Manager"}];
+    const t=tableOf(cols, list.map(c=>{ const w=calChamps(c); return {date:(CAL_UI.season==="all"&&!g?c.season+" ":"")+shortDay(c.date), name:c.name, surface:SURFACE_NAME[c.surface]||c.surface,
+      s:w.cup||calWon(w.s)||calBlank(c), d:calWon(w.d), draw:(c.draw||[]).join("/"), m:c.manager?mgrName(c.manager):toCome(c)?"Open":""}; }));
+    [...t.querySelectorAll("tbody tr")].forEach((tr,i)=>{ if(calOpen(list[i])) tr.lastElementChild.classList.add("hi"); });
+    return tablePicture("Tournament calendar", calTitle(), [g?g.label:"", calSub(), all>MAX?`the first ${MAX} of ${all}`:""].filter(Boolean).join(" \u00b7 "), t);
+  };
+  return {title:calTitle(), file:["calendar",CAL_UI.season,calSub()], make, cuts:long ? groups.map(g=>[g.label,g.id]) : null, cut:long ? first.id : "",
+    cutName:cut=>(groups.find(g=>g.id===cut)||{}).label||""};
+}
+function calCsv(){
+  const {rows}=CAL_SEEN;
+  downloadCsv([{k:"season",h:"Season"},{k:"code",h:"Week"},{k:"date",h:"Date"},{k:"name",h:"Tournament"},{k:"country",h:"Country"},{h:"Surface",csv:c=>SURFACE_NAME[c.surface]||c.surface},
+    ...["Singles draw","Singles qualifying","Doubles draw","Doubles qualifying"].map((h,i)=>({h,csv:c=>{ const d=c.draw||[]; return (d.length>2 ? d[i] : [d[0],"",d[1],""][i])??""; }})),
+    {h:"Event type",csv:c=>TYPE_NAME[allOnly(c.event)?"team":c.challenger?"ch":"atp"]}, {h:"Manager",csv:c=>mgrName(c.manager)}, {h:"Singles champion",csv:c=>{ const w=calChamps(c); return w.cup||calWon(w.s); }},
+    {h:"Doubles champion",csv:c=>calWon(calChamps(c).d)}, {h:"Matches",csv:c=>eventMatchCount(c.event,c.season)}], rows, `calendar-${CAL_UI.season}.csv`);
 }
 
 /* ------------------------------------------------------------------
    ONE TOURNAMENT
    ------------------------------------------------------------------ */
-const EVENT_UI = {event:null, season:null, disc:"Singles", stage:"Main", tourney:null};
+const EVENT_UI = {event:null, season:null, disc:"Singles", stage:"Main", tourney:null, round:"", lost:"", id:"", entry:null};
 
 /* ------------------------------------------------------------------
    DRAW SHEET
@@ -3986,9 +4332,7 @@ function drawSheet(shown, caption, avail){
       frag.appendChild(sc);
     }
     else if(m && !m.isBye && !isByeSide(m.loser) && !isByeSide(m.winner)){
-      let t=`${m.winnerScore}–${m.loserScore}`;
-      if(m.winnerScore===m.loserScore && m.winnerSC!==m.loserSC) t+=` · SC ${m.winnerSC}–${m.loserSC}`;
-      const sc=document.createElement("div"); sc.className="dsc"; sc.textContent=t;
+      const sc=document.createElement("div"); sc.className="dsc"; sc.textContent=evScore(m);
       sc.style.cssText=`left:${xOf(nd.col)}px;top:${nd.y+1}px`;
       frag.appendChild(sc);
     }
@@ -4058,147 +4402,544 @@ function drawSheet(shown, caption, avail){
 }
 
 
-function showEvent(event, season){
-  setHash(`event/${enc(event)}${season?"/"+enc(season):""}`);
-  EVENT_UI.event=event; EVENT_UI.season=season||"";
-  EVENT_UI.disc="Singles"; EVENT_UI.stage="Main"; EVENT_UI.tourney=null;
+/* ------------------------------------------------------------------
+   ONE TOURNAMENT: THE PAGE
+     #event/Brisbane/2026, #event/Brisbane/2026/Doubles,
+     #event/Brisbane/2026/Singles/Qualifying
+   The draw comes first (a round at a time on a phone), then the story of the
+   tournament: the champion's run, upsets, how the seeds and the old champions
+   did, awards and, from 2026, the ranking points. A tournament with no results
+   yet shows a preview instead, with room to paste its entry list.
+   ------------------------------------------------------------------ */
+/* The ATP 500s, by the name of their history page, as they stand in 2026. */
+const EVENT_500 = new Set(["Rotterdam","Dallas","Rio de Janeiro","Doha","Dubai","Acapulco","Barcelona","Munich","Hamburg","Halle","Queen's",
+  "Washington D.C.","Beijing","Tokyo","Basel","Vienna"]);
+/* what kind of event it is, and the row of the points table it goes by */
+function eventKind(c){
+  const e=c.event||c.name||"", id=tourneyId(c), big=(c.draw||[])[0];
+  if(isTeamEvent(e)) return ["Team event",""];
+  if(isExhibition(e)) return ["Exhibition",""];
+  if(id==="ATP Finals") return ["Year-end Finals","yef"];
+  if(id==="NextGen Finals") return ["Challenger event","ng"];
+  if(c.challenger) return / FUT$/.test(e+"") || / FUT$/.test(c.name||"") ? ["Futures","fut"] : ["Challenger", id==="Challenger Tour Finals" ? "" : /\*$/.test(c.name||"") ? "c1" : "c2"];
+  if(REC_SLAMS[e]) return ["Grand Slam","gs"];
+  if(recMastersName(e, c.season)) return [+c.season<2009 ? "Masters Series" : "Masters 1000", big>64 ? "m7" : "m6"];
+  if(id==="Olympics") return ["Olympics",""];
+  if(+c.season>=2026) return EVENT_500.has(id) ? ["ATP 500", big>32 ? "p6" : "p5"] : ["ATP 250", big>32 ? "t6" : "t5"];
+  return ["ATP tour",""];
+}
+
+/* ---------- ranking points (from 2026; the table is in rules.json too) ---------- */
+const PTS_ROUNDS = ["W","F","SF","QF","R16","R32","R64","R128"];
+/* main draw by the round somebody went out in; then qualifying: came through, lost the last round, lost the one before */
+const PTS_TABLE = {gs:[[1000,700,450,250,150,75,35,5],[20,13,6]], m7:[[750,525,350,190,110,55,25,5],[20,13]], m6:[[500,350,225,125,75,35,0],[20,13]],
+  p6:[[300,210,135,75,40,15,0],[15,7]], p5:[[300,210,135,75,25,0],[15,7]], t6:[[200,140,90,50,25,10,0],[10,5]], t5:[[200,140,90,50,20,0],[10,5]],
+  c1:[[125,90,55,30,15,7,0],[]], c2:[[100,75,45,22,10,5,0],[]], fut:[[24,16,8,4,1,0,0,0],[]]};
+const PTS_FINALS = {yef:[100,200,250], ng:[25,35,50]};      // a round-robin win, the semifinal, the final
+const PTS_SAY = i => ({0:"Champion",1:"Final",2:"Semifinals",3:"Quarterfinals"}[i] || PTS_ROUNDS[i] || "");
+function eventPoints(event, season, disc){
+  const c=calFor(event,season); if(!c || !(+season>=2026) || allOnly(event)) return null;
+  const key=eventKind(c)[1], add=PTS_FINALS[key], tab=PTS_TABLE[key]; if(!add && !tab) return null;
+  const by=new Map();
+  MATCHES.forEach(m=>{ if(m.event!==event || m.season!==season || m.disc!==disc) return;
+    const real=!m.isBye && !isByeSide(m.winner) && !isByeSide(m.loser);
+    ["winner","loser"].forEach((s,i)=>{ if(isByeSide(m[s])) return; const k=idOf(m[s],disc); let r=by.get(k); if(!r) by.set(k, r={key:k, raw:m[s], main:[], qual:[]});
+      (m.stage==="Main"?r.main:r.qual).push({round:m.round, won:!i && m.method!=="dead match", real}); }); });
+  if(!by.size) return null;
+  const first=key==="gs"||key==="m7" ? 5 : 0, at=x=>PTS_ROUNDS.indexOf(x.round);
+  return [...by.values()].map(r=>{
+    let pts=0, lv=99, open=false; const lost=r.main.filter(x=>!x.won);
+    if(add){
+      pts=r.qual.filter(x=>x.won && x.real).length*add[0];
+      r.main.forEach(x=>{ if(x.won) pts+=x.round==="F" ? add[2] : add[1]; });
+      if(r.main.length) lv=lost.length ? Math.min(...lost.map(at)) : Math.min(...r.main.map(at))-1;
+      return {...r, pts, lv, said:lv<99 ? PTS_SAY(lv) : "Round robin"};
+    }
+    if(r.main.length){
+      if(lost.length){ lv=Math.min(...lost.map(at)); pts=r.main.some(x=>x.won && x.real) ? tab[0][lv]||0 : first; }
+      else { lv=Math.min(...r.main.map(at))-1; open=lv>0; pts=tab[0][lv]||0; }
+    }
+    const through=r.qual.some(x=>x.round==="QFR" && x.won), won=r.qual.some(x=>x.won && x.real);
+    if(through) pts+=tab[1][0]||0;
+    else if(won){ const out=r.qual.filter(x=>!x.won).map(x=>x.round); pts+=out.includes("QFR") ? tab[1][1]||0 : out.includes("QR2") ? tab[1][2]||0 : 0; }
+    return {...r, pts, lv, open, said:lv<99 ? PTS_SAY(lv)+(open?", still in":"") : "Qualifying"};
+  }).sort((a,b)=>b.pts-a.pts || a.lv-b.lv);
+}
+
+/* ---------- finding a tournament, and its address ---------- */
+const evFold = s => mFold(String(s||"")).replace(/ /g,"");
+/* A name from an address: the results' name, the calendar's, one typed another
+   way, or the name of the history page. Without a season, the latest one. */
+function eventFind(name, season){
+  const was=EVENT_WAS[name+"|"+season]||EVENT_WAS[name]||name, f=evFold(was);
+  const same=[c=>(c.event||c.name)===was, c=>c.name===was, c=>evFold(c.event)===f || evFold(c.name)===f, c=>evFold(tourneyId(c))===f];
+  const pick=list=>{ for(const t of same){ const l=list.filter(t); if(l.length) return l; } return []; };
+  if(season){ const c=pick(CALENDAR.filter(x=>String(x.season)===String(season)))[0]; if(c) return {event:c.event||c.name, season:String(season), lost:""}; }
+  const all=pick(CALENDAR).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
+  if(!all.length) return {event:was, season:season||"", lost:"name"};
+  if(season) return {event:all[0].event||all[0].name, season:String(season), lost:"season", id:tourneyId(all[0])};
+  const c=all.find(x=>!toCome(x))||all[0];
+  return {event:c.event||c.name, season:String(c.season), lost:""};
+}
+function eventHash(){
+  const u=EVENT_UI, q=u.stage==="Qualifying";
+  return `event/${enc(u.event)}${u.season?"/"+enc(u.season):""}${u.season && (q || u.disc==="Doubles") ? "/"+u.disc : ""}${u.season && q ? "/Qualifying" : ""}`;
+}
+/* the address says what is showing, without a step for the back button */
+function eventAddress(){
+  if(EDIT || EVENT_UI.tourney || !EVENT_UI.event || !/^#event\//.test(location.hash)) return;
+  const h="#"+eventHash(); if(location.hash!==h) try{ history.replaceState(history.state,"",h); }catch(e){}
+}
+function eventFromHash(a, b, c, d){
+  const f=eventFind(a, b||"");
+  Object.assign(EVENT_UI, {event:f.event, season:f.season, lost:f.lost, id:f.id||"", disc:c==="Doubles"?"Doubles":"Singles", stage:c==="Qualifying"||d==="Qualifying"?"Qualifying":"Main", tourney:null, round:""});
+}
+function showEvent(event, season, disc, stage){
+  Object.assign(EVENT_UI, {event, season:season?String(season):"", lost:"", id:"", disc:disc||"Singles", stage:stage||"Main", tourney:null, round:""});
+  if(!calFor(event, EVENT_UI.season) || !season){ const f=eventFind(event, EVENT_UI.season); if(f.lost!=="name") Object.assign(EVENT_UI, {event:f.event, season:f.season, lost:f.lost, id:f.id||""}); }
+  setHash(eventHash());
   renderEvent();
   openView("event");
 }
+const EV_PHONE = matchMedia("(max-width:700px)");
+if(EV_PHONE.addEventListener) EV_PHONE.addEventListener("change", ()=>renderEvent());
 
+/* ---------- small parts ---------- */
+/* a row of buttons that slides on a phone: the one that's on comes into view */
+const evShowOn = bar => setTimeout(()=>{ const on=bar.querySelector('[aria-pressed=true]'); if(on && bar.scrollWidth>bar.clientWidth) bar.scrollLeft=Math.max(0, on.offsetLeft-bar.offsetLeft-(bar.clientWidth-on.offsetWidth)/2); }, 0);
+const evBtn = (text, go, cls) => { const b=rkEl("button", cls===undefined?"linkish":cls, text); b.type="button"; b.addEventListener("click",go); return b; };
+/* no score for a 1–0: that is how a result whose score isn't known is saved */
+const evScore = m => !seasonScore(m) ? "" : `${m.winnerScore}\u2013${m.loserScore}`+(m.winnerScore===m.loserScore && m.winnerSC!==m.loserSC ? ` \u00b7 SRs ${m.winnerSC}\u2013${m.loserSC}` : "");
+const evLoading = season => !!season && (LOADING || unloadedMatchSeasons().includes(String(season)));
+const evTag = s => { const t=String(s||"").trim(); return t ? `(${t}) ` : ""; };
+const EV_IN = {F:"the final", SF:"the semifinals", QF:"the quarterfinals", RR:"the round robin"};
+const evIn = r => EV_IN[r] || (/^Q/.test(r) ? "qualifying" : `the ${(ROUND_LABEL[r]||r).toLowerCase()}`);
+/* a line of the story: text, {n:name}, or {t:text, go} for any other link */
+function evLine(parts, disc){
+  return parts.map(p=>typeof p==="string" ? document.createTextNode(p) : p.n ? nameLinks(p.n, p.d||disc) : evBtn(p.t, p.go));
+}
+const evText = parts => parts.map(p=>typeof p==="string" ? p : p.n||p.t).join("");
+function evStoryNode(items, disc){
+  const dl=rkEl("dl","ssstory");
+  items.forEach(it=>{ const dd=rkEl("dd",""); it.lines.forEach((l,i)=>{ if(it.comma){ if(i) dd.append(", "); dd.append(rkEl("span","",...evLine(l,disc))); } else dd.append(rkEl("div","",...evLine(l,disc))); });
+    dl.append(rkEl("dt","",it.k), dd); });
+  return dl;
+}
+function evCard(title, ...body){ const c=rkEl("div","reccard"), h=rkEl("div","rh"); h.appendChild(rkEl("h4","",title)); c.append(h, ...body.filter(Boolean)); return c; }
+function evLinkButton(hash){
+  const b=evBtn("Copy link", ()=>copyText(siteLink(hash())).then(()=>{ b.textContent="Copied"; },()=>{ b.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ b.textContent="Copy link"; },1800)), "btn sm");
+  return b;
+}
+
+/* ---------- the top of the page ---------- */
+function eventTop(mount, c, t){
+  const {event, season}=EVENT_UI, nav=rkEl("div","evnav");
+  nav.append(evBtn("\u2190 Calendar", ()=>{ const b=document.querySelector('#nav button[data-view="calendar"]'); if(b) b.click(); }, "btn sm"));
+  if(t){
+    const i=t.rows.findIndex(r=>r.event===event && r.season===season), go=r=>showEvent(r.event, r.season, EVENT_UI.disc);
+    const older=t.rows[i+1], newer=i>0 ? t.rows[i-1] : null;
+    if(older) nav.append(evBtn("\u2039 "+older.season, ()=>go(older), "btn sm"));
+    if(newer) nav.append(evBtn(newer.season+" \u203a", ()=>go(newer), "btn sm"));
+    if(t.rows.length>1) nav.append(evBtn("All years", ()=>showTourney(t.id, EVENT_UI.disc), "btn sm"));
+  }
+  mount.appendChild(nav);
+  const h=rkEl("h3","sec evname",`${event}${season && !event.endsWith(" "+season) ? " "+season : ""}`); if(c) h.append(rkEl("span","evkind",eventKind(c)[0])); mount.appendChild(h);
+  if(!c) return;
+  const d=c.draw||[], sub=rkEl("p","lede evsub"), say=s=>sub.append((sub.childNodes.length?" \u00b7 ":"")+s);
+  if(c.date) say(fmtDate(c.date)); if(c.country) say(c.country);
+  if(c.surface){ say(""); const s=rkEl("span","surf "+c.surface, c.surface); sub.append(s, " "+(SURFACE_NAME[c.surface]||"")); }
+  if(d[0] && !isTeamEvent(event)) say(d.length>2 ? `draw ${d[0]} singles, ${d[2]} doubles`+(d[1]||d[3] ? `, qualifying ${d[1]||"none"} and ${d[3]||"none"}` : "") : d.length===2 && d[1]!==d[0] ? `draw ${d[0]} singles, ${d[1]} doubles` : `draw ${d[0]}`);
+  say(c.manager ? "run by " : "manager not on record"); if(c.manager) sub.append(evBtn(mgrName(c.manager), ()=>showManager(c.manager)));
+  mount.appendChild(sub);
+  const mon=calWeek(c).mon, beside=mon==="9999" ? [] : CALENDAR.filter(x=>String(x.season)===season && x!==c && calWeek(x).mon===mon);
+  if(beside.length){ const p=rkEl("p","evweek","Same week: "); beside.forEach((x,i)=>{ if(i) p.append(", "); p.append(evBtn(x.name||x.event, ()=>showEvent(x.event||x.name, String(x.season), EVENT_UI.disc))); }); mount.appendChild(p); }
+}
+/* tiles; the ones marked wide give way on a phone, so that the draw comes sooner */
+function evTiles(mount, list){
+  const g=rkEl("div","statgrid evtiles");
+  list.filter(Boolean).forEach(([k,v,note,wide])=>{ const c=rkEl("div","stat"+(wide?" evwide":"")), val=rkEl("span","v"); val.style.cssText="font-size:20px;line-height:1.25;overflow-wrap:anywhere";
+    if(v instanceof Node) val.append(v); else val.innerHTML=esc(v).replace(/\//g,"/<wbr>"); c.append(rkEl("span","k",k), val, rkEl("span","note",note||"")); g.appendChild(c); });
+  mount.appendChild(g);
+}
+
+/* ---------- the draw, a round at a time ---------- */
+function drawRounds(shown){
+  const box=rkEl("div",""), rounds=[...new Set(shown.map(m=>m.round))].sort((a,b)=>DRAW_ORDER.indexOf(b)-DRAW_ORDER.indexOf(a)), main=shown[0].stage==="Main", u=EVENT_UI;
+  const late=rounds.filter(r=>["F","SF","QF"].includes(r)), opts=[...(main && late.length>1 ? [["late",late.includes("QF")?"Last 8":"Last 4"]] : []), ...rounds.filter(r=>!(main && late.length>1 && late.includes(r))).map(r=>[r, main ? r : ROUND_LABEL[r].replace("Qualifying ","")]), ["all","Whole draw"]];
+  if(!opts.some(o=>o[0]===u.round)) u.round=opts[0][0];
+  const bar=rkEl("div","evrounds"); opts.forEach(([v,l])=>{ const b=evBtn(l, ()=>{ u.round=v; const now=drawRounds(shown); box.replaceWith(now); }, ""); b.setAttribute("aria-pressed",String(v===u.round)); bar.appendChild(b); }); box.appendChild(bar); evShowOn(bar);
+  if(u.round==="all"){ box.appendChild(drawSheet(shown, `${u.event}${u.season?" "+u.season:""}`, 0)); return box; }
+  (u.round==="late" ? late : [u.round]).forEach(r=>{
+    const list=shown.filter(m=>m.round===r), played=list.filter(m=>!m.isBye && !isByeSide(m.winner) && !isByeSide(m.loser)), byes=list.filter(m=>!played.includes(m) && !isByeSide(m.winner));
+    if(rounds.length>1 || !main) box.appendChild(rkEl("h4","evround",ROUND_LABEL[r]||r));
+    played.forEach(m=>{ const dead=m.method==="dead match", known=!!seasonScore(m), row=rkEl("div","evm");
+      ["winner","loser"].forEach((s,i)=>{ const seed=String(m[s+"Seed"]||"").trim(), l=rkEl("div",i||dead?"evl":"evw"), nm=rkEl("span","evn"); nm.append(rkEl("i","",seed)); nm.append(nameLinks(sideOf(m,s), m.disc)); l.append(nm, rkEl("span","evs", dead ? "" : known ? String(m[s+"Score"]) : "")); row.appendChild(l); });
+      const extra=dead ? "dead match: neither went through" : known && m.winnerScore===m.loserScore && (m.winnerSC||m.loserSC) ? `SRs ${m.winnerSC}\u2013${m.loserSC}` : ""; if(extra) row.appendChild(rkEl("div","evx",extra)); box.appendChild(row); });
+    if(byes.length){ const p=rkEl("p","evbyes",byes.length===1?"Bye: ":"Byes: "); byes.forEach((m,i)=>{ if(i) p.append(", "); p.append(nameLinks(sideOf(m,"winner"), m.disc)); }); box.appendChild(p); }
+  });
+  return box;
+}
+
+/* ---------- the story ---------- */
+const evRank = (m,s) => { const v=Number(m[s+"Rank"]); return v>0 ? v : null; };
+/* how far one side (or one half of it) got: {round, won, by} */
+function evFate(ms, disc, is){
+  const mine=ms.filter(m=>m.disc===disc && !m.isBye && (is(m.winner) || is(m.loser))); if(!mine.length) return null;
+  const main=mine.filter(m=>m.stage==="Main"), pool=main.length ? main : mine, lost=pool.filter(m=>is(m.loser));
+  if(main.some(m=>m.round==="F" && is(m.winner))) return {won:true};
+  const m=lost.sort((a,b)=>DRAW_ORDER.indexOf(b.round)-DRAW_ORDER.indexOf(a.round))[0];
+  return m ? {round:m.stage==="Main" ? m.round : TOURNEY_RR.test(tourneyId(calFor(m.event,m.season)||{event:m.event})) ? "RR" : "Q", m} : {in:true};
+}
+function eventFinalsBefore(t, disc, date){
+  const ix=seasonIndex(), ed=new Map(t.rows.map(r=>[r.event+"|"+r.season,r]));
+  return ix.finals.filter(m=>m.disc===disc && ed.has(m.event+"|"+m.season)).map(m=>({m, row:ed.get(m.event+"|"+m.season)})).filter(x=>(x.row.cal.date||"")<date).sort((a,b)=>b.row.cal.date.localeCompare(a.row.cal.date));
+}
+function eventStory(event, season, disc, all, t){
+  const ms=all.filter(m=>m.disc===disc), main=ms.filter(m=>m.stage==="Main" && !m.isBye && !isByeSide(m.winner) && !isByeSide(m.loser)), dbl=disc==="Doubles", out=[], add=(k,lines,how)=>{ if(lines.length) out.push({k, lines, ...how}); };
+  const nm=(m,s)=>({n:sideOf(m,s)}), fin=main.find(m=>m.round==="F"), c=calFor(event,season)||{};
+  /* old champions; needs every season */
+  if(t && msAllLoaded() && !isExhibition(event)){
+    const old=eventFinalsBefore(t, disc, c.date||""), last=old[0];
+    if(last){ const k=idOf(last.m.winner,disc), f=evFate(ms, disc, raw=>idOf(raw,disc)===k), who={n:sideOf(last.m,"winner")};
+      add((+last.row.season===+season-1?"Defending":"Last")+" champion"+(dbl?"s":""), [[who, ` (${last.row.season}) `, ...(!f ? [dbl?"didn\u2019t play as a pair":"didn\u2019t play"] : f.won ? ["won again"] : f.m ? [`lost in ${evIn(f.round)} to `, nm(f.m,"winner")] : [dbl?"are still in":"is still in"])]]);
+      const by=new Map(); old.forEach(x=>String(x.m.winner).split(dbl?"/":"\u0000").forEach(p=>{ const q=keyOf(p.trim()); if(!by.has(q)) by.set(q,{n:canonName(p.trim()), y:[]}); by.get(q).y.push(x.row.season); }));
+      const here=new Set(ms.flatMap(m=>[m.winner,m.loser]).filter(s=>!isByeSide(s)).flatMap(s=>String(s).split(dbl?"/":"\u0000").map(p=>keyOf(p.trim()))));
+      const skip=new Set(String(last.m.winner).split(dbl?"/":"\u0000").map(p=>keyOf(p.trim())));
+      const back=[...by].filter(([q])=>here.has(q) && !(f && skip.has(q))).map(([,x])=>[{n:x.n, d:dbl?"Singles":disc}, ` (${x.y.sort().join(", ")})`]); if(back.length) add("Former champions who played", back, {comma:true}); }
+  }
+  if(dbl){
+    const up=main.filter(m=>seedNum(m.loserSeed)!==null && seedNum(m.winnerSeed)===null).sort((a,b)=>seedNum(a.loserSeed)-seedNum(b.loserSeed) || DRAW_ORDER.indexOf(a.round)-DRAW_ORDER.indexOf(b.round));
+    add("Biggest upsets", up.slice(0,3).map(m=>[nm(m,"winner"), ` beat the ${ordinal(seedNum(m.loserSeed))} seeds `, nm(m,"loser"), `, ${m.round}`]));
+  } else {
+    const how=m=>Math.log2((evRank(m,"winner")+4)/(evRank(m,"loser")+4));
+    const up=main.filter(m=>evRank(m,"winner") && evRank(m,"loser") && evRank(m,"winner")-evRank(m,"loser")>=10 && how(m)>=1).sort((a,b)=>how(b)-how(a));
+    add("Biggest upsets", up.slice(0,3).map(m=>[`#${evRank(m,"winner")} `, nm(m,"winner"), ` beat #${evRank(m,"loser")} `, nm(m,"loser"), `, ${m.round}`]));
+  }
+  /* the first four seeds */
+  const rr=TOURNEY_RR.test(tourneyId(c)), seeds=new Map(); (rr ? ms.filter(m=>!m.isBye) : main).forEach(m=>["winner","loser"].forEach(s=>{ const n=seedNum(m[s+"Seed"]); if(n && n<=4 && !/[a-z]/i.test(m[s+"Seed"]) && !seeds.has(n)) seeds.set(n, m[s]); }));
+  if(fin) add("The top seeds", [...seeds].sort((a,b)=>a[0]-b[0]).map(([n,raw])=>{ const k=idOf(raw,disc), f=evFate(ms,disc,x=>idOf(x,disc)===k); return [`${n} `, {n:dbl?canonTeam(raw):canonName(raw)}, ": "+(f.won ? "won it" : f.m ? (f.round==="RR" ? "went out in the groups" : "lost in "+evIn(f.round)) : "in the draw")]; }));
+  /* qualifiers and lucky losers */
+  const tag=new Map(); main.forEach(m=>["winner","loser"].forEach(s=>{ const g=m[s+"Seed"]; if(isQ(g)||isLL(g)) tag.set(idOf(m[s],disc), {raw:m[s], ll:isLL(g)}); }));
+  const far=[...tag].map(([k,x])=>{ const f=evFate(ms,disc,r=>idOf(r,disc)===k), won=main.some(m=>idOf(m.winner,disc)===k); return {...x, lv:f.won ? 99 : f.m ? DRAW_ORDER.indexOf(f.round) : 98, f, won}; }).filter(x=>x.won), top=Math.max(-1,...far.map(x=>x.lv));
+  const best=far.filter(x=>x.lv===top); if(best.length) add("Qualifiers and lucky losers", best.slice(0,4).map(x=>[{n:dbl?canonTeam(x.raw):canonName(x.raw)}, ` (${x.ll?"LL":"Q"}) `+(x.f.won ? "won it" : x.f.m ? `reached ${evIn(x.f.round)}` : dbl ? "are still in" : "is still in")]));
+  /* the scores */
+  const known=main.filter(m=>seasonScore(m)), level=known.filter(m=>m.winnerScore===m.loserScore);
+  if(known.length>=7 && level.length){ const ck=fin?idOf(fin.winner,disc):"", mine=known.filter(m=>idOf(m.winner,disc)===ck), l=mine.filter(m=>level.includes(m)).length;
+    add("Level on right picks", [[`${level.length} of ${known.length} matches`, ...(fin && l ? [`, ${l} of the ${mine.length} `, nm(fin,"winner"), " won"] : [])]]); }
+  const px=pickIndex(), rounds=[...new Set(main.map(m=>m.round))]; let hard=null, easy=null;
+  rounds.forEach(r=>{ const l=main.filter(m=>m.round===r && px.has(m)); if(l.length<8) return; const w=l.map(m=>+m.winnerScore), z=l.map(m=>+m.loserScore);
+    l.forEach(m=>{ const a=w.filter(x=>x<+m.loserScore).length/l.length, b=z.filter(x=>x>+m.winnerScore).length/l.length; if(a>=.25 && (!hard || a>hard.a)) hard={m,a,n:Math.round(a*l.length),of:l.length}; if(b>=.25 && (!easy || b>easy.b)) easy={m,b,n:Math.round(b*l.length),of:l.length}; }); });
+  if(hard) add("Hard luck", [[nm(hard.m,"loser"), ` lost in ${evIn(hard.m.round)} with ${hard.m.loserScore} right; ${hard.n} of the ${hard.of} winners had fewer`]]);
+  if(easy) add("Good fortune", [[nm(easy.m,"winner"), ` won in ${evIn(easy.m.round)} with ${easy.m.winnerScore} right; ${easy.n} of the ${easy.of} losers had more`]]);
+  if(fin && known.length===main.length){ const lk=drawLuck(event,season,disc); if(lk && lk.slots>=8) add("Luck of the draw", [[nm(fin,"winner"), ` would have won from ${lk.wins} of the ${lk.slots} places in the draw`]]); }
+  if(fin && !dbl){ const d=all.find(m=>m.disc==="Doubles" && m.stage==="Main" && m.round==="F" && !m.isBye), k=keyOf(fin.winner); if(d && String(d.winner).split("/").some(p=>keyOf(p.trim())===k)) add("Won the singles and the doubles", [[nm(fin,"winner")]]); }
+  add("Awards", eventAwards(event, season));
+  return out;
+}
+/* where the tournament came in that season's votes, and a Match of the Year played there */
+function eventAwards(event, season){
+  const S=AWARDS.find(s=>s.season===season), out=[]; if(!S) return out;
+  S.awards.forEach(a=>{ const name=a.title||a.award, go=()=>awardsGo({view:"season", season, at:recSlug(a.award)}), here=w=>(awardEventRow(w,season)||{}).event===event;
+    if(a.type==="event"){ const v=awardVote(a), i=v.list.findIndex(x=>here(x.name));
+      if(a.winners.some(here)) out.push([{t:name, go}, ": won"+(v.shared?" (shared)":"")+(v.cast ? `, ${v.n} of ${v.cast} votes` : "")]);
+      else if(i>=0 && v.list[i].n>0){ const place=v.list.filter(x=>x.n>v.list[i].n).length+1; out.push([{t:name, go}, `: ${ordinal(place)}, ${v.list[i].n} vote${v.list[i].n===1?"":"s"}`]); } }
+    else if((a.matches||[]).some(x=>here(x[0]) || x[0]===event)) out.push([{t:name, go}, ": "+a.winners.join(", ")]); });
+  return out;
+}
+/* the champion's way through, first round first */
+function championRun(event, season, disc, all, t){
+  const main=all.filter(m=>m.disc===disc && m.stage==="Main"), fin=main.find(m=>m.round==="F" && !m.isBye); if(!fin || isExhibition(event)) return null;
+  const k=idOf(fin.winner,disc), c=calFor(event,season)||{}, rr=TOURNEY_RR.test(tourneyId(c)), dbl=disc==="Doubles";
+  const rows=all.filter(m=>m.disc===disc && (m.stage==="Main" || rr) && (idOf(m.winner,disc)===k || idOf(m.loser,disc)===k)).map(m=>({m, won:idOf(m.winner,disc)===k})).sort((a,b)=>(a.m.stage==="Main")-(b.m.stage==="Main") || DRAW_ORDER.indexOf(a.m.round)-DRAW_ORDER.indexOf(b.m.round));
+  const say=[], seed=String(fin.winnerSeed||"").trim(), rank=evRank(fin,"winner"); if(seed) say.push(isQ(seed)?"a qualifier":isLL(seed)?"a lucky loser":seedNum(seed)?`seeded ${seedNum(seed)}`:seed); if(rank && !dbl) say.push(`ranked #${rank}`);
+  let count=""; if(msAllLoaded()){ const ix=seasonIndex(), ty=ix.typeOf(fin), mine=ix.finals.filter(m=>m.disc===disc && titleFinal(m) && ix.typeOf(m)===ty && idOf(m.winner,disc)===k), n=mine.indexOf(fin)+1, here=t ? mine.slice(0,n).filter(m=>t.rows.some(r=>r.event===m.event && r.season===m.season)).length : 0;
+    if(n) count=`${ordinal(n)} ${ty==="ch"?"Challenger":"ATP"} title${dbl?" as a pair":""}${t && t.rows.length>1 && here>1 ? `, ${ordinal(here)} here` : ""}`; }
+  const p=rkEl("p","rnote evrun"); p.append(nameLinks(sideOf(fin,"winner"),disc), (say.length?", "+say.join(", "):"")+(count?` \u00b7 ${count}`:""));
+  const tab=tableOf([{k:"r",h:"Round",cls:"rnd",render:r=>esc(r.m.stage==="Main"?r.m.round:"RR")},
+    {k:"o",h:"Opponent",render:r=>{ const s=r.won?"loser":"winner", w=rkEl("span",""); if(r.m.isBye || isByeSide(r.m[s])) return '<span class="dim">bye</span>'; const g=evTag(r.m[s+"Seed"]); if(!r.won) w.append(rkEl("span","dim","lost to ")); if(g) w.append(rkEl("span","dim",g)); w.append(nameLinks(sideOf(r.m,s),disc)); const n=evRank(r.m,s); if(n && !dbl) w.append(rkEl("span","dim"," #"+n)); return w; }},
+    {k:"s",h:"Score",cls:"mono",render:r=>{ if(r.m.isBye) return ""; const x=evScore(r.m); return esc(r.won ? x : x.replace(/(\d+)\u2013(\d+)/g,"$2\u2013$1")); }}], rows);
+  return evCard(dbl?"The champions\u2019 run":"The champion\u2019s run", p, tab);
+}
+function pointsCard(event, season, disc){
+  const rows=eventPoints(event,season,disc); if(!rows) return null;
+  const top=8, body=rkEl("div",""); let all=false;
+  const card=evCard("Ranking points earned", body), head=card.querySelector(".rh"), more=evBtn("",()=>{ all=!all; draw(); },"");
+  const draw=()=>{ more.textContent=all?"Top "+top:"All "+rows.length; body.replaceChildren(tableOf([{k:"n",h:disc==="Doubles"?"Team":"Player",render:r=>nameLinks(disc==="Doubles"?canonTeam(r.raw):canonName(r.raw),disc)},{k:"said",h:"Reached",render:r=>esc(r.said)},{k:"pts",h:disc==="Doubles"?"Points each":"Points",cls:"num",render:r=>String(r.pts)}], all?rows:rows.slice(0,top))); };
+  if(rows.length>top) head.appendChild(more);
+  draw(); const n=rkEl("p","rnote"); n.append("Worked out from the ", evBtn("2026 points table", ()=>showGame("rules","ranking-points")), (PTS_FINALS[eventKind(calFor(event,season))[1]] ? ", the groups included." : ", qualifying included.")); card.appendChild(n); return card;
+}
+/* the champions of the years around it */
+function yearsCard(t, event, season, disc){
+  if(!t || t.rows.length<2) return null;
+  const ix=seasonIndex(), f=new Map(ix.finals.filter(m=>m.disc===disc).map(m=>[m.event+"|"+m.season,m])), rows=t.rows.filter(r=>!(r.event===event && r.season===season) && f.has(r.event+"|"+r.season)); if(!rows.length) return null;
+  const i=t.rows.findIndex(r=>r.event===event && r.season===season), near=rows.map(r=>({r, far:Math.abs(t.rows.indexOf(r)-i)})).sort((a,b)=>a.far-b.far).slice(0,6).map(x=>x.r).sort((a,b)=>t.rows.indexOf(a)-t.rows.indexOf(b));
+  const card=evCard("Other years", tableOf([{k:"y",h:"Season",render:r=>evBtn(r.season,()=>showEvent(r.event,r.season,disc))},
+    {k:"w",h:disc==="Doubles"?"Champions":"Champion",render:r=>nameLinks(sideOf(f.get(r.event+"|"+r.season),"winner"),disc)}, {k:"l",h:"Beat",render:r=>{ const m=f.get(r.event+"|"+r.season), w=nameLinks(sideOf(m,"loser"),disc); w.classList.add("dim"); const s=evScore(m); if(s) w.append(" "+s); return w; }}], near));
+  if(OLDER) card.appendChild(rkEl("p","rnote","Loading the older seasons\u2026"));
+  card.querySelector(".rh").appendChild(evBtn(`All ${t.rows.filter(r=>r.played).length} years`, ()=>showTourney(t.id,disc), "")); return card;
+}
+
+/* ---------- before it is played ---------- */
+/* a table without its less needed columns on a phone */
+const evTable = (cols, rows) => tableOf(EV_PHONE.matches ? cols.filter(c=>!/evwide/.test(c.cls||"")) : cols, rows);
+const EV_COURT = {H:"hard courts", IH:"indoor hard courts", CL:"clay", G:"grass"};
+/* Everybody's record at one tournament, with the last time they played it. */
+function hereIndex(t, disc){
+  const st=tourneyStats(t, disc), last=new Map(), row=new Map(t.rows.map(r=>[r.event+"|"+r.season,r]));
+  st.ms.forEach(m=>["winner","loser"].forEach(s=>{ if(isByeSide(m[s])) return; const ks=disc==="Doubles" ? [teamKeyOf(m[s]), ...String(m[s]).split("/").map(p=>keyOf(p.trim()))] : [keyOf(m[s])];
+    ks.forEach(k=>{ const r=row.get(m.event+"|"+m.season); let x=last.get(k); if(!x || x.r!==r) last.set(k, x={r, label:""}); x.label=m.stage!=="Main" ? "RR" : s==="loser" ? m.round : m.round==="F" ? "W" : "still in"; }); }));
+  return {st, last, players:new Map(st.players.map(p=>[p.key,p])), teams:new Map(st.teams.map(p=>[p.key,p]))};
+}
+/* main-draw wins and losses on a surface in the year before a date, all events */
+function surfaceForm(surface, date, disc){
+  const from=shiftDay(date,-365), y=+date.slice(0,4), by=new Map(), add=(k,w)=>{ let r=by.get(k); if(!r) by.set(k,r=[0,0]); r[w?0:1]++; };
+  MATCHES.forEach(m=>{ if(m.disc!==disc || m.isBye || +m.season<y-1 || allOnly(m.event) || !isMainDraw(m) || surfaceOf(m)!==surface) return; const d=matchDate(m); if(d<from || d>=date) return;
+    ["winner","loser"].forEach((s,i)=>{ if(isByeSide(m[s])) return; if(disc==="Doubles") add(teamKeyOf(m[s]),!i); (disc==="Doubles"?String(m[s]).split("/"):[m[s]]).forEach(p=>{ p=p.trim(); if(p && !isByeName(p)) add(keyOf(p),!i); }); }); });
+  return by;
+}
+const evBest = p => !p ? "" : p.titles.length ? `Won ${p.titles.map(r=>r.season).sort().join(", ")}` : p.lost.length ? `Final ${p.lost.map(r=>r.season).sort().join(", ")}` : ({SF:"Semifinal",QF:"Quarterfinal"}[p.bestRound]||p.bestRound);
+
+/* A pasted entry list: one player or team a line, with or without a number,
+   a country, points or a tag after the name. A line with "/" is a team. */
+const EV_HEAD = /^(main draw|qualif\w*|alternates?|entry list|entries|direct acceptances?|singles|doubles|late entr\w*|wild ?cards?|special exempts?|seeds?|withdrawals?|out|reserves?)\b/i;
+function readEntries(text){
+  const known=n=>REG.has(keyOf(n)), fold=mIndex().fold, rows=[], missed=[], seen=new Set(); let part="", dead=false;
+  /* the longest run of words at the start that is somebody on the site */
+  const find=s=>{ const w=s.trim().split(/\s+/); for(let n=w.length;n>0;n--){ const c=w.slice(0,n).join(" ").replace(/[\s,;:|\u2013-]+$/,""); if(!c) continue; if(known(c)) return canonName(c); const f=fold.get(mFold(c)); if(f && f.size===1) return canonName([...f][0]); } return null; };
+  const bare=s=>s.replace(/\s*\([^()]*\)\s*$/,"").replace(/\s+(LE|PR|WC|SE|ALT|Q)\b.*$/i,"").replace(/[\s,;:|\u2013-]*#?\d[\d.,]*\s*(pts?|points)?\s*$/i,"").trim();
+  String(text).split(/\r?\n/).forEach(raw=>{
+    let s=raw.replace(/\[\/?[A-Za-z]+(=[^\]]*)?\]/g,"").replace(/[\u200b-\u200d\ufeff]/g,"").replace(/\t/g," ").replace(/\s+/g," ").trim(); if(!s) return;
+    const plain=s.replace(/^[^\p{L}\p{N}]+/u,"").replace(/[:\u2013-]\s*$/,"");
+    const num=/^#?\d{1,3}\s*[.):\u2013-]\s*(?=\S)|^#?\d{1,3}\s+(?=\S)/.exec(s), body=num ? s.slice(num[0].length) : s;
+    if(!num && EV_HEAD.test(plain) && !find(plain.split("(")[0])){ part=plain.replace(/\s*\(.*$/,""); dead=/^(withdraw|out\b)/i.test(plain); return; }
+    if(dead) return;
+    let t=body.replace(/^\((?:\d{1,2}|LE|PR|WC|SE|ALT|Q|LL)\)\s*/i,""), hit=null, dbl=false;
+    const cut=t.split("(")[0];
+    if(/\S\s*\/\s*\S/.test(cut) || /\)\s*\/\s*\S/.test(t)){ const flat=t.replace(/\([^()]*\)/g," "), h=flat.split("/"); if(h.length===2){ const a=find(h[0]), b=find(h[1]), x=a||bare(h[0]), y=b||bare(h[1]); if(x && y && (a || b || num)){ dbl=true; hit={name:canonTeam(x+"/"+y), fresh:[a?"":x, b?"":y].filter(Boolean)}; } } }
+    if(!hit && !dbl){ const a=find(t.replace(/\([^()]*\)/g," ").trim()) || find(cut); if(a) hit={name:a, fresh:[]}; else if(num || /\([A-Z]{3}\)/.test(t)){ const n=bare(cut||t); if(n) hit={name:n, fresh:[n]}; } }
+    if(!hit){ missed.push(raw.trim()); return; }
+    const k=(dbl?"D|":"S|")+idOf(hit.name, dbl?"Doubles":"Singles"); if(seen.has(k)) return; seen.add(k);
+    rows.push({...hit, disc:dbl?"Doubles":"Singles", part, tag:(/\b(LE|PR|WC|SE|ALT)\b/.exec(body.replace(hit.name,""))||[])[1]||""});
+  });
+  return {rows, missed};
+}
+const evStore = () => `tt-entries|${EVENT_UI.event}|${EVENT_UI.season}`;
+function eventPreview(mount, c, t){
+  const {event, season, disc}=EVENT_UI, dbl=disc==="Doubles", today=todayISO(), soon=(c.date||"")>=shiftDay(today,-6), tools=rkEl("div","ttools"), head=rkEl("div","rectop evtop"), nav=rkEl("div","subnav");
+  mount.appendChild(rkEl("p","evstate", soon ? `${c.date>today ? "Starts "+fmtDate(c.date) : "Under way"}. The draw isn\u2019t on the site yet.` : "This tournament\u2019s results aren\u2019t on the site yet."));
+  if(!soon) mount.lastChild.append(" ", evBtn("Everything that\u2019s missing", ()=>showGame("coverage")));
+  ["Singles","Doubles"].forEach(d=>{ const b=evBtn(d, ()=>{ EVENT_UI.disc=d; setHash(eventHash()); renderEvent(); }, ""); b.setAttribute("aria-pressed",String(d===disc)); nav.appendChild(b); });
+  head.append(nav, tools); mount.appendChild(head); tools.append(evLinkButton(eventHash));
+  if(LOADING || OLDER){ rkNote(mount,"Loading the older seasons\u2026"); return; }
+  if(!t || !t.played){ rkNote(mount,"It hasn\u2019t been played before, so there is nothing to look back on."); return; }
+  const H=hereIndex(t,disc), st=H.st, list=rankIx(disc), now=list.ws.length ? list.pos[list.ws.length-1] : new Map(), rank=k=>(now.get(k)||{}).rank||null, before=t.rows.filter(r=>(r.cal.date||"")<(c.date||"")), fin=r=>st.finals.get(r.event+"|"+r.season);
+  if(!st.ms.length){ rkNote(mount,`No ${disc.toLowerCase()} results from earlier years are on the site.`); return; }
+  const held=before.filter(fin), last=held[0], sides=dbl?st.teams:st.players, form=surfaceForm(c.surface||"", c.date||today, disc), sName=EV_COURT[c.surface]||(SURFACE_NAME[c.surface]||"this surface").toLowerCase(), wl=x=>x ? `${x[0]}\u2013${x[1]}` : "\u2014";
+  const most=(l,f)=>{ const b=Math.max(0,...l.map(f)); return {b, who:l.filter(x=>f(x)===b)}; }, names=w=>w.length>2 ? `${w[0].name} +${w.length-1} more` : w.map(x=>x.name).join(", "), mt=most(sides,x=>x.titles.length), mw=most(st.players,x=>x.w);
+  const active=k=>!!now.get(k), going=st.runs.filter(r=>!r.end && !r.gap && r.n>=3 && (dbl ? String(r.name).split("/").every(p=>active(keyOf(p))) : active(keyOf(r.name))))[0];
+  evTiles(mount,[last && [(+last.season===+season-1?"Defending":"Last")+" champion"+(dbl?"s":""), sideOf(fin(last),"winner"), `${last.season}, beat ${sideOf(fin(last),"loser")}`],
+    ["Most titles", mt.b>1 ? names(mt.who) : "Nobody twice", mt.b>1 ? (mt.who.length===1 ? `${mt.b}: ${mt.who[0].titles.map(r=>r.season).sort().join(", ")}` : `${mt.b} each`) : `${mt.who.length} different champions`],
+    ["Most match wins", names(mw.who), mw.who.length===1 ? `${mw.who[0].w}\u2013${mw.who[0].l} in ${mw.who[0].editions.size} years` : `${mw.b} each`],
+    going && ["Unbeaten here", going.name, `${going.n} wins in a row, last in ${going.to.season}`]]);
+  const best=st.players.filter(p=>active(p.key) && p.w>=2).sort((a,b)=>b.w-a.w || a.l-b.l || a.name.localeCompare(b.name)).slice(0,10);
+  const who=(k,h)=>({k:"n",h,render:r=>nameLinks(r.name, r.name.includes("/")&&dbl?"Doubles":"Singles")}), lastOf=k=>{ const x=H.last.get(k); return x ? `${x.r.season} ${x.label==="W"?"won":x.label}` : "\u2014"; };
+  const grid=rkEl("div","recgrid evgrid");
+  const champs=evCard("Recent champions", tableOf([{k:"y",h:"Season",render:r=>evBtn(r.season,()=>showEvent(r.event,r.season,disc))},{k:"w",h:"Champion"+(dbl?"s":""),render:r=>nameLinks(sideOf(fin(r),"winner"),disc)},{k:"l",h:"Beat",render:r=>{ const w=nameLinks(sideOf(fin(r),"loser"),disc); w.classList.add("dim"); const s=evScore(fin(r)); if(s) w.append(" "+s); return w; }}], held.slice(0,8)));
+  champs.querySelector(".rh").appendChild(evBtn(`All ${held.length} years`, ()=>showTourney(t.id,disc), "")); grid.appendChild(champs);
+  const bestCols=[{k:"n",h:"Player",render:r=>nameLinks(r.name,"Singles")},{k:"rk",h:"Now",cls:"num",render:r=>"#"+rank(r.key)},{k:"r",h:"W\u2013L",cls:"mono",render:r=>`${r.w}\u2013${r.l}`},{k:"b",h:"Best",render:r=>esc(evBest(r))},{k:"l",h:"Last here",cls:"evwide",render:r=>esc(lastOf(r.key))}];
+  if(best.length) grid.appendChild(evCard("Best records here, players ranked now", evTable(bestCols, best)));
+  const formRows=[...form].filter(([k,x])=>now.has(k) && x[0]+x[1]>=10).map(([k,x])=>({name:canonName(k), key:k, x, p:x[0]/(x[0]+x[1])})).sort((a,b)=>b.p-a.p || b.x[0]-a.x[0]).slice(0,10);
+  if(formRows.length) grid.appendChild(evCard(`Best on ${sName} in the past year`, tableOf([{k:"n",h:"Player",render:r=>nameLinks(r.name,"Singles")},{k:"rk",h:"Now",cls:"num",render:r=>"#"+rank(r.key)},{k:"r",h:"W\u2013L",cls:"mono",render:r=>wl(r.x)},{k:"p",h:"Win rate",cls:"num",render:r=>Math.round(r.p*100)+"%"}], formRows), rkEl("p","rnote",`Main draws, Challengers included, from 10 matches${dbl?", with any partner":""}.`)));
+  const mgr=new Map(); before.forEach(r=>{ const n=mgrName(r.cal.manager); if(n) mgr.set(n,[...(mgr.get(n)||[]),r.season]); });
+  if(mgr.size){ const p=rkEl("p","evmgr"); [...mgr].sort((a,b)=>b[1].length-a[1].length).forEach(([n,y],i)=>{ if(i) p.append(", "); p.append(evBtn(n,()=>showManager(n)), ` (${y.sort().join(", ")})`); }); grid.appendChild(evCard("Who has run it", p)); }
+
+  /* the entry list */
+  const E=EVENT_UI.entry && EVENT_UI.entry.id===evStore() ? EVENT_UI.entry : (EVENT_UI.entry={id:evStore(), text:"", got:null, sort:"list"});
+  if(!E.text && E.got===null) try{ E.text=localStorage.getItem(evStore())||""; }catch(e){}
+  if(E.text && !E.got) E.got=readEntries(E.text);
+  const rows=(E.got ? E.got.rows : []).filter(r=>r.disc===disc).map((r,i)=>{ const k=idOf(r.name,disc), h=(dbl?H.teams:H.players).get(k); return {...r, i:i+1, key:k, h, rk:dbl ? (()=>{ const x=r.name.split("/").map(p=>rank(keyOf(p))); return x.every(Boolean) ? x[0]+x[1] : null; })() : rank(k), f:form.get(k)}; });
+  const sorted=E.sort==="here" ? rows.slice().sort((a,b)=>((b.h||{}).w||0)-((a.h||{}).w||0) || ((a.h||{}).l||0)-((b.h||{}).l||0) || a.i-b.i) : rows;
+  const cols=[{k:"i",h:"#",cls:"num rk",render:r=>String(r.i)},{k:"n",h:dbl?"Team":"Player",render:r=>{ const w=r.fresh.length && !dbl ? rkEl("span","",r.name) : nameLinks(r.name,disc); if(r.tag) w.append(rkEl("span","dim"," "+r.tag)); return w; },csv:r=>r.name},{k:"rk",h:dbl?"Ranks added":"Now",cls:"num",render:r=>r.rk?(dbl?"":"#")+r.rk:'<span class="dim">NR</span>',csv:r=>r.rk||"NR"},
+    {k:"h",h:dbl?"Here together":"Here",cls:"mono",render:r=>r.h?`${r.h.w}\u2013${r.h.l}`:'<span class="dim">new</span>',csv:r=>r.h?`${r.h.w}\u2013${r.h.l}`:"first time"},{k:"b",h:"Best here",render:r=>esc(evBest(r.h)||"\u2014"),csv:r=>evBest(r.h)},{k:"l",h:"Last here",cls:"evwide",render:r=>esc(lastOf(r.key)),csv:r=>lastOf(r.key)},{k:"f",h:`${SURFACE_NAME[c.surface]||"Surface"}, past year`,cls:"mono evwide",render:r=>wl(r.f),csv:r=>wl(r.f)}];
+  const old=new Map(); held.forEach(r=>String(fin(r).winner).split(dbl?"/":"\u0000").forEach(p=>{ const k=keyOf(p.trim()); old.set(k,[...(old.get(k)||[]),r.season]); }));
+  const inList=new Set(rows.flatMap(r=>dbl?r.name.split("/").map(keyOf):[r.key])), back=[...old].filter(([k])=>inList.has(k)), fresh=rows.filter(r=>!r.h).length;
+  const facts=()=>[`${rows.length} ${dbl?"teams":"players"} entered`, back.length ? `former champions: ${back.map(([k,y])=>`${canonName(k)} (${y.sort().join(", ")})`).join(", ")}` : "no former champions", `${fresh} ${dbl?(fresh===1?"team hasn\u2019t":"teams haven\u2019t")+" played here together":(fresh===1?"plays":"play")+" the main draw here for the first time"}`];
+  const box=evCard("The entry list"); box.classList.add("eventry");
+  const ta=document.createElement("textarea"); ta.spellcheck=false; ta.value=E.text; ta.setAttribute("aria-label","The entry list"); ta.placeholder="1. Snowwy (CAN)\n2. Player (GBR)\n\u2026"; ta.style.height=rows.length?"90px":"150px";
+  const go=evBtn("Look them up", ()=>{ E.text=ta.value; E.got=E.text.trim()?readEntries(E.text):null; try{ E.text.trim() ? localStorage.setItem(evStore(),E.text) : localStorage.removeItem(evStore()); }catch(e){} const n=E.got && !E.got.rows.some(r=>r.disc===disc) && E.got.rows[0]; if(n && n.disc!==disc){ EVENT_UI.disc=n.disc; setHash(eventHash()); } renderEvent(); }, "btn primary");
+  const clear=evBtn("Clear", ()=>{ EVENT_UI.entry=null; try{ localStorage.removeItem(evStore()); }catch(e){} renderEvent(); }, "btn");
+  box.append(rkEl("p","rnote","Paste the list from the tournament\u2019s thread, one player or team a line, to see everybody\u2019s record here. It stays in this browser."), ta, rkEl("div","evbtns",go,clear));
+  if(E.got){
+    const n=E.got.rows.filter(r=>r.disc!==disc).length;
+    if(rows.length){
+      box.append(rkEl("p","evfacts",facts().join("; ").replace(/^./,x=>x.toUpperCase())+"."));
+      const s=rkEl("div","subnav evsort"); [["list","List order"],["here","Best record here"]].forEach(([v,l])=>{ const b=evBtn(l,()=>{ E.sort=v; renderEvent(); },""); b.setAttribute("aria-pressed",String(E.sort===v)); s.appendChild(b); }); box.append(s, evTable(cols, sorted));
+      const unknown=rows.flatMap(r=>r.fresh); if(unknown.length) box.append(rkEl("p","rnote",`Not found on the site, so check the spelling: ${unknown.join(", ")}.`));
+    } else if(n) box.append(rkEl("p","rnote",`The list has ${n} ${dbl?"players and no teams":"teams and no single players"}. Look under ${dbl?"Singles":"Doubles"}.`));
+    if(E.got.missed.length) box.append(rkEl("p","rnote",`Couldn\u2019t read: ${E.got.missed.slice(0,8).join(" | ")}${E.got.missed.length>8?` and ${E.got.missed.length-8} more`:""}`));
+  }
+  mount.appendChild(rows.length ? box : grid); mount.appendChild(rows.length ? grid : box);
+
+  const post=()=>{ const o=[[bb(`${event} ${season} \u2013 ${disc.toLowerCase()} preview`), [fmtDate(c.date||""), c.country, SURFACE_NAME[c.surface], c.manager?"Manager: "+mgrName(c.manager):""].filter(Boolean).join(" | ")].join("\n")], line=(h,l)=>{ if(l.length) o.push([bb(h),...l].join("\n")); };
+    if(rows.length) line("Entries", facts().map(x=>x.replace(/^./,y=>y.toUpperCase())));
+    line("Recent champions", held.slice(0,8).map(r=>`${r.season}: ${sideOf(fin(r),"winner")} d. ${sideOf(fin(r),"loser")} ${evScore(fin(r))}`.trim()));
+    const l=rows.length ? rows.filter(r=>r.h && r.h.w).sort((a,b)=>b.h.w-a.h.w || a.h.l-b.h.l).slice(0,12).map(r=>({name:r.name,w:r.h.w,l:r.h.l,b:evBest(r.h)})) : best.map(p=>({name:p.name,w:p.w,l:p.l,b:evBest(p)}));
+    line(rows.length ? "Best records here among the entries" : "Best records here, players ranked now", l.map((x,i)=>`${i+1}. ${x.name} ${x.w}\u2013${x.l} (${x.b})`));
+    const f=rows.length ? rows.filter(r=>r.f && r.f[0]+r.f[1]>=(dbl?5:10)).map(r=>({name:r.name,x:r.f})).filter(r=>r.x[0]>r.x[1]).sort((a,b)=>b.x[0]/(b.x[0]+b.x[1])-a.x[0]/(a.x[0]+a.x[1])).slice(0,8) : formRows.slice(0,8); line(`Best on ${sName} in the past year`, f.map((x,i)=>`${i+1}. ${x.name} ${wl(x.x)}`));
+    return o.concat(siteLink(eventHash())).join("\n\n"); };
+  tools.append(mtfButton(post), pictureButton(()=>({title:`${event} ${season} preview`, file:[event,season,disc,"preview"], make:()=>rows.length ? tablePicture(`${event} ${season} \u00b7 ${disc.toLowerCase()}`, "The entries and their record here", `${fmtDate(c.date||"")} \u00b7 ${facts()[0]}`, tableOf(cols, sorted.slice(0,32)).querySelector("table")) : tablePicture(`${event} ${season} \u00b7 ${disc.toLowerCase()}`, "Best records here", "Players ranked now", tableOf(bestCols, best).querySelector("table"))})));
+  if(rows.length) tools.append(evBtn("Download CSV", ()=>downloadCsv(cols, sorted, recSlug(`${event} ${season} ${disc} entries`)+".csv"), "btn sm"));
+}
+
+/* ---------- the page ---------- */
+const EV_CSV = [["Round",m=>m.round],["Winner seed",m=>m.winnerSeed],["Winner",m=>sideOf(m,"winner")],["Winner country",m=>m.winnerCountry],["Winner rank",m=>evRank(m,"winner")||""],["Score",m=>evScore(m)?`${m.winnerScore}-${m.loserScore}`:""],["SRs",m=>m.winnerSC||m.loserSC?`${m.winnerSC}-${m.loserSC}`:""],
+  ["Loser seed",m=>m.loserSeed],["Loser",m=>isByeSide(m.loser)?"Bye":sideOf(m,"loser")],["Loser country",m=>m.loserCountry],["Loser rank",m=>evRank(m,"loser")||""]].map(([h,csv])=>({k:h,h,csv}));
 function renderEvent(){
   if(!viewOn("v-event")) return;
   const mount=$("eventMount"); if(!mount) return;
-  mount.innerHTML="";
-  const {event, season}=EVENT_UI;
+  recCss(); tabCss(); seasonCss(); eventCss(); mount.innerHTML=""; mount.classList.toggle("typage", !!EVENT_UI.tourney);
   if(EVENT_UI.tourney){ renderTourney(mount); return; }
-  if(!event){
-    mount.innerHTML=`<div class="empty"><strong>No tournament chosen</strong>Pick one from the Calendar.</div>`;
-    return;
+  const u=EVENT_UI, {event, season}=u, empty=(a,b)=>{ const d=rkEl("div","empty",rkEl("strong","",a)); d.append(b); mount.appendChild(d); return d; };
+  if(!event){ empty("No tournament chosen","Pick one from the Calendar."); return; }
+  if(u.lost && !(LOADING && !CALENDAR.length)){
+    eventTop(mount, null, null); mount.querySelector(".evname").textContent=event+(season?" "+season:"");
+    if(u.lost==="name"){ empty(`No tournament called ${event}`,"Check the spelling, or ").append(evBtn("pick one from the calendar",()=>openView("calendar")),"."); return; }
+    const t=tourneys().get(u.id), d=empty(`${event} wasn\u2019t held in ${season}`,"It was held in "); (t?t.rows.filter(r=>!toCome(r.cal)):[]).forEach((r,i)=>{ if(i) d.append(", "); d.append(evBtn(r.season,()=>showEvent(r.event,r.season))); }); d.append("."); return;
   }
-  const c=calFor(event, season);
+  eventAddress();
+  const c=calFor(event, season), t=c ? tourneyOf(event, season) : null, team=isTeamEvent(event), ex=isExhibition(event);
   const ms=MATCHES.filter(m=>m.event===event && (!season || m.season===season));
-
-  const back=document.createElement("button");
-  back.className="btn sm"; back.textContent="\u2190 Calendar";
-  back.addEventListener("click",()=>{
-    const b=document.querySelector('#nav button[data-view="calendar"]'); if(b) b.click();
-  });
-  mount.appendChild(back);
-
-  const h=document.createElement("h3"); h.className="sec"; h.style.margin="12px 0 2px";
-  h.textContent=event;
-  mount.appendChild(h);
-  const sub=document.createElement("p"); sub.className="lede"; sub.style.margin="0 0 14px";
-  sub.innerHTML = c
-    ? `${esc(c.date)} \u00b7 ${esc(c.country)} \u00b7 <span class="surf ${esc(c.surface)}">${esc(c.surface)}</span>
-       ${esc(SURFACE_NAME[c.surface]||"")} \u00b7 draw ${esc((c.draw||[]).join("/"))}
-       \u00b7 run by <b>${esc(mgrName(c.manager)||"\u2014")}</b>`
-    : `${esc(season||"")} \u2014 not in the calendar`;
-  mount.appendChild(sub);
-  const all=c ? tourneyOf(event, season) : null;
-  if(all && all.rows.length>1){
-    const hb=document.createElement("button"); hb.className="btn sm"; hb.style.margin="0 0 14px";
-    hb.textContent=`${all.id}: all-time history \u2192`;
-    hb.addEventListener("click",()=>showTourney(all.id));
-    mount.appendChild(hb);
+  eventTop(mount, c, t);
+  if(!ms.length){
+    if(evLoading(season)){ rkNote(mount, `Loading the ${season} results\u2026`); return; }
+    if(c && !team && !ex){ eventPreview(mount, c, t); return; }
+    empty("No results yet", c && toCome(c) ? "It hasn\u2019t been played." : "Its results aren\u2019t on the site."); return;
   }
 
-  /* champions */
-  const grid=document.createElement("div"); grid.className="statgrid";
-  const cup=isTeamEvent(event) ? teamTitles().find(t=>t.event===event && t.season===season) : null;
-  if(isTeamEvent(event)){
-    const card=document.createElement("div"); card.className="stat";
-    card.innerHTML=`<span class="k">Champions${cup&&cup.team?" \u2014 "+esc(cup.team):""}</span>
-      <span class="v" style="font-size:20px;line-height:1.25">${cup?esc(cup.players.join(", ")):"\u2014"}</span>
-      <span class="note">${cup?"beat "+esc((cup.beatTeam?cup.beatTeam+": ":"")+cup.beat.join(", "))+" "+cup.score:""}</span>`;
-    grid.appendChild(card);
-  }
-  if(!isTeamEvent(event)) ["Singles","Doubles"].forEach(disc=>{
-    const f=ms.find(m=>m.disc===disc && m.stage==="Main" && m.round==="F");
-    if(!f && isExhibition(event)) return;
-    const nm = f ? (disc==="Doubles"?canonTeam(f.winner):canonName(f.winner)) : "\u2014";
-    const runner = f ? (disc==="Doubles"?canonTeam(f.loser):canonName(f.loser)) : "";
-    const card=document.createElement("div"); card.className="stat";
-    card.innerHTML=`<span class="k">${disc} champion${isExhibition(event)?" (exhibition)":""}</span>
-      <span class="v" style="font-size:20px;line-height:1.25;overflow-wrap:anywhere">${esc(nm).replace(/\//g,"/<wbr>")}</span>
-      <span class="note">${runner?"beat "+esc(runner):""}</span>`;
-    grid.appendChild(card);
-  });
-  ["Singles","Doubles"].forEach(disc=>{
-    const lk=drawLuck(event, season, disc);
-    if(!lk || lk.slots<4) return;
-    const c2=document.createElement("div"); c2.className="stat";
-    c2.innerHTML=`<span class="k">${disc} draw luck</span>
-      <span class="v">${Math.round(lk.pct*100)}%</span>
-      <span class="note">would have won from ${lk.wins} of ${lk.slots} slots</span>`;
-    grid.appendChild(c2);
-  });
-  const qual=ms.filter(m=>m.stage==="Qualifying" && m.round==="QFR");
-  const card=document.createElement("div"); card.className="stat";
-  card.innerHTML=`<span class="k">Matches</span><span class="v">${ms.filter(m=>!m.isBye).length}</span>
-    <span class="note">${isTeamEvent(event)||/\bFinals$/i.test(event)
-      ? qual.filter(m=>!m.isBye).length+" in the round robin" : qual.length+" qualified"}</span>`;
-  grid.appendChild(card);
-  mount.appendChild(grid);
-
-  const forum=build=>{ if(!season) return; const d=document.createElement("div"); d.style.margin="0 0 14px"; d.appendChild(mtfButton(build)); mount.appendChild(d); };
-  if(isTeamEvent(event) && ms.length) forum(()=>mtfEvent(event, season, "", ms));
-
-  const tg = isTeamEvent(event) && season ? teamGroupsFor(event, season) : null;
-  if(tg){ teamEventView(mount, ms, tg); eventYears(mount, event, season); return; }
   /* a qualifying stage that is a round robin (year-end Finals) is shown above the knockout */
   const rrQual={};
-  if(season && !isTeamEvent(event)) ["Singles","Doubles"].forEach(d=>{
-    const q=ms.filter(m=>m.disc===d && m.stage==="Qualifying");
-    if(ms.some(m=>m.disc===d && m.stage==="Main") && isRoundRobinQual(q)) rrQual[d]=q;
-  });
+  if(season && !team) ["Singles","Doubles"].forEach(d=>{ const q=ms.filter(m=>m.disc===d && m.stage==="Qualifying");
+    if(ms.some(m=>m.disc===d && m.stage==="Main") && isRoundRobinQual(q)) rrQual[d]=q; });
+  const real=ms.filter(m=>!m.isBye);
+  if(team){
+    const cup=teamTitles().find(x=>x.event===event && x.season===season);
+    evTiles(mount,[[`Champions${cup&&cup.team?" \u2014 "+cup.team:""}`, cup?cup.players.join(", "):"\u2014", cup?"beat "+(cup.beatTeam?cup.beatTeam+": ":"")+cup.beat.join(", ")+" "+cup.score:""],
+      ["Matches", real.length.toLocaleString(), real.filter(m=>m.stage!=="Main").length+" in the groups", true]]);
+  } else {
+    const sides=d=>new Set(ms.filter(m=>m.disc===d).flatMap(m=>[m.winner,m.loser]).filter(s=>!isByeSide(s)).map(s=>idOf(s,d))).size, a=sides("Singles"), b=sides("Doubles"), q=real.filter(m=>m.stage==="Qualifying").length;
+    evTiles(mount,[...["Singles","Doubles"].map(d=>{ const f=real.find(m=>m.disc===d && m.stage==="Main" && m.round==="F"); if(!f && ex) return null; const s=f?evScore(f):"";
+        return [`${d} champion${d==="Doubles"?"s":""}${ex?" (exhibition)":""}`, f?sideOf(f,"winner"):"\u2014", f?`beat ${sideOf(f,"loser")}${s?" "+s:""}`:"no final on the site"]; }),
+      ["Entries", [a?`${a} players`:"", b?`${b} teams`:""].filter(Boolean).join(", "), /Finals$/.test(event) ? "in the groups" : "qualifying included", true],
+      ["Matches", real.length.toLocaleString(), !q ? "main draws" : /Finals$/.test(event) ? q+" in the round robin" : q+" in qualifying", true]]);
+  }
+  const csv=(rows,part)=>evBtn("Download CSV", ()=>downloadCsv(EV_CSV, rows, recSlug(`${event} ${season} ${part}`)+".csv"), "btn sm");
+  const tg=team && season ? teamGroupsFor(event, season) : null;
+  const tools=rkEl("div","ttools");
+  if(team && tg){ u.disc="Singles"; u.stage="Main"; eventAddress(); tools.append(evLinkButton(eventHash), mtfButton(()=>mtfEvent(event, season, "", ms)), csv(ms,"")); mount.appendChild(tools); teamEventView(mount, ms, tg); eventYears(mount, event, season); return; }
 
   /* which draw to show */
   const combos=[["Singles","Main"],["Doubles","Main"],["Singles","Qualifying"],["Doubles","Qualifying"]]
     .filter(([d,s])=>ms.some(m=>m.disc===d && m.stage===s))
     .filter(([d,s])=>!(s==="Qualifying" && rrQual[d]));
-  if(!combos.some(([d,s])=>d===EVENT_UI.disc && s===EVENT_UI.stage) && combos.length)
-    [EVENT_UI.disc, EVENT_UI.stage]=combos[0];
+  if(!combos.some(([d,s])=>d===u.disc && s===u.stage) && combos.length){ [u.disc, u.stage]=combos.find(x=>x[0]===u.disc)||combos[0]; eventAddress(); }
+  const head=rkEl("div","rectop evtop"), nav=rkEl("div","subnav");
+  combos.forEach(([d,s])=>{ const b=evBtn(s==="Main" ? d : `${d} qualifying`, ()=>{ u.disc=d; u.stage=s; u.round=""; setHash(eventHash()); renderEvent(); }, ""); b.setAttribute("aria-pressed", String(d===u.disc && s===u.stage)); nav.appendChild(b); });
+  head.append(nav, tools); mount.appendChild(head); evShowOn(nav);
 
-  const nav=document.createElement("div"); nav.className="subnav";
-  combos.forEach(([disc,stage])=>{
-    const b=document.createElement("button");
-    b.textContent = stage==="Main" ? disc : `${disc} qualifying`;
-    b.setAttribute("aria-pressed", String(disc===EVENT_UI.disc && stage===EVENT_UI.stage));
-    b.addEventListener("click",()=>{ EVENT_UI.disc=disc; EVENT_UI.stage=stage; renderEvent(); });
-    nav.appendChild(b);
-  });
-  mount.appendChild(nav);
-
-  const shown=ms.filter(m=>m.disc===EVENT_UI.disc && m.stage===EVENT_UI.stage);
-  if(!shown.length){
-    mount.innerHTML+=`<div class="empty"><strong>Nothing here</strong>No matches for that draw.</div>`;
-    return;
-  }
-
-  const team=isTeamEvent(event);
-  if(!team) forum(()=>mtfEvent(event, season, EVENT_UI.disc.toLowerCase()+(EVENT_UI.stage==="Qualifying"?" qualifying":""), shown,
-    EVENT_UI.stage==="Main" ? rrQual[EVENT_UI.disc] : null));
-  if(team || (playsTwice(shown) && shown.filter(m=>m.round==="F" && !m.isBye).length<=1)){
+  const disc=u.disc, shown=ms.filter(m=>m.disc===disc && m.stage===u.stage), noDraw=team || (playsTwice(shown) && shown.filter(m=>m.round==="F" && !m.isBye).length<=1);
+  const rrToo=u.stage==="Main" ? rrQual[disc] : null, part=disc.toLowerCase()+(u.stage==="Qualifying"?" qualifying":"");
+  tools.append(evLinkButton(eventHash), mtfButton(()=>mtfEvent(event, season, team?"":part, team?ms:shown, rrToo)));
+  if(!noDraw) tools.append(pictureButton(()=>{ const cuts=drawCuts(shown), big=shown.some(m=>/^R(64|128|256|512)$/.test(m.round) && m.stage==="Main");
+    return {title:`${event} ${season}, ${part}`, file:[event,season,part], cuts, cut:big && cuts.some(x=>x[1]==="R16") ? "R16" : "", make:cut=>drawPicture(event, season, shown, rrToo, cut)}; }));
+  tools.append(csv(rrToo ? shown.concat(rrToo) : shown, part));
+  if(noDraw){
     mount.appendChild(roundList(shown));
-    const note=document.createElement("p"); note.className="hint";
-    note.textContent = team
+    rkNote(mount, team
       ? "A team event: each tie is two singles matches and a doubles, so this is a list of results rather than a draw. The country that wins the final tie takes the cup, and everyone who played the final for it gets a team title (kept apart from singles and doubles titles). The group matches are under qualifying."
-      : "Players meet more than once a round here, so this is a round robin or team event rather than a knockout draw.";
-    mount.appendChild(note);
-    eventYears(mount, event, season);
+      : "Players meet more than once a round here, so this is a round robin or team event rather than a knockout draw.");
+    if(team) eventYears(mount, event, season);
     return;
   }
-  if(EVENT_UI.stage==="Main" && rrQual[EVENT_UI.disc]) mount.appendChild(rrIndividualView(rrQual[EVENT_UI.disc], EVENT_UI.disc));
-  mount.appendChild(drawSheet(shown, `${event}${season?" "+season:""}`, mount.clientWidth));
-  const hint=document.createElement("p"); hint.className="hint";
-  hint.textContent=(isExhibition(event) ? "An exhibition: the draw is shown, but its matches only count under \u201cAll events\u201d and the final isn't a title. " : "")
-    + "Point at a name to follow that player through the draw; click it for their page. "
-    + "Results are kept in draw order, but not which line of a first-round pair each player was on, "
-    + "so seeds are placed by convention and otherwise the winner is shown on top.";
-  mount.appendChild(hint);
-  eventYears(mount, event, season);
+  if(rrToo) mount.appendChild(rrIndividualView(rrToo, disc));
+  const phone=EV_PHONE.matches && shown.length>3;
+  mount.appendChild(phone ? drawRounds(shown) : drawSheet(shown, `${event}${season?" "+season:""}`, mount.clientWidth));
+  const blank=shown.some(m=>!m.isBye && m.method!=="dead match" && !isByeSide(m.loser) && !seasonScore(m));
+  const say=[ex ? "An exhibition: its matches only count under \u201cAll events\u201d and the final isn\u2019t a title." : "", blank ? "No score is shown where it isn\u2019t known (saved as 1\u20130)." : "",
+    phone ? "" : "Point at a name to follow that player through the draw. Which line of a first-round pair each player was on isn\u2019t kept, so seeds are placed by convention and otherwise the winner is on top."].filter(Boolean).join(" ");
+  if(say) rkNote(mount, say).style.margin="10px 0 0";
+  if(u.stage!=="Main") return;
+  const story=eventStory(event, season, disc, ms, t), cards=[championRun(event, season, disc, ms, t), story.length ? evCard("Highlights", evStoryNode(story, disc)) : null, pointsCard(event, season, disc), ex ? null : yearsCard(t, event, season, disc)].filter(Boolean);
+  if(cards.length){ const g=rkEl("div","recgrid evgrid"); g.append(...cards); mount.appendChild(g); }
+}
+function eventCss(){
+  if($("eventCss")) return;
+  const st=document.createElement("style"); st.id="eventCss";
+  st.textContent=`
+.evnav{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 14px}
+.evname{margin:0 0 2px !important;display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px}
+.evkind{font-family:"IBM Plex Mono",monospace;font-size:10.5px;font-weight:500;letter-spacing:.08em;color:var(--ball2);text-transform:uppercase}
+.evsub{margin:0 0 4px !important;max-width:none}
+.evweek{margin:0 0 14px;font-size:12.5px;color:var(--slate)}
+.evstate{margin:4px 0 14px;font-size:15px}
+.evtiles{margin:12px 0 16px}
+.evtiles .note{overflow-wrap:anywhere}
+.evtop{margin:0 0 12px;align-items:center}
+.evtop .subnav{flex-wrap:wrap}
+.evgrid{margin-top:30px}
+.evgrid td{white-space:normal;overflow-wrap:anywhere}
+.evgrid td.mono,.evgrid td.num,.evgrid td.rnd{white-space:nowrap}
+.evrun{margin:8px 0 4px !important;font-size:13px !important}
+.evmgr{margin:8px 0;font-size:13.5px;line-height:1.7}
+.eventry{margin-top:30px}
+.eventry textarea{width:100%;margin:8px 0 10px}
+.evbtns{display:flex;gap:8px;margin:0 0 14px}
+.evfacts{margin:0 0 12px;line-height:1.5}
+.evsort{margin:0 0 6px}
+.evrounds{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin:0 0 6px;padding-bottom:2px}
+.evrounds::-webkit-scrollbar{display:none}
+.evrounds button{flex:none;background:none;border:1px solid var(--rule-strong);color:var(--slate);padding:9px 12px;font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
+.evrounds button[aria-pressed=true]{color:var(--ball);border-color:var(--ball)}
+.evround{margin:16px 0 4px;font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:17px;text-transform:uppercase;letter-spacing:.03em}
+.evm{border-top:1px solid var(--rule);padding:8px 0}
+.evw,.evl{display:flex;justify-content:space-between;gap:12px;line-height:1.55}
+.evl,.evl .linkish{color:var(--slate)}
+.evw{font-weight:600}
+.evn{display:flex}
+.evn{min-width:0;overflow-wrap:anywhere}
+.evn .linkish{border-bottom-color:transparent}
+.evn i{display:inline-block;flex:none;width:24px;margin-right:4px;line-height:2;font-style:normal;font-weight:400;font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--ball2)}
+.evs{font-family:"IBM Plex Mono",monospace;font-size:14px}
+.evx,.evbyes{font-size:12px;color:var(--slate)}
+.evx{text-align:right}
+.evbyes{margin:8px 0 0;line-height:1.6}
+.evthru{color:var(--ball2);font-size:11px;margin-left:6px;white-space:nowrap}
+.ty2{display:block;font-size:12.5px;color:var(--slate);margin-top:2px}
+.ty2 .linkish{color:var(--slate);border-bottom-color:transparent}
+@media(max-width:700px){
+  .evwide{display:none !important}
+  .evnav{margin-bottom:10px}
+  .evtiles{margin:10px 0 12px}
+  .evtiles .v{font-size:17px !important}
+  .evtop{gap:10px}
+  .evtop .subnav{flex-wrap:nowrap;overflow-x:auto;max-width:100%;scrollbar-width:none}
+  .evtop .subnav button{flex:none}
+  .evgrid td,.evgrid th,.eventry td,.eventry th,.typage td,.typage th{padding-left:0;padding-right:10px}
+  .evgrid td:last-child,.eventry td:last-child,.typage td:last-child{padding-right:0}
+  .eventry td{white-space:normal;overflow-wrap:anywhere}
+  .eventry td.num,.eventry td.mono{white-space:nowrap}
+  #eventMount .rrgrid>div{min-width:0}
+  #eventMount .rrgrid td{white-space:normal;overflow-wrap:anywhere}
+  #eventMount .rrgrid td.num{white-space:nowrap}
+  .evthru{display:block;margin:2px 0 0}
+  .dfoot>div{max-width:100%}
+  .dfoot ol{column-gap:14px}
+  .dfoot li>span{white-space:normal}
+  .dfoot li .linkish{text-align:left}
+  .dfoot li{white-space:normal;overflow-wrap:anywhere;line-height:1.45;margin-bottom:5px}
+  .typage td{white-space:normal;overflow-wrap:anywhere;vertical-align:top}
+  .typage td.num,.typage td.mono{white-space:nowrap}
+}`;
+  document.head.appendChild(st);
 }
 
 /* ------------------------------------------------------------------
@@ -4238,8 +4979,8 @@ function mtfButton(build, label, cls){
 
 function mtfMatch(m){
   const side=s=>{ const seed=String(m[s+"Seed"]||"").trim(), c=String(m[s+"Country"]||"").trim();
-    return (seed?`(${seed}) `:"")+sideOf(m,s)+(c?` (${c})`:""); };
-  return `${side("winner")} d. ${side("loser")} ${rrScore(m)}`;
+    return (seed?`(${seed}) `:"")+mNames(m,s)+(c && c!=="/"?` (${c})`:""); };        // names and countries in the same order
+  return `${side("winner")} d. ${side("loser")}${seasonScore(m) ? " "+seasonScore(m) : ""}`;
 }
 /* the final first, as results are posted */
 function mtfRounds(rows){
@@ -4267,7 +5008,7 @@ function mtfEvent(event, season, what, rows, rr){
       rrStandings(g,disc).map(r=>`${disc==="Doubles"?canonTeam(r.raw):canonName(r.raw)} ${r.w}\u2013${r.l}`).join(", "),
       ...g.filter(m=>!m.isBye).map(mtfMatch)].join("\n")));
   }
-  out.push(siteLink(`event/${enc(event)}/${enc(season)}`));
+  out.push(siteLink(EVENT_UI.event===event && EVENT_UI.season===String(season) ? eventHash() : `event/${enc(event)}/${enc(season)}`));
   return out.join("\n\n");
 }
 
@@ -4286,7 +5027,7 @@ function mtfTourney(t, disc){
   } else {
     const st=tourneyStats(t, disc), multi=t.id==="Canada" || t.id==="Olympics";
     list("Champions", past.map(r=>{ const m=st.finals.get(r.event+"|"+r.season);
-      return `${r.season}${multi?" ("+r.cal.name.replace(/ \d+$/,"")+")":""}: ${m ? `${sideOf(m,"winner")} d. ${sideOf(m,"loser")} ${rrScore(m)}` : "not on the site"}`; }));
+      return `${r.season}${multi?" ("+r.cal.name.replace(/ \d+$/,"")+")":""}: ${m ? `${sideOf(m,"winner")} d. ${sideOf(m,"loser")} ${seasonScore(m)}`.trim() : "not on the site"}`; }));
     const years=x=>x.map(r=>r.season).sort().join(", ");
     const titles=(head,l)=>list(head, l.filter(x=>x.titles.length>1)
       .sort((a,b)=>b.titles.length-a.titles.length || b.lost.length-a.lost.length || b.w-a.w || a.name.localeCompare(b.name))
@@ -4317,6 +5058,383 @@ function mtfTable(title, cols, rows, link){
     return place+text(first,r)+(more.length ? ": "+(more.length===1 ? text(more[0],r) : more.map(c=>part(c,r)).join(" | ")) : "");
   });
   return [[bb(title), ...lines].join("\n"), link].join("\n\n");
+}
+
+/* ------------------------------------------------------------------
+   PICTURES TO SHARE
+   A player's card, a draw or a records table as a PNG, drawn here in the
+   browser from what the page is showing. Each is painted twice: the first
+   pass finds out which letters are needed, so the site's own fonts can be
+   fetched for them (Cyrillic and accents come in separate font files).
+   ------------------------------------------------------------------ */
+const PIC = {court:"#0B1620", panel:"#12222E", line:"#E8EFEA", ball:"#DDF247", ball2:"#5FD3E8", slate:"#8FA7B4",
+  rule:"rgba(232,239,234,.12)", rule2:"rgba(232,239,234,.28)", pad:56, wide:1200,
+  head:(px,w)=>`${w||700} ${px}px "Barlow Condensed", "Arial Narrow", sans-serif`,
+  mono:(px,w)=>`${w||500} ${px}px "IBM Plex Mono", monospace`,
+  sans:(px,w)=>`${w||400} ${px}px "IBM Plex Sans", system-ui, sans-serif`};
+/* iPhones refuse a canvas over about 16.7 million pixels */
+const PIC_MAX_AREA = 15e6, PIC_MAX_SIDE = 8000;
+let PIC_LETTERS = null;                     // font -> the letters asked for in it
+const PIC_RULER = document.createElement("canvas").getContext("2d");
+
+function picSet(c, font, spacing){ c.font=font; if("letterSpacing" in c) c.letterSpacing=(spacing||0)+"px"; }
+function picWidth(text, font, spacing){ picSet(PIC_RULER, font, spacing); return PIC_RULER.measureText(String(text)).width; }
+/* a line of text cut to fit, with an ellipsis */
+function picFit(text, font, max, spacing){
+  text=String(text);
+  if(!max || picWidth(text,font,spacing)<=max) return text;
+  const ch=[...text];
+  while(ch.length>1 && picWidth(ch.join("").trimEnd()+"\u2026",font,spacing)>max) ch.pop();
+  return ch.join("").trimEnd()+"\u2026";
+}
+/* o: font, color, align, max, spacing. y is the baseline. Returns the width. */
+function picText(c, text, x, y, o){
+  text=picFit(text, o.font, o.max, o.spacing);
+  if(PIC_LETTERS) PIC_LETTERS.set(o.font, (PIC_LETTERS.get(o.font)||"")+text);
+  picSet(c, o.font, o.spacing);
+  c.fillStyle=o.color||PIC.line; c.textAlign=o.align||"left"; c.textBaseline="alphabetic";
+  c.fillText(text, x, y);
+  return c.measureText(text).width;
+}
+/* words onto lines no wider than max; past the last line allowed, an ellipsis */
+function picWrap(text, font, max, lines){
+  const out=[]; let cur="";
+  String(text).split(/\s+/).filter(Boolean).forEach(w=>{
+    const t=cur?cur+" "+w:w;
+    if(cur && picWidth(t,font)>max){ out.push(cur); cur=w; } else cur=t;
+  });
+  if(cur) out.push(cur);
+  if(lines && out.length>lines) out.splice(lines-1, out.length, out.slice(lines-1).join(" "));
+  return out.map(l=>picFit(l, font, max));
+}
+/* the size a heading fits its width at */
+function picSize(text, make, from, to, max){ let px=from; while(px>to && picWidth(text, make(px))>max) px-=2; return px; }
+function picLine(c, x1, y1, x2, y2, color, w){ c.fillStyle=color; c.fillRect(x1, y1, Math.max(w||2, x2-x1), Math.max(w||2, y2-y1)); }
+
+/* The frame every picture shares: the background, a heading, and a foot
+   with the site's address and the day it was made. body(c, top, inner) draws
+   and is given its height beforehand. */
+function picSheet(o){
+  const P=PIC.pad, inner=Math.max(PIC.wide, o.width||0)-2*P, W=inner+2*P;
+  const name=o.title.toUpperCase(), room=inner-(o.side||0), px=picSize(name, PIC.head, o.titleSize||96, 52, room);
+  const lines=picWidth(name, PIC.head(px))>room ? picWrap(name, PIC.head(px), room, 2) : [name];
+  const subs=o.sub ? picWrap(o.sub, PIC.sans(29), inner, 3) : [];
+  const top=P+30 + 14+lines.length*px*0.98 + (subs.length ? 14+subs.length*40 : 0) + 30;
+  const H=Math.ceil(top+o.height+44+30+P-8);
+  const s=Math.min(1, Math.sqrt(PIC_MAX_AREA/(W*H)), PIC_MAX_SIDE/H, PIC_MAX_SIDE/W);
+  const cv=document.createElement("canvas"); cv.width=Math.round(W*s); cv.height=Math.round(H*s);
+  const c=cv.getContext("2d"); c.scale(s,s);
+  c.fillStyle=PIC.court; c.fillRect(0,0,W+1,H+1);
+  c.fillStyle=PIC.ball; c.fillRect(0,0,W+1,10);
+  picText(c, o.eyebrow.toUpperCase(), P, P+26, {font:PIC.mono(24), color:PIC.slate, spacing:3, max:room});
+  let y=P+30+14;
+  lines.forEach(l=>{ y+=px*0.98; picText(c, l, P, y-px*0.12, {font:PIC.head(px), max:room}); });
+  if(o.beside) o.beside(c, P, inner, y-px*0.12);
+  if(subs.length){ y+=14; subs.forEach(l=>{ y+=40; picText(c, l, P, y-10, {font:PIC.sans(29), color:PIC.slate}); }); }
+  o.body(c, P, top, inner);
+  const fy=H-P+8;
+  picLine(c, P, fy-52, P+inner, fy-52, PIC.rule2);
+  const n=picText(c, "TENNIS ", P, fy-6, {font:PIC.head(34)});
+  picText(c, "TIPPING", P+n, fy-6, {font:PIC.head(34), color:PIC.ball});
+  picText(c, "polanskyfan.github.io/tt-stats  \u00b7  "+postDate(todayISO()), P+inner, fy-8, {font:PIC.mono(23,400), color:PIC.slate, align:"right"});
+  return cv;
+}
+async function picPaint(make){
+  PIC_LETTERS=new Map();
+  let cv, want;
+  try{ cv=make(); want=PIC_LETTERS; } finally{ PIC_LETTERS=null; }
+  if(document.fonts && document.fonts.load){
+    const wait=[...want].map(([f,t])=>document.fonts.load(f, [...new Set(t)].join("")).catch(()=>{}));
+    await Promise.race([Promise.all(wait), new Promise(ok=>setTimeout(ok,4000))]);
+    cv=make();
+  }
+  return cv;
+}
+
+/* ---- a player's card ---- */
+/* the headline figures come from the page itself, so the two always agree */
+const PIC_TILES = ["Record","Win rate","Titles","Career high","Ranking","season","Longest run","Best win","Picks vs average",
+  "Awards","Finals lost","Semis lost","Team titles"];
+const PIC_WORTH = {F:.6, SF:.36, QF:.18, R16:.09, R32:.045};
+function picBest(name, disc, ms){
+  const ix=tlIndex(), by=new Map();
+  ms.forEach(m=>{ if(m.stage!=="Main" || allOnly(m.event)) return;
+    const k=m.event+"|"+m.season; if(!by.has(k)) by.set(k,[]); by.get(k).push(m); });
+  return [...by].map(([k,list])=>{
+    const m0=list[0], yef=(ix.yef.get(m0.season)||new Set()).has(m0.event), tier=eventWorth(m0.event, m0.season);
+    const r=tlResult(list, name, ix, k+"|"+disc, yef);
+    return {event:m0.event, season:m0.season, date:(calFor(m0.event,m0.season)||{}).date||"", label:r.label, m:r.m,
+      worth:tier*(r.label==="W" ? 1 : PIC_WORTH[r.label]||.01)};
+  }).sort((a,b)=>b.worth-a.worth || String(b.season).localeCompare(String(a.season)) || b.date.localeCompare(a.date)).slice(0,6);
+}
+function playerPicture(name, disc, ms, cards, hist){
+  const yrs=[...new Set(ms.map(m=>m.season))].filter(s=>/^\d{4}$/.test(s)).sort(), last=seasonRows(name, disc)[0];
+  const have=new Map(cards.map(c=>[c[0],c]));
+  if(last && /^\d{4}$/.test(last.season)) have.set("season", [last.season+" season", `${last.w}\u2013${last.l}`,
+    last.titles ? `${last.titles} ${last.titles===1?"title":"titles"} from ${last.events} ${last.events===1?"tournament":"tournaments"}`
+      : `${last.events} ${last.events===1?"tournament":"tournaments"}`]);
+  const run=longestStreak(name, disc), bw=bestWin(name, disc), t=have.get("Titles");
+  if(t && t[2]) have.set("Titles", [t[0], t[1], "latest: "+t[2]]);
+  if(have.has("Longest run") && run.from) have.set("Longest run", ["Longest run", run.length+" wins",
+    `${run.from.event}${run.from.season!==run.to.season?" "+run.from.season:""} to ${run.to.event} ${run.to.season}`]);
+  if(bw) have.set("Best win", ["Best win", "#"+bw.rank, `${bw.over}, ${bw.event} ${bw.season}`]);
+  if(have.has("Picks vs average")) have.set("Picks vs average", ["Picks vs average", have.get("Picks vs average")[1], "right picks against the rest of the round"]);
+  let tiles=PIC_TILES.filter(k=>have.has(k)).map(k=>have.get(k)).slice(0,9);
+  tiles=tiles.slice(0, tiles.length-tiles.length%3);
+  const best=picBest(name, disc, ms), ctry=canonCountry(name);
+  const graph=hist.length>1 && hist.every(h=>h.date), TH=190, dbl=disc==="Doubles", RH=dbl?88:58, GH=290;
+  const rowsOf=Math.ceil(tiles.length/3);
+  const height=rowsOf*TH + (graph?70+GH:0) + (best.length?74+best.length*RH:0);
+  const RES={W:"Won", F:"Final", SF:"Semifinal", QF:"Quarterfinal", RR:"Round robin"};
+  return picSheet({
+    eyebrow:`${disc} \u00b7 ${yrs.length>1?yrs[0]+"\u2013"+yrs[yrs.length-1]:yrs[0]||""}`, title:name, titleSize:132, side:ctry?130:0, height,
+    beside:(c,x,w,y)=>{ if(ctry) picText(c, ctry, x+w, y, {font:PIC.mono(44), color:PIC.slate, align:"right"}); },
+    body:(c,x,top,w)=>{
+      let y=top;
+      const tw=w/3;
+      tiles.forEach(([k,v,note],i)=>{
+        const tx=x+(i%3)*tw, ty=y+Math.floor(i/3)*TH;
+        c.fillStyle=PIC.panel; c.fillRect(tx, ty, tw-3, TH-3);
+        picText(c, k.toUpperCase(), tx+22, ty+40, {font:PIC.mono(21), color:PIC.slate, spacing:1.5, max:tw-40});
+        picText(c, v, tx+22, ty+105, {font:PIC.head(picSize(v, PIC.head, 70, 36, tw-44)), color:k==="Titles"&&v!=="0"?PIC.ball:PIC.line, max:tw-40});
+        picWrap(note||"", PIC.sans(23), tw-40, 2).forEach((l,j)=>picText(c, l, tx+22, ty+138+j*29, {font:PIC.sans(23), color:PIC.slate}));
+      });
+      y+=rowsOf*TH;
+      const headline=t=>{ picText(c, t.toUpperCase(), x, y+58, {font:PIC.head(38,600)}); y+=70; };
+      if(graph){ headline("Ranking"); picRanking(c, x, y, w, GH, hist); y+=GH; }
+      if(best.length){
+        headline("Best results");
+        picLine(c, x, y, x+w, y, PIC.rule2); y+=4;
+        best.forEach((b,i)=>{
+          const by=y+i*RH+39, won=b.label==="W";
+          picText(c, b.season, x, by, {font:PIC.mono(27), color:PIC.slate});
+          picText(c, b.event, x+110, by, {font:PIC.sans(31,won?600:400), color:won?PIC.ball:PIC.line, max:dbl?700:410});
+          picText(c, RES[b.label]||ROUND_LABEL[b.label]||b.label, x+w, by, {font:PIC.sans(29), color:won?PIC.ball:PIC.slate, align:"right"});
+          const mine=b.m && wonBy(b.m,name), other=b.m && (won ? "beat "+sideOf(b.m,"loser") : !mine ? "lost to "+sideOf(b.m,"winner") : "");
+          /* a pair's names are long, so doubles gets a second line, with the partner */
+          if(dbl){ const pt=b.m ? partnerIn(b.m, mine?"winner":"loser", name) : "";
+            picText(c, [pt&&"with "+pt, other].filter(Boolean).join(" \u00b7 "), x+110, by+34, {font:PIC.sans(25), color:PIC.slate, max:w-110}); }
+          else if(other) picText(c, other, x+545, by, {font:PIC.sans(27), color:PIC.slate, max:w-545-215});
+          picLine(c, x, y+(i+1)*RH-2, x+w, y+(i+1)*RH-2, PIC.rule);
+        });
+      }
+    }
+  });
+}
+/* the ranking line, broken where there was no ranking for half a year */
+function picRanking(c, x, y, w, h, hist){
+  const L=84, B=44, T=16, x0=x+L, x1=x+w-14, y0=y+T, y1=y+h-B;
+  const worst=Math.max(10, ...hist.map(p=>p.rank)), step=[2,5,10,25,50,100,200].find(s=>worst/s<=5)||200;
+  const max=Math.max(worst, 2), t0=hist[0].date.getTime(), t1=hist[hist.length-1].date.getTime();
+  const X=t=>x0+(x1-x0)*((t-t0)/(t1-t0||1)), Y=r=>y0+(y1-y0)*((r-1)/(max-1));
+  const ticks=[1]; for(let r=step; r<=max; r+=step) if(r>1) ticks.push(r);
+  ticks.forEach(r=>{ picLine(c, x0, Y(r), x1, Y(r), PIC.rule); picText(c, "#"+r, x0-14, Y(r)+8, {font:PIC.mono(22,400), color:PIC.slate, align:"right"}); });
+  const a=new Date(t0).getFullYear(), b=new Date(t1).getFullYear(), every=Math.max(1, Math.ceil((b-a+1)/10));
+  for(let yr=a+1; yr<=b; yr+=every){ const px=X(new Date(yr,0,1).getTime());
+    if(px>x0+20 && px<x1-20) picText(c, yr, px, y+h-8, {font:PIC.mono(22,400), color:PIC.slate, align:"center"}); }
+  c.strokeStyle=PIC.ball; c.lineWidth=4; c.lineJoin="round"; c.lineCap="round"; c.beginPath();
+  hist.forEach((p,i)=>{ const t=p.date.getTime(), far=i && t-hist[i-1].date.getTime()>182*864e5;
+    i && !far ? c.lineTo(X(t),Y(p.rank)) : c.moveTo(X(t),Y(p.rank)); });
+  c.stroke();
+  const top=hist.reduce((m,p)=>p.rank<m.rank?p:m, hist[0]);
+  c.beginPath(); c.arc(X(top.date.getTime()), Y(top.rank), 9, 0, 7); c.fillStyle=PIC.court; c.fill(); c.lineWidth=5; c.stroke();
+}
+
+/* ---- a records table, read off the page so it says exactly the same ---- */
+function picCell(td){
+  const c=td.cloneNode(true);
+  c.querySelectorAll(".recmark").forEach(x=>x.remove());
+  c.querySelectorAll(".recn").forEach(x=>{ x.textContent=` (${x.textContent})`; });
+  return c.textContent.replace(/\s+/g," ").trim();
+}
+function tablePicture(eyebrow, title, note, table){
+  const HF=PIC.mono(21), CF=PIC.sans(31), NF=PIC.mono(30), GAP=38, RH=60, CAP=1000;
+  const heads=[...table.querySelectorAll("thead th")].map(t=>t.textContent.trim());
+  const rows=[...table.querySelectorAll("tbody tr")].map(tr=>({lead:tr.classList.contains("rec1"), sub:tr.classList.contains("sub"),
+    cells:[...tr.children].map(td=>({t:picCell(td), num:/\bnum\b|\bmono\b|\brnd\b/.test(td.className), right:/\bnum\b/.test(td.className),
+      main:/\brv\b/.test(td.className), hi:/\bhi\b/.test(td.className), rk:/\brk\b/.test(td.className)}))}));
+  const right=heads.map((_,i)=>rows.some(r=>r.cells[i] && r.cells[i].right));
+  const w=heads.map((h,i)=>Math.max(picWidth(h.toUpperCase(),HF,1.5)+4, ...rows.map(r=>r.cells[i] && !r.sub ? Math.min(CAP, picWidth(r.cells[i].t, r.cells[i].num?NF:CF)) : 0)));
+  const need=w.reduce((a,b)=>a+b,0)+GAP*(w.length-1);
+  return picSheet({eyebrow, title, sub:note, titleSize:92, width:need+2*PIC.pad, height:52+rows.length*RH,
+    body:(c,x,top,inner)=>{
+      /* room to spare goes between the columns, the name keeping its own */
+      const extra=(inner-need)/Math.max(1,w.length-1), at=[]; let p=x;
+      w.forEach((n,i)=>{ at.push(p); p+=n+GAP+(heads[i]==="#"?0:heads[0]==="#"?extra*(w.length-1)/Math.max(1,w.length-2):extra); });
+      heads.forEach((h,i)=>picText(c, h.toUpperCase(), right[i]?at[i]+w[i]:at[i], top+28, {font:HF, color:PIC.slate, spacing:1.5, align:right[i]?"right":"left"}));
+      picLine(c, x, top+48, x+inner, top+48, PIC.rule2);
+      rows.forEach((r,j)=>{
+        const y=top+52+j*RH;
+        if(r.sub) picText(c, r.cells[0].t.toUpperCase(), x, y+42, {font:HF, color:PIC.slate, spacing:2, max:inner});
+        else r.cells.forEach((cell,i)=>picText(c, cell.t, right[i]?at[i]+w[i]:at[i], y+40,
+          {font:cell.num ? PIC.mono(30, r.lead&&cell.main?600:500) : CF, align:right[i]?"right":"left", max:w[i]+2,
+           color:cell.hi || r.lead&&(cell.main||cell.rk) ? PIC.ball : cell.rk ? PIC.slate : PIC.line}));
+        picLine(c, x, y+RH-2, x+inner, y+RH-2, PIC.rule);
+      });
+    }});
+}
+
+/* ---- a draw ---- */
+/* The rounds a main draw can start from in a picture: all of it, or the last
+   sixteen or eight, which is what fits a phone. */
+function drawCuts(shown){
+  if(shown[0].stage!=="Main") return [["Full draw",""]];
+  const first=Math.min(...shown.map(m=>DRAW_ORDER.indexOf(m.round)).filter(i=>i>=0));
+  const has=r=>shown.some(m=>m.round===r) && DRAW_ORDER.indexOf(r)>first;
+  return [["Full draw",""], ...(has("R16")?[["Last 16","R16"]]:[]), ...(has("QF")?[["Quarterfinals on","QF"]]:[])];
+}
+function drawPicture(event, season, shown, rr, from){
+  const d=buildDraw(shown), dbl=d.disc==="Doubles", c0=calFor(event, season);
+  let roots=d.roots, labels=d.labels;
+  const cut=from ? d.rounds.indexOf(from) : 0;
+  if(cut>0){
+    const trim=n=>({...n, col:n.col-cut, kids:n.col>cut && n.kids ? n.kids.map(trim) : null, match:n.col>cut?n.match:null});
+    roots=roots.filter(n=>n.col>cut).map(trim); labels=labels.slice(cut);
+  }
+  const H=54, NF=w=>PIC.sans(27,w), SF=PIC.mono(20), maxCol=labels.length-1;
+  const nameOf=n=>n.blank ? "" : n.bye ? "Bye" : String(n.raw).split("/").map(p=>canonName(p.trim())).join(" / ");
+  const tagOf=n=>n.bye||n.blank||!n.seed ? "" : n.seed;
+  /* a pair has two countries, so the room for them is measured */
+  const ctryOf=n=>n.bye||n.blank||!n.country ? 0 : 26+picWidth(n.country, SF);
+  const wide=labels.map((l,i)=>picWidth(l.toUpperCase(), PIC.mono(20), 1.5)+(i?18:76));
+  let y=0;
+  (function lay(list, top){ list.forEach((n,i)=>{
+    if(top && i) y+=36;
+    if(n.blank) wide[n.col]=Math.max(wide[n.col], dbl?360:250);        // a round still to be played keeps its room
+    wide[n.col]=Math.max(wide[n.col], Math.min(dbl?600:430, picWidth(nameOf(n), NF(n.kids?600:400)))
+      +(n.col===0 ? 60+ctryOf(n) : 14+(tagOf(n)?14+picWidth("["+n.seed+"]",SF):0))+26);
+    if(!n.kids){ y+=H; n.y=y; return; }
+    lay(n.kids,false); n.y=(n.kids[0].y+n.kids[1].y)/2;
+  }); })(roots, true);
+  const at=[0]; wide.forEach((w,i)=>at.push(at[i]+w));
+  const tall=y+34, groups=rr ? rrGroups(rr, d.disc) : [], gRows=groups.map(g=>rrStandings(g,d.disc));
+  const gTall=groups.length ? 84+Math.max(...gRows.map(g=>g.length))*50 : 0;
+  const what=d.stage==="Main" ? d.disc : d.disc+" qualifying";
+  const champ=d.finished && roots.length===1 && roots[0].col===maxCol ? idOf(roots[0].raw, d.disc) : null;
+  return picSheet({
+    eyebrow:what+(cut>0?` \u00b7 ${from==="R16"?"last 16":"quarterfinals"} on`:""), title:`${event} ${season}`, titleSize:104,
+    sub:c0 ? [postDate(c0.date), c0.country, SURFACE_NAME[c0.surface], mgrName(c0.manager)?"Manager: "+mgrName(c0.manager):""].filter(Boolean).join("  \u00b7  ") : "",
+    width:at[maxCol+1]+2*PIC.pad, height:48+tall+gTall,
+    body:(c,x,top,inner)=>{
+      const k=inner/at[maxCol+1], X=i=>x+at[i]*k, W=i=>wide[i]*k, y0=top+48;     // columns share any room to spare
+      labels.forEach((l,i)=>picText(c, l.toUpperCase(), X(i)+(i?12:60), top+26, {font:PIC.mono(20), color:PIC.slate, spacing:1.5}));
+      picLine(c, x, top+44, x+inner, top+44, PIC.rule2);
+      const paint=(n, root)=>{
+        const base=y0+n.y, own=!n.blank && !n.bye, win=champ && own && idOf(n.raw,d.disc)===champ;
+        const tail=n.col===0 ? ctryOf(n) : tagOf(n)?14+picWidth("["+n.seed+"]",SF):0, lx=X(n.col)+(n.col===0?60:12);
+        const nw=picText(c, nameOf(n), lx, base-13, {font:NF(n.kids?600:400), max:W(n.col)-(lx-X(n.col))-tail-10,
+          color:win?PIC.ball:n.bye?PIC.slate:PIC.line});
+        if(tagOf(n)){ if(n.col===0) picText(c, n.seed, X(0)+26, base-14, {font:SF, color:PIC.ball2, align:"center", max:52});
+          else picText(c, "["+n.seed+"]", lx+nw+12, base-14, {font:SF, color:PIC.ball2}); }
+        if(n.col===0 && n.country && !n.bye) picText(c, n.country, X(0)+W(0)-12, base-14, {font:SF, color:PIC.slate, align:"right"});
+        picLine(c, X(n.col), base-2, X(n.col)+W(n.col), base-2, root&&win?PIC.ball:PIC.rule2, root&&own?4:2);
+        if(!n.kids) return;
+        picLine(c, X(n.col), y0+n.kids[0].y-2, X(n.col), y0+n.kids[1].y, PIC.rule2);
+        const m=n.match;
+        if(m && (m.method==="dead match" || (!m.isBye && !isByeSide(m.loser) && !isByeSide(m.winner))))
+          picText(c, m.method==="dead match" ? "dead match" : evScore(m),
+            X(n.col)+12, base+21, {font:SF, color:PIC.slate});
+        n.kids.forEach(q=>paint(q,false));
+      };
+      roots.forEach(n=>paint(n,true));
+      if(groups.length){
+        const gap=36, gw=(inner+gap)/groups.length;
+        gRows.forEach((g,i)=>{
+          const gx=x+i*gw, gy=y0+tall+20;
+          picText(c, (groups.length>1?`Group ${i+1}`:"Round robin").toUpperCase(), gx, gy+30, {font:PIC.head(34,600)});
+          picLine(c, gx, gy+44, gx+gw-gap, gy+44, PIC.rule2);
+          g.forEach((r,j)=>{ const ry=gy+44+j*50;
+            picText(c, nameOf(r), gx, ry+35, {font:NF(400), max:gw-gap-90});
+            picText(c, `${r.w}\u2013${r.l}`, gx+gw-gap, ry+35, {font:PIC.mono(26), align:"right"});
+            picLine(c, gx, ry+48, gx+gw-gap, ry+48, PIC.rule); });
+        });
+      }
+    }});
+}
+
+/* ---- the button and the window it opens ---- */
+function picCss(){
+  if($("picCss")) return;
+  const st=document.createElement("style"); st.id="picCss";
+  st.textContent=`
+dialog.pic{width:min(720px,calc(100vw - 24px));max-width:none;max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--rule-strong);
+  background:var(--panel);color:var(--line)}
+dialog.pic[open]{display:flex;flex-direction:column}
+dialog.pic::backdrop{background:rgba(4,9,13,.78)}
+.picbar{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--rule-strong)}
+.picbar h4{flex:1;min-width:0;margin:0;font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:19px;text-transform:uppercase;
+  letter-spacing:.03em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.picsee{flex:1 1 auto;min-height:120px;overflow:auto;padding:14px 16px;background:var(--court);text-align:center}
+.picsee img{display:block;max-width:100%;height:auto;margin:0 auto;border:1px solid var(--rule-strong)}
+.picsee p{margin:40px 0;color:var(--slate)}
+.picfoot{padding:12px 16px 14px;border-top:1px solid var(--rule-strong)}
+.picacts{display:flex;flex-wrap:wrap;gap:8px}
+.picacts .btn{flex:1 1 120px;min-height:44px;text-align:center}
+.piccuts{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+.piccuts button[aria-pressed=true]{color:var(--ball);border-color:var(--ball)}
+.picfoot .hint{margin:9px 0 0}
+`;
+  document.head.appendChild(st);
+}
+const picName = parts => ["tennis-tipping", ...parts].join(" ").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
+  .replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"")+".png";
+
+/* o: title, file (name parts), make(cut), cuts [[label, value]], cut */
+function openPicture(o){
+  picCss();
+  const dlg=document.createElement("dialog"); dlg.className="pic"; dlg.setAttribute("aria-label", `Picture: ${o.title}`);
+  dlg.innerHTML=`<div class="picbar"><h4></h4><button type="button" class="btn sm">Close</button></div>
+    <div class="picsee" tabindex="0"></div><div class="picfoot"><div class="piccuts"></div><div class="picacts"></div><p class="hint" role="status"></p></div>`;
+  const see=dlg.querySelector(".picsee"), acts=dlg.querySelector(".picacts"), cuts=dlg.querySelector(".piccuts"), say=dlg.querySelector(".hint");
+  dlg.querySelector("h4").textContent=o.title;
+  const touch=matchMedia("(pointer:coarse)").matches;
+  const tip=touch ? "You can also press and hold the picture to save or copy it." : "Paste or upload the picture in your MTF post.";
+  let url="", turn=0;
+  const btn=(label, go)=>{ const b=document.createElement("button"); b.type="button"; b.className="btn"; b.textContent=label;
+    b.addEventListener("click",go); acts.appendChild(b); return b; };
+  const draw=async cut=>{
+    const mine=++turn;
+    see.innerHTML="<p>Drawing the picture\u2026</p>"; acts.innerHTML=""; say.textContent="";
+    [...cuts.children].forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.cut===cut)));
+    let blob=null;
+    try{
+      const cv=await picPaint(()=>o.make(cut));
+      blob=await new Promise(ok=>cv.toBlob(ok,"image/png"));
+    }catch(e){ console.error(e); }
+    if(mine!==turn || !dlg.isConnected) return;
+    if(!blob){ see.innerHTML="<p>The picture couldn\u2019t be drawn.</p>"; return; }
+    if(url) URL.revokeObjectURL(url);
+    url=URL.createObjectURL(blob);
+    const img=new Image(); img.alt=o.title; img.src=url; see.innerHTML=""; see.appendChild(img); see.scrollTop=0;
+    const file=picName(o.cuts && cut ? [...o.file, o.cutName ? o.cutName(cut) : cut==="R16"?"last 16":"quarterfinals"] : o.file);
+    say.textContent=tip;
+    let f=null; try{ f=new File([blob], file, {type:"image/png"}); }catch(e){}
+    if(f && navigator.canShare && navigator.canShare({files:[f]}))
+      btn("Share\u2026", ()=>navigator.share({files:[f]}).catch(e=>{ if(e.name!=="AbortError") say.textContent="Sharing didn\u2019t work here. Save the picture instead."; }));
+    btn("Save", ()=>{ const l=document.createElement("a"); l.href=url; l.download=file; dlg.appendChild(l); l.click(); l.remove(); });
+    if(window.ClipboardItem && navigator.clipboard && navigator.clipboard.write){
+      const b=btn("Copy picture", ()=>navigator.clipboard.write([new ClipboardItem({"image/png":blob})])
+        .then(()=>{ b.textContent="Copied"; }, ()=>{ b.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ b.textContent="Copy picture"; },1800)));
+    }
+  };
+  if(o.cuts && o.cuts.length>1) o.cuts.forEach(([label,v])=>{ const b=document.createElement("button"); b.type="button"; b.className="btn sm";
+    b.textContent=label; b.dataset.cut=v; b.addEventListener("click",()=>draw(v)); cuts.appendChild(b); });
+  else cuts.remove();
+  dlg.querySelector(".picbar .btn").addEventListener("click",()=>dlg.close());
+  dlg.addEventListener("click",e=>{ if(e.target===dlg) dlg.close(); });
+  dlg.addEventListener("close",()=>{ turn++; if(url) URL.revokeObjectURL(url); dlg.remove(); });
+  document.body.appendChild(dlg); dlg.showModal();
+  draw(o.cut||"");
+}
+/* whole: the figures need every season, so wait until they are all in */
+function pictureButton(what, label, cls, whole){
+  const b=document.createElement("button"); b.type="button"; b.className=cls===undefined?"btn sm":cls;
+  const say=label||"Share picture"; b.textContent=say; b.title="Make a picture of this to share";
+  b.addEventListener("click",()=>{
+    if(whole && !msAllLoaded()){ b.textContent="Still loading\u2026"; setTimeout(()=>{ b.textContent=say; },1800); return; }
+    openPicture(what());
+  });
+  return b;
 }
 
 /* ------------------------------------------------------------------
@@ -4437,8 +5555,9 @@ function renderTourney(mount){
   const all=tourneys(), disc=EVENT_UI.disc;
   /* an event name works as well as the page's own name */
   let t=all.get(EVENT_UI.tourney);
-  if(!t){ const c=CALENDAR.find(x=>x.event===EVENT_UI.tourney || x.name===EVENT_UI.tourney);
+  if(!t){ const f=eventFind(EVENT_UI.tourney,""), c=f.lost ? null : calFor(f.event,f.season);
     if(c) t=all.get(tourneyId(c)); }
+  const phone=EV_PHONE.matches;
 
   const back=document.createElement("button"); back.className="btn sm"; back.textContent="\u2190 Calendar";
   back.addEventListener("click",()=>{ const b=document.querySelector('#nav button[data-view="calendar"]'); if(b) b.click(); });
@@ -4472,26 +5591,19 @@ function renderTourney(mount){
   const surf=[...new Set(t.rows.map(r=>r.cal.surface))].filter(Boolean).map(x=>SURFACE_NAME[x]||x);
   const nMgr=mgrNames(held.map(r=>r.cal)).length;
   const sub=document.createElement("p"); sub.className="lede"; sub.style.margin="0 0 14px";
-  sub.textContent=[team?"Team event":t.ch?"Challenger":"Tour event",
+  sub.textContent=[eventKind(held[0].cal)[0],
     `held ${held.length===1?"once":held.length+" times"}, ${seasons.length>1?seasons[0]+"\u2013"+seasons[seasons.length-1]:seasons[0]}`,
     surf.join(", "), `${nMgr} manager${nMgr===1?"":"s"}`,
     t.id==="Canada"?"in Montreal and Toronto":""].filter(Boolean).join(" \u00b7 ");
   mount.appendChild(sub);
 
-  const bar2=document.createElement("div"); bar2.style.cssText="float:right;display:flex;gap:8px";
-  const link=document.createElement("button"); link.className="btn sm";
-  link.textContent="Copy link";
-  bar2.append(mtfButton(()=>mtfTourney(t, disc)), link);
-  link.addEventListener("click",()=>{
-    navigator.clipboard?.writeText(location.origin+location.pathname+`#tournament/${enc(t.id)}${disc==="Doubles"?"/Doubles":""}`);
-    link.textContent="Copied"; setTimeout(()=>link.textContent="Copy link",1500);
-  });
+  const top2=rkEl("div","rectop evtop"), bar2=rkEl("div","ttools");
+  bar2.append(evLinkButton(()=>`tournament/${enc(t.id)}${disc==="Doubles"?"/Doubles":""}`), mtfButton(()=>mtfTourney(t, disc)));
 
   const section=(title)=>{ const x=document.createElement("h3"); x.className="sec"; x.textContent=title; mount.appendChild(x); };
   const hint=text=>{ const x=document.createElement("p"); x.className="hint"; x.textContent=text; mount.appendChild(x); };
   const yearLink=(r,label)=>{ const b=document.createElement("button"); b.className="linkish"; b.textContent=label||r.season;
-    b.addEventListener("click",()=>{ showEvent(r.event, r.season);
-      if(disc==="Doubles"){ EVENT_UI.disc="Doubles"; renderEvent(); } }); return b; };
+    b.addEventListener("click",()=>showEvent(r.event, r.season, disc)); return b; };
   const yearLinks=list=>{ const s=document.createElement("span");
     list.slice().sort((a,b)=>a.season.localeCompare(b.season)).forEach((r,i)=>{
       if(i) s.appendChild(document.createTextNode(", ")); s.appendChild(yearLink(r)); }); return s; };
@@ -4530,7 +5642,8 @@ function renderTourney(mount){
     b.addEventListener("click",()=>{ EVENT_UI.disc=d;
       setHash(`tournament/${enc(t.id)}${d==="Doubles"?"/Doubles":""}`); renderEvent(); });
     nav.appendChild(b); });
-  mount.appendChild(bar2); mount.appendChild(nav);
+  top2.append(nav, bar2); mount.appendChild(top2);
+  if(LOADING || OLDER){ rkNote(mount,"Loading the older seasons\u2026"); return; }
 
   const st=tourneyStats(t, disc), dbl=disc==="Doubles";
   if(!st.ms.length){
@@ -4560,26 +5673,31 @@ function renderTourney(mount){
       cards.push(["Lowest-ranked champion", "#"+rankNum(m.winnerRank), `${canonName(m.winner)}, ${m.season}`]); }
   }
   cards.push(["Matches", st.ms.length.toLocaleString(), `${TOURNEY_RR.test(t.id)?"with the round robin":"main draw"}, ${st.finals.size} of ${t.rows.filter(r=>(r.cal.date||"")<=today).length} finals on the site`]);
-  const grid=document.createElement("div"); grid.className="statgrid"; grid.style.clear="both";
+  const grid=document.createElement("div"); grid.className="statgrid";
   cards.forEach(([k,v,note])=>{ const c=document.createElement("div"); c.className="stat";
     c.innerHTML=`<span class="k">${esc(k)}</span><span class="v" style="font-size:20px;line-height:1.25;overflow-wrap:anywhere">${esc(v)}</span>
       <span class="note">${esc(note)}</span>`; grid.appendChild(c); });
   mount.appendChild(grid);
 
   section("Champions");
-  const fin=r=>st.finals.get(r.event+"|"+r.season);
-  mount.appendChild(tableOf([
-    {k:"y",h:"Season",render:r=>yearLink(r)},
-    ...(multi ? [{k:"e",h:"Event",render:r=>esc(r.cal.name.replace(/ \d+$/,""))}] : []),
-    {k:"s",h:"Surface",render:r=>r.cal.surface?`<span class="surf ${esc(r.cal.surface)}">${esc(r.cal.surface)}</span>`:""},
-    {k:"w",h:"Champion"+(dbl?"s":""),render:r=>fin(r)?nameLinks(fin(r).winner,disc)
-      :`<span class="dim">${(r.cal.date||"")>today?"not played yet":"not on the site"}</span>`},
-    ...(dbl ? [] : [{k:"rk",h:"Ranked",cls:"num",render:r=>fin(r)&&rankNum(fin(r).winnerRank)?"#"+rankNum(fin(r).winnerRank):"\u2014"}]),
-    {k:"l",h:"Beat",render:r=>{ if(!fin(r)) return "\u2014"; const x=nameLinks(fin(r).loser,disc); x.className="dim"; return x; }},
-    {k:"sc",h:"Final",cls:"mono",render:r=>fin(r)?`${fin(r).winnerScore}\u2013${fin(r).loserScore}`:"\u2014"},
-    {k:"m",h:"Manager",render:r=>{ if(!r.cal.manager) return "\u2014"; const b=document.createElement("button"); b.className="linkish";
-      b.textContent=mgrName(r.cal.manager); b.addEventListener("click",()=>showManager(b.textContent)); return b; }}
-  ], t.rows));
+  const fin=r=>st.finals.get(r.event+"|"+r.season), score=r=>fin(r)?evScore(fin(r)):"", none=r=>(r.cal.date||"")>today?"not played yet":"not on the site";
+  const mgr=r=>{ const n=mgrName(r.cal.manager); return n ? evBtn(n, ()=>showManager(n)) : "\u2014"; }, rk=r=>fin(r)&&rankNum(fin(r).winnerRank)?"#"+rankNum(fin(r).winnerRank):"", place=r=>multi?r.cal.name.replace(/ \d+$/,""):"";
+  const cols=[
+    {k:"y",h:"Season",render:r=>yearLink(r),csv:r=>r.season},
+    ...(multi ? [{k:"e",h:"Event",render:r=>esc(place(r)),csv:place}] : []),
+    {k:"s",h:"Surface",render:r=>r.cal.surface?`<span class="surf ${esc(r.cal.surface)}">${esc(r.cal.surface)}</span>`:"",csv:r=>r.cal.surface||""},
+    {k:"w",h:"Champion"+(dbl?"s":""),render:r=>fin(r)?nameLinks(fin(r).winner,disc):`<span class="dim">${none(r)}</span>`,csv:r=>fin(r)?sideOf(fin(r),"winner"):none(r)},
+    ...(dbl ? [] : [{k:"rk",h:"Ranked",cls:"num",render:r=>rk(r)||"\u2014",csv:rk}]),
+    {k:"l",h:"Beat",render:r=>{ if(!fin(r)) return "\u2014"; const x=nameLinks(fin(r).loser,disc); x.className="dim"; return x; },csv:r=>fin(r)?sideOf(fin(r),"loser"):""},
+    {k:"sc",h:"Final",cls:"mono",render:r=>esc(score(r)||"\u2014"),csv:score},
+    {k:"m",h:"Manager",render:mgr,csv:r=>mgrName(r.cal.manager)}];
+  /* on a phone the rest goes on a second line under the champion */
+  const narrow=[cols[0], {k:"w",h:"Champion"+(dbl?"s":""),render:r=>{ const w=rkEl("span",""), u=rkEl("span","ty2"); if(fin(r)){ w.append(nameLinks(fin(r).winner,disc)); if(rk(r) && !dbl) w.append(rkEl("span","dim"," "+rk(r))); const x=nameLinks(fin(r).loser,disc); u.append("beat ", x, score(r)?" "+score(r):""); } else w.append(rkEl("span","dim",none(r)));
+    const n=mgrName(r.cal.manager), more=[place(r)].filter(Boolean).join(""); if(more) u.append((u.childNodes.length?" \u00b7 ":"")+more); if(n) u.append((u.childNodes.length?" \u00b7 ":"")+"run by ", mgr(r)); w.append(u); return w; }}];
+  mount.appendChild(tableOf(phone?narrow:cols, t.rows));
+  const file=recSlug(`${t.id} ${disc} champions`);
+  bar2.append(pictureButton(()=>{ const l=t.rows.filter(fin); return {title:`${t.id}, ${disc.toLowerCase()} champions`, file:[t.id,disc,"champions"], make:()=>tablePicture(`${t.id} \u00b7 ${disc.toLowerCase()}`, "Champions", `${l.length} finals, ${l[l.length-1].season}\u2013${l[0].season}`, tableOf(cols.filter(c=>c.k!=="s"), l).querySelector("table"))}; }),
+    evBtn("Download CSV", ()=>downloadCsv(cols, t.rows, file+".csv"), "btn sm"));
 
   const who=(h,asTeam)=>({k:"n",h,render:r=>{
     if(asTeam) return nameLinks(r.name,"Doubles");
@@ -4606,7 +5724,7 @@ function renderTourney(mount){
   mount.appendChild(tableOf([who("Player",false),
     {k:"p",h:"Played",cls:"num",render:r=>String(r.editions.size)},
     {k:"w",h:"W\u2013L",cls:"mono",render:r=>`${r.w}\u2013${r.l}`},
-    {k:"pc",h:"Win rate",cls:"num",render:r=>Math.round(r.w/(r.w+r.l)*100)+"%"},
+    ...(phone ? [] : [{k:"pc",h:"Win rate",cls:"num",render:r=>Math.round(r.w/(r.w+r.l)*100)+"%"}]),
     {k:"t",h:"Titles",cls:"num",render:r=>String(r.titles.length)},
     {k:"b",h:"Best result",render:r=>r.best===-1?'<span style="color:var(--ball)">Champion</span>'
       :esc({F:"Final",SF:"Semifinal",QF:"Quarterfinal"}[r.bestRound]||r.bestRound)}],
@@ -4617,11 +5735,13 @@ function renderTourney(mount){
     const at=m=>`${m.season} ${m.stage==="Main"?m.round:"RR"}`;
     mount.appendChild(tableOf([who(dbl?"Team":"Player",dbl),
       {k:"r",h:"Wins in a row",cls:"num",render:r=>String(r.n)},
-      {k:"a",h:"From",cls:"mono",render:r=>esc(at(r.from))},{k:"z",h:"To",cls:"mono",render:r=>esc(at(r.to))},
-      {k:"e",h:"Ended by",render:r=>{
-        if(r.gap) return `<span class="dim">${esc(r.gap.season)} isn\u2019t on the site</span>`;
-        if(!r.end) return '<span style="color:var(--ball)">hasn\u2019t lost here since</span>';
-        const x=nameLinks(r.end.winner,disc); x.appendChild(document.createTextNode(` (${at(r.end)})`)); return x; }}],
+      ...(phone ? [] : [{k:"a",h:"From",cls:"mono",render:r=>esc(at(r.from))},{k:"z",h:"To",cls:"mono",render:r=>esc(at(r.to))}]),
+      {k:"e",h:phone?"When, and who ended it":"Ended by",render:r=>{
+        const x=rkEl("span",""), y=phone ? rkEl("span","ty2") : x; if(phone) x.append(`${at(r.from)} \u2013 ${at(r.to)}`, y);
+        if(r.gap) y.append(rkEl("span","dim",`${r.gap.season} isn\u2019t on the site`));
+        else if(!r.end){ const z=rkEl("span","","hasn\u2019t lost here since"); z.style.color="var(--ball)"; y.append(z); }
+        else y.append(nameLinks(r.end.winner,disc), ` (${at(r.end)})`);
+        return x; }}],
       st.runs.slice(0,10)));
     hint("Main-draw wins in a row at this tournament. Seasons missed in between don\u2019t end a run.");
   }
@@ -4677,68 +5797,197 @@ function eventYears(mount, event, season){
 /* ------------------------------------------------------------------
    MANAGERS
    ------------------------------------------------------------------ */
-function managerRows(season){
+/* What kind of tournament it is, for counting what somebody has run. Team
+   events and exhibitions are neither ATP nor Challenger, as on the Matches page. */
+function runKind(c){
+  const e=c.event||c.name;
+  if(allOnly(e)) return "team";
+  if(c.challenger) return "ch";
+  return REC_SLAMS[e] ? "slam" : recMastersName(e, c.season) ? "masters" : "atp";
+}
+/* the tournament somebody has run most; level, the bigger one, then the later */
+function ranMost(runs){
   const by=new Map();
+  runs.forEach(c=>{ const id=tourneyId(c), w=by.get(id)||{id, n:0, worth:0, last:""};
+    w.n++; w.worth=Math.max(w.worth, eventWorth(c.event||c.name, c.season)); if((c.date||"")>w.last) w.last=c.date; by.set(id,w); });
+  return [...by.values()].sort((a,b)=>b.n-a.n || b.worth-a.worth || b.last.localeCompare(a.last))[0];
+}
+/* manager awards by person: Manager of the Year and the like, and those won by
+   a tournament they ran */
+function managerAwards(){
+  const by=new Map(), add=(who,x)=>{ const k=keyOf(who); if(!by.has(k)) by.set(k,[]); by.get(k).push(x); };
+  AWARDS.forEach(s=>s.awards.forEach(a=>{
+    const award=a.title||a.award;
+    if(a.type==="manager") a.winners.forEach(w=>add(w,{season:s.season, award, note:""}));
+    else if(a.type==="event") awardEventManagers(a, s.season).forEach(e=>
+      new Set(e.managers.map(keyOf)).forEach(k=>add(k,{season:s.season, award, note:e.event})));
+  }));
+  return by;
+}
+function managerRows(season){
+  const by=new Map(), awards=managerAwards();
   CALENDAR.filter(c=>season ? c.season===season : !toCome(c)).forEach(c=>{
-    if(!c.manager) return;                       // cancelled events have nobody
+    if(!c.manager) return;                       // nobody on record
     const k=keyOf(c.manager);
-    if(!by.has(k)) by.set(k,{manager:mgrName(c.manager), events:0, challengers:0,
-      surfaces:new Set(), majors:0, seasons:new Set(), list:[]});
+    if(!by.has(k)) by.set(k,{k, manager:mgrName(c.manager), runs:[], seasons:new Set(), slam:0, masters:0, atp:0, ch:0, team:0});
     const e=by.get(k);
-    e.events++;
-    if(c.challenger) e.challengers++;
-    if((c.draw||[])[0]>=128) e.majors++;
-    e.surfaces.add(c.surface); e.seasons.add(c.season); e.list.push(c.name);
+    e[runKind(c)]++; e.seasons.add(c.season); e.runs.push(c);
   });
   /* A flat count only measures how long somebody has been around. Seasons
      active and the span say whether 40 events was a long steady run or one
      very heavy year. */
   return [...by.values()].map(e=>{
-    const yrs=[...e.seasons].sort();
+    const yrs=[...e.seasons].sort(), most=ranMost(e.runs), won=(awards.get(e.k)||[]).filter(x=>!season || x.season===season);
+    e.runs.sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+    const last=e.runs[e.runs.length-1];
     return {...e,
-      seasons:yrs.length,
+      events:e.runs.length, seasons:yrs.length,
       span: yrs.length>1 ? `${yrs[0]}\u2013${yrs[yrs.length-1]}` : yrs[0],
       first: yrs[0], last: yrs[yrs.length-1],
-      perSeason: Math.round(e.events/yrs.length*10)/10,
-      surfaces:[...e.surfaces].filter(Boolean).sort().join(" "),
-      run:e.list.slice(0,4).join(", ")+(e.list.length>4?"\u2026":"")};
+      perSeason: Math.round(e.runs.length/yrs.length*10)/10,
+      awards:won.length, awardList:won.map(x=>`${season?"":x.season+" "}${x.award}${x.note?` (${x.note})`:""}`),
+      most:most && most.n>1 ? most : null, mostN:most && most.n>1 ? most.n : 0,
+      lastRun:last, lastOn:last.date||""};
   }).sort((a,b)=>b.events-a.events || a.manager.localeCompare(b.manager));
 }
 
 /* ==================================================================
    HEAD TO HEAD
+   Two players, one player against everyone, or a whole draw. In doubles
+   either side can be a player, whoever their partners were, or a team.
+   Nothing picked shows the busiest rivalries between people still playing.
    ================================================================== */
-const H2H_UI = {a:"", b:"", disc:"Singles", sub:"pair", drawText:"", rows:null};
+const H2H_UI = {a:"", b:"", disc:"Singles", sub:"pair", drawText:"", drawName:"", rows:null, played:false,
+  vs:"players", min:0, sort:{k:"n",dir:-1}, all:false};
 
 const sideOf = (m, which) => m.disc==="Doubles" ? canonTeam(m[which]) : canonName(m[which]);
 const idOf   = (name, disc) => disc==="Doubles" ? teamKeyOf(name) : keyOf(name);
+const isPair = name => String(name).includes("/");
 
-function h2hMatches(a, b, disc){
-  const ka=idOf(a,disc), kb=idOf(b,disc);
-  /* in the order they were played, so the last one is the latest meeting */
-  return inOrder(MATCHES.filter(m=>{
-    if(m.disc!==disc || m.isBye) return false;
-    const w=idOf(m.winner,disc), l=idOf(m.loser,disc);
-    return (w===ka&&l===kb) || (w===kb&&l===ka);
-  }));
+/* Every match with the players and the team on each side worked out once, in
+   playing order, and everyone who has played with how often. Kept until the
+   data changes, as the Records page's figures are. */
+let H2H_IX=null;
+function h2hIndex(disc){
+  const key=[MATCHES.length, REG.size, ALIAS.size, CALENDAR.length].join("|");
+  if(!H2H_IX || H2H_IX.key!==key) H2H_IX={key};
+  return H2H_IX[disc] || (H2H_IX[disc]=h2hIndexNow(disc));
 }
-
-function h2hSummary(a, b, disc){
-  const ms=h2hMatches(a,b,disc);
-  const ka=idOf(a,disc);
-  let aw=0, bw=0;
-  ms.forEach(m=>{ if(idOf(m.winner,disc)===ka) aw++; else bw++; });
-  return {matches:ms, aw, bw};
-}
-
-/* Everyone who has played, for the pickers. */
-function allSides(disc){
-  const set=new Map();
-  MATCHES.forEach(m=>{
-    if(m.disc!==disc || m.isBye) return;
-    ["winner","loser"].forEach(w=>{ const n=sideOf(m,w); set.set(idOf(n,disc), n); });
+function h2hIndexNow(disc){
+  const dbl=disc==="Doubles", who=new Map();
+  const note=(key,name,pair)=>{ let e=who.get(key); if(!e) who.set(key, e={key, name:pair?canonTeam(name):canonName(name), low:"", n:0, pair}); e.n++; };
+  const list=inOrder(MATCHES.filter(m=>m.disc===disc && !m.isBye)).map(m=>{
+    const side=raw=>{
+      if(!dbl){ const k=keyOf(raw); note(k,raw,false); return [k,[k]]; }
+      const ps=String(raw).split("/").map(p=>p.trim()).filter(p=>p && !isByeName(p)), t=teamKeyOf(raw);
+      note(t,raw,true); ps.forEach(p=>note(keyOf(p),p,false));
+      return [t, ps.map(p=>keyOf(p))]; };
+    const [w,W]=side(m.winner), [l,L]=side(m.loser);
+    return {m,w,l,W,L};
   });
-  return [...set.values()].sort((x,y)=>x.toLowerCase().localeCompare(y.toLowerCase()));
+  who.forEach(e=>{ e.low=e.name.toLowerCase(); });
+  return {list, who};
+}
+/* whether a side of a match is this player, or this team */
+function h2hIs(name, disc){
+  const pair=disc==="Doubles" && isPair(name), k=pair ? teamKeyOf(name) : keyOf(name);
+  return pair ? (e,won)=>(won?e.w:e.l)===k : (e,won)=>(won?e.W:e.L).includes(k);
+}
+const h2hWho = (name, disc) => h2hIndex(disc).who.get(disc==="Doubles" && isPair(name) ? teamKeyOf(name) : keyOf(name));
+
+/* Their meetings in the order they were played, so the last one is the latest. */
+function h2hSummary(a, b, disc){
+  const A=h2hIs(a,disc), B=h2hIs(b,disc), ms=[];
+  let aw=0, bw=0;
+  h2hIndex(disc).list.forEach(e=>{
+    if(A(e,true) && B(e,false)){ aw++; ms.push({m:e.m, won:true}); }
+    else if(B(e,true) && A(e,false)){ bw++; ms.push({m:e.m, won:false}); }
+  });
+  return {meets:ms, matches:ms.map(x=>x.m), aw, bw};
+}
+/* two doubles players on the same side */
+function h2hTogether(a, b){
+  if(isPair(a) || isPair(b)) return [];
+  const A=h2hIs(a,"Doubles"), B=h2hIs(b,"Doubles"), out=[];
+  h2hIndex("Doubles").list.forEach(e=>{ if(A(e,true)&&B(e,true)) out.push({m:e.m, won:true}); else if(A(e,false)&&B(e,false)) out.push({m:e.m, won:false}); });
+  return out;
+}
+
+/* the address of what is on show */
+function h2hHash(){
+  const u=H2H_UI; if(u.sub==="draw") return "h2h/draw";
+  if(!u.a) return "h2h";
+  const dbl=u.disc==="Doubles" && !isPair(u.a) && !isPair(u.b);
+  return `h2h/${enc(u.a)}${u.b?"/"+enc(u.b):dbl?"/":""}${dbl?"/Doubles":""}`;
+}
+function h2hGo(to){
+  if(("a" in to && to.a!==H2H_UI.a) || ("disc" in to && to.disc!==H2H_UI.disc)) Object.assign(H2H_UI, {min:0, all:false, sort:{k:"n",dir:-1}});
+  Object.assign(H2H_UI, {sub:"pair"}, to);
+  if(!H2H_UI.a && H2H_UI.b){ H2H_UI.a=H2H_UI.b; H2H_UI.b=""; }
+  setHash(h2hHash()); renderH2H();
+}
+/* from another page */
+function openH2H(a, b, disc){
+  const h={a, b:b||"", disc, sub:"pair", min:0, all:false, sort:{k:"n",dir:-1}};
+  Object.assign(H2H_UI, h); setHash(h2hHash()); openView("h2h");
+}
+
+function h2hCss(){
+  if($("h2hCss")) return;
+  const st=document.createElement("style"); st.id="h2hCss";
+  st.textContent=`
+#v-h2h{--two:var(--ball2)}
+.h2hpick{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:end;margin:0 0 18px}
+.h2hpick .field{margin:0;position:relative;min-width:0}
+.h2hpick input{width:100%;height:42px;padding:0 11px;background:var(--court);color:var(--line);border:1px solid var(--rule-strong);
+  border-radius:0;font:inherit;font-size:16px;appearance:none;-webkit-appearance:none}
+.h2hpick input::placeholder{color:var(--slate)}
+.h2hpick input:focus{outline:none;border-color:var(--ball)}
+.h2hpick input::-webkit-search-cancel-button{filter:invert(1) grayscale(1);opacity:.6}
+.h2hpick .v{padding-bottom:11px;color:var(--slate);font-size:13px}
+.h2hpick .qsList{left:0;right:auto;width:min(340px,calc(100vw - 44px));max-width:none}
+.h2hhead{display:grid;grid-template-columns:1fr auto 1fr;gap:6px 22px;align-items:center;background:var(--panel);border:1px solid var(--rule);
+  padding:18px 20px 16px}
+.h2hhead .nm{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:27px;line-height:1.12;min-width:0;overflow-wrap:anywhere}
+.h2hhead .nm small{display:block;margin-top:5px;font-family:"IBM Plex Mono",monospace;font-weight:400;font-size:11px;color:var(--slate)}
+.h2hhead .nm:first-child{text-align:right}
+.h2hhead .sc{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:54px;line-height:1;white-space:nowrap;font-variant-numeric:tabular-nums}
+.h2hhead .sc i{font-style:normal;color:var(--slate);font-weight:500;padding:0 5px}
+.h2hhead .sc b{font-weight:700}
+.h2hhead .sc .a.up{color:var(--ball)} .h2hhead .sc .b.up{color:var(--two)}
+.h2hstrip{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:center;gap:3px;margin-top:8px}
+.h2hstrip span{width:13px;height:13px;background:var(--ball)}
+.h2hstrip span.b{background:var(--two)}
+.h2hsay{margin:12px 0 4px;font-size:14px;line-height:1.55;max-width:80ch}
+.h2htools{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 6px}
+.h2hgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:0 34px;align-items:start}
+.h2hcmp{width:100%;border-collapse:collapse;font-size:13.5px}
+.h2hcmp td{padding:7px 0;border-bottom:1px solid var(--rule);text-align:center;color:var(--slate);white-space:normal}
+.h2hcmp td.a,.h2hcmp td.b{width:30%;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;color:var(--line)}
+.h2hcmp td.a{text-align:right} .h2hcmp td.b{text-align:left}
+.h2hcmp td.a.up{color:var(--ball);font-weight:600} .h2hcmp td.b.up{color:var(--two);font-weight:600}
+.h2hw{display:inline-block;width:8px;height:8px;margin-right:8px;background:var(--ball)}
+.h2hw.b{background:var(--two)}
+#v-h2h tr.sub td{padding-top:16px;font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--slate)}
+.h2hbar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-end;justify-content:space-between;margin:14px 0 8px}
+.h2hbar .field{margin:0}
+.h2hmiss{margin:10px 0 0;font-size:13px}
+.h2hmiss ul{margin:6px 0 0;padding-left:18px;font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--slate)}
+@media(max-width:700px){
+  .h2hpick{gap:8px} .h2hpick .v{padding-bottom:13px}
+  .h2hpick .field+.v+.field .qsList{left:auto;right:0}
+  .h2hhead{gap:4px 12px;padding:14px 12px 12px}
+  .h2hhead .nm{font-size:20px} .h2hhead .nm.pair{font-size:16px}
+  .h2hstrip{gap:2px} .h2hstrip span{width:10px;height:10px}
+  #v-h2h .fit table{font-size:13px} .h2hhead .sc{font-size:42px} .h2hhead .sc i{padding:0 2px}
+  #v-h2h .fit td,#v-h2h .fit th{padding-left:0;padding-right:11px}
+  #v-h2h .fit td:last-child,#v-h2h .fit th:last-child{padding-right:0}
+  #v-h2h .fit td{white-space:normal;vertical-align:top;line-height:1.4}
+  #v-h2h .fit td.num,#v-h2h .fit td.mono{white-space:nowrap}
+  #v-h2h .fit .wide{display:none}
+}
+`;
+  document.head.appendChild(st);
 }
 
 function renderH2H(){
@@ -4746,132 +5995,402 @@ function renderH2H(){
   const mount=$("h2hMount"); if(!mount) return;
   mount.innerHTML="";
   if(!MATCHES.length){
-    mount.innerHTML=`<div class="empty"><strong>No matches yet</strong>Head to head needs some results first.</div>`;
+    mount.innerHTML=`<div class="empty"><strong>${LOADING?"Loading\u2026":"No matches yet"}</strong>Head to head needs some results first.</div>`;
     return;
   }
-  const nav=document.createElement("div"); nav.className="subnav";
-  [["pair","Two players"],["draw","Paste a draw"]].forEach(([k,label])=>{
-    const b=document.createElement("button"); b.textContent=label;
-    b.setAttribute("aria-pressed", String(H2H_UI.sub===k));
-    b.addEventListener("click",()=>{H2H_UI.sub=k; renderH2H();});
+  h2hCss();
+  const u=H2H_UI, nav=document.createElement("div"); nav.className="subnav"; nav.style.marginTop="0";
+  [["Singles",()=>u.sub==="pair"&&u.disc==="Singles"],["Doubles",()=>u.sub==="pair"&&u.disc==="Doubles"],["Paste a draw",()=>u.sub==="draw"]].forEach(([label,on])=>{
+    const b=document.createElement("button"); b.type="button"; b.textContent=label; b.setAttribute("aria-pressed", String(on()));
+    b.addEventListener("click",()=>{ if(label==="Paste a draw") return h2hGo({sub:"draw"});
+      /* the same names, where they are in the other game too */
+      const keep=n=>n && (u.disc===label || h2hWho(n,label)) && !(label==="Singles" && isPair(n)) ? n : "";
+      h2hGo({disc:label, a:keep(u.a), b:keep(u.b)}); });
     nav.appendChild(b);
   });
   mount.appendChild(nav);
-  if(H2H_UI.sub==="pair") renderH2HPair(mount); else renderH2HDraw(mount);
+  if(u.sub==="draw") renderH2HDraw(mount); else renderH2HPair(mount);
+  if(EDIT || location.hash.slice(1).split("/")[0]!=="h2h") return;
+  const h="#"+h2hHash(); if(location.hash!==h) history.replaceState(history.state, "", h);      // no extra step for the back button
 }
+
+/* A name box with a short list under it, players and teams by how much they've played. */
+function h2hBox(label, value, take){
+  const i=document.createElement("input"), list=document.createElement("div"); i.type="search"; i.value=value; i.autocomplete="off"; i.spellcheck=false;
+  i.placeholder=H2H_UI.disc==="Doubles" ? "Player or team\u2026" : "Player\u2026";
+  list.className="qsList"; list.hidden=true;
+  const f=field(label, i); f.appendChild(list); f.querySelector("label").htmlFor=i.id="h2h"+label.replace(/\W/g,"");
+  let picks=[], at=0, done=false;
+  const close=()=>{ list.hidden=true; picks=[]; };
+  const give=v=>{ if(done || v===value) return; done=true; close(); take(v); };
+  const draw=()=>{
+    list.innerHTML="";
+    picks.forEach((p,n)=>{ const b=document.createElement("button"); b.type="button"; b.className=n===at?"on":"";
+      b.innerHTML=`<span>${esc(p.name.replace("/"," / "))}</span><span class="n">${p.n.toLocaleString()}</span>`;
+      b.addEventListener("mousedown",e=>{ e.preventDefault(); i.value=p.name; give(p.name); if(!done) close(); });
+      list.appendChild(b); });
+    list.hidden=!picks.length;
+  };
+  i.addEventListener("input",()=>{ const q=i.value.trim().toLowerCase().replace(/\s*\/\s*/g,"/"); if(!q) return close();
+    picks=h2hFind(q, H2H_UI.disc); at=0; draw(); });
+  i.addEventListener("keydown",e=>{
+    if(e.key==="Escape"){ i.value=value; close(); return; }
+    if(e.key==="Enter"){ if(picks.length) i.value=picks[at].name; give(i.value.trim()); e.preventDefault(); return; }
+    if(!picks.length) return;
+    if(e.key==="ArrowDown") at=(at+1)%picks.length; else if(e.key==="ArrowUp") at=(at+picks.length-1)%picks.length; else return;
+    draw(); e.preventDefault(); });
+  i.addEventListener("focus",()=>i.select());
+  /* leaving the box takes what was typed; the wait lets a click elsewhere land first */
+  i.addEventListener("blur",()=>setTimeout(()=>{ close(); if(i.isConnected) give(i.value.trim()); },150));
+  i.addEventListener("search",()=>{ if(!i.value) give(""); });
+  return f;
+}
+function h2hFind(q, disc){
+  const flat=q.replace(/[^a-z0-9]/g,""), out=[];
+  h2hIndex(disc).who.forEach(e=>{ if(e.low.includes(q) || (flat && !isPair(q) && !e.pair && e.low.replace(/[^a-z0-9]/g,"").includes(flat))) out.push(e); });
+  return out.sort((a,b)=>(b.low===q)-(a.low===q) || a.pair-b.pair || b.low.startsWith(q)-a.low.startsWith(q) || b.n-a.n).slice(0,8);
+}
+/* names a slip or two away from what was typed */
+function h2hNear(text, disc){
+  const q=text.toLowerCase(), max=q.length<5?1:2, out=[];
+  if(isPair(q)) return q.split("/").flatMap(p=>h2hFind(p.trim(),disc).filter(e=>e.pair).slice(0,3)).slice(0,5);
+  const gap=(a,b)=>{ if(Math.abs(a.length-b.length)>max) return 9; let p=[...Array(b.length+1).keys()];
+    for(let i=1;i<=a.length;i++){ const c=[i]; for(let j=1;j<=b.length;j++) c.push(Math.min(p[j]+1, c[j-1]+1, p[j-1]+(a[i-1]!==b[j-1]?1:0))); p=c; } return p[b.length]; };
+  h2hIndex(disc).who.forEach(e=>{ if(e.pair) return; const g=e.low.includes(q) ? 0 : gap(q,e.low); if(g<=max) out.push({e,g}); });
+  return out.sort((x,y)=>x.g-y.g || y.e.n-x.e.n).slice(0,5).map(x=>x.e);
+}
+
+const h2hName = n => String(n).replace(/\s*\/\s*/g," / ");
+const h2hAt = m => `${m.event} ${m.season}`;
+/* "20–6", or nothing where no score was kept */
+const h2hScore = m => (m.winnerScore||m.loserScore) ? `${m.winnerScore}\u2013${m.loserScore}` : "";
+const h2hSRs = m => (m.winnerSC||m.loserSC) ? `${m.winnerSC}\u2013${m.loserSC}` : "";
+const h2hEvent = m => { const w=document.createElement("span"), b=document.createElement("button"); b.className="linkish"; b.textContent=m.event;
+  b.addEventListener("click",()=>showEvent(m.event,m.season)); w.append(b, " "+m.season); return w; };
 
 function renderH2HPair(mount){
-  const names=allSides(H2H_UI.disc);
-  const dl=document.createElement("datalist"); dl.id="h2hNames";
-  names.forEach(n=>{const o=document.createElement("option"); o.value=n; dl.appendChild(o);});
-  mount.appendChild(dl);
+  const u=H2H_UI, disc=u.disc, pick=document.createElement("div"); pick.className="h2hpick";
+  const v=document.createElement("div"); v.className="v"; v.textContent="v";
+  pick.append(h2hBox("First", u.a, a=>h2hGo({a})), v, h2hBox("Second", u.b, b=>h2hGo({b})));
+  mount.appendChild(pick);
+  if(!u.a) return h2hStart(mount);
 
-  const bar=document.createElement("div"); bar.className="controls";
-  bar.appendChild(field("Discipline", selectOf([["Singles","Singles"],["Doubles","Doubles"]],
-    H2H_UI.disc, v=>{H2H_UI.disc=v; H2H_UI.a=""; H2H_UI.b=""; renderH2H();}), "xs"));
-  const mk=(val,ph,set)=>{
-    const i=document.createElement("input"); i.type="text"; i.value=val; i.placeholder=ph;
-    i.setAttribute("list","h2hNames");
-    i.addEventListener("change",()=>{set(i.value); renderH2H();});
-    return i;
-  };
-  bar.appendChild(field(H2H_UI.disc==="Doubles"?"Team one":"Player one",
-    mk(H2H_UI.a,"Start typing\u2026",v=>H2H_UI.a=v), "grow"));
-  bar.appendChild(field(H2H_UI.disc==="Doubles"?"Team two":"Player two",
-    mk(H2H_UI.b,"Start typing\u2026",v=>H2H_UI.b=v), "grow"));
+  /* a name nobody has played under is said to be that, not "never met" */
+  const A=h2hWho(u.a,disc), B=u.b ? h2hWho(u.b,disc) : null, lost=!A ? "a" : u.b && !B ? "b" : "";
+  if(lost){
+    const e=document.createElement("div"); e.className="empty"; const near=h2hNear(u[lost],disc);
+    e.innerHTML=`<strong>${isPair(u[lost])?"No team":"No player"} called \u201c${esc(h2hName(u[lost]))}\u201d</strong>`
+      +(msAllLoaded() ? near.length ? "Did you mean " : `Nobody has played ${disc.toLowerCase()} under that name.` : "Earlier seasons are still loading.");
+    if(msAllLoaded()) near.forEach((n,i)=>{ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=h2hName(n.name);
+      b.addEventListener("click",()=>h2hGo({[lost]:n.name})); e.append(i?(i===near.length-1?" or ":", "):"", b, i===near.length-1?"?":""); });
+    mount.appendChild(e); return;
+  }
+  if(!B) return h2hEveryone(mount, A);
+  if(A===B){
+    const e=document.createElement("div"); e.className="empty"; e.innerHTML=`<strong>The same ${A.pair?"team":"player"} twice</strong>Pick somebody else for the second name.`;
+    mount.appendChild(e); return;
+  }
+  h2hPair(mount, A, B);
+}
+
+/* ---------- two of them ---------- */
+/* What their meetings say, as rows of label, one side, the other side and who
+   is ahead (1 the first, -1 the second). */
+function h2hRows(meets){
+  const out=[], row=(label,list)=>{ if(!list.length) return; const a=list.filter(x=>x.won).length, b=list.length-a; out.push([label, String(a), String(b), Math.sign(a-b)]); };
+  const type=x=>eventType(x.m), surf=s=>meets.filter(x=>surfaceOf(x.m)===s);
+  row("ATP events", meets.filter(x=>type(x)==="atp")); row("Grand Slams", meets.filter(x=>REC_SLAMS[x.m.event]));
+  row("Challengers", meets.filter(x=>type(x)==="ch")); row("Team events and exhibitions", meets.filter(x=>type(x)==="team"));
+  SURFACES.forEach(s=>row(SURFACE_NAME[s], surf(s)));
+  row("Finals", meets.filter(x=>x.m.stage==="Main" && titleFinal(x.m)));
+  row("Qualifying", meets.filter(x=>!isMainDraw(x.m)));
+  if(meets.length>10) row("Last 10", meets.slice(-10));
+  const run=w=>{ let n=0, best=0; meets.forEach(x=>{ n=x.won===w?n+1:0; best=Math.max(best,n); }); return best; };
+  if(meets.length>2){ const a=run(true), b=run(false); out.push(["Longest run", String(a), String(b), Math.sign(a-b)]); }
+  /* 1–0 is a result and not a score */
+  const sc=meets.filter(x=>x.m.winnerScore+x.m.loserScore>1);
+  row("After a level score", sc.filter(x=>x.m.winnerScore===x.m.loserScore));
+  if(sc.length>1){ const s=w=>sc.reduce((n,x)=>n+(x.won===w?x.m.winnerScore:x.m.loserScore),0)/sc.length, a=s(true).toFixed(1), b=s(false).toFixed(1);
+    out.push(["Right picks a match", a, b, Math.sign(a-b)]); }
+  return out;
+}
+/* The two careers beside each other, as the Players and Teams tabs have them. */
+function h2hCareers(A, B, disc){
+  const get=(e,lv)=>disc==="Singles" ? withRank(derivePlayers("","",lv),"Singles").find(r=>r.key===e.key)
+    : e.pair ? deriveTeams("","",lv,false).find(r=>r.key===e.key) : withRank(deriveTeams("","",lv,true),"Doubles").find(r=>r.key===e.key);
+  let lv="atp", a=get(A,lv), b=get(B,lv);
+  if(!a && !b){ lv="all"; a=get(A,lv); b=get(B,lv); }
+  const z={w:0,l:0,titles:0,finals:0,slams:0,masters:0,pct:-1,picks:"",active:"",played:0}; a=a||z; b=b||z;
+  const rows=[], add=(label,f,show,low)=>{ const x=f(a), y=f(b), none=v=>v===""||v==null||v<0&&f!==pk; if(none(x)&&none(y)) return;
+    const num=v=>none(v) ? (low?1e9:-1e9) : +v; rows.push([label, none(x)?"\u2014":show?show(x):String(x), none(y)?"\u2014":show?show(y):String(y), Math.sign(low?num(y)-num(x):num(x)-num(y))]); };
+  const pk=r=>r.picks, no1=e=>{ const c=rankCareers(disc).get(e.key); return c?c.no1:0; };
+  if(!A.pair && !B.pair){
+    const nr=r=>r.rankNow||1e6; add("Ranking now", nr, v=>v===1e6?"NR":"#"+v, true); add("Career high", r=>r.high, v=>"#"+v, true);
+    if(no1(A)||no1(B)) rows.push(["Weeks at no. 1", String(no1(A)), String(no1(B)), Math.sign(no1(A)-no1(B))]);
+  }
+  add("Titles", r=>r.titles); if(a.slams||b.slams) add("Grand Slam titles", r=>r.slams); if(a.masters||b.masters) add("Masters titles", r=>r.masters);
+  add("Finals", r=>r.titles+r.finals);
+  rows.push(["Won and lost", `${a.w}\u2013${a.l}`, `${b.w}\u2013${b.l}`, 0]);
+  add("Win rate", r=>r.pct<0?"":Math.round(r.pct*100), v=>v+"%");
+  if(disc==="Singles") rows.push(["Against the top 10", `${a.t10w||0}\u2013${a.t10l||0}`, `${b.t10w||0}\u2013${b.t10l||0}`, 0]);
+  add("Picks against the average", pk, signed);
+  add("Tournaments", r=>r.played); rows.push(["Seasons", a.active||"\u2014", b.active||"\u2014", 0]);
+  return {rows, lv};
+}
+function h2hTable(rows){
+  const t=document.createElement("table"); t.className="h2hcmp";
+  t.innerHTML="<tbody>"+rows.map(([l,a,b,up])=>`<tr><td class="a${up>0?" up":""}">${esc(a)}</td><td>${esc(l)}</td><td class="b${up<0?" up":""}">${esc(b)}</td></tr>`).join("")+"</tbody>";
+  return t;
+}
+/* "Gallina leads 15–9. They last met at Montreal 2026 (R32), where Gallina won 20–6." */
+function h2hSays(A, B, s){
+  const n=s.meets.length, a=h2hName(A.name), b=h2hName(B.name), many=e=>e.pair;
+  if(!n) return `${a} and ${b} have never met in ${A.pair||B.pair||H2H_UI.disc==="Doubles"?"doubles":"singles"}.`;
+  const lead=s.aw===s.bw ? `Level at ${s.aw}\u2013${s.bw}.` : `${s.aw>s.bw?a:b} ${many(s.aw>s.bw?A:B)?"lead":"leads"} ${Math.max(s.aw,s.bw)}\u2013${Math.min(s.aw,s.bw)}.`;
+  const x=s.meets[n-1], who=x.won?a:b, sc=h2hScore(x.m);
+  let run=0; for(let i=n-1;i>=0 && s.meets[i].won===x.won;i--) run++;
+  return `${lead} ${n>1?"They last met":"They met"} at ${h2hAt(x.m)} (${roundOf(x.m)}), where ${who} won${sc?" "+sc:""}.`
+    +(run>1 && run<n ? ` ${who} ${many(x.won?A:B)?"have":"has"} won the last ${run}.` : "");
+}
+
+/* a heading across a table, before the nth row */
+function h2hSub(table, n, text){
+  const tr=document.createElement("tr"), td=document.createElement("td"); tr.className="sub"; td.colSpan=table.querySelectorAll("thead th").length; td.textContent=text; tr.appendChild(td);
+  const body=table.querySelector("tbody"); body.insertBefore(tr, body.children[n]||null);
+}
+
+function h2hTools(link, post, pic){
+  const w=document.createElement("div"); w.className="h2htools";
+  if(link){ const b=document.createElement("button"); b.type="button"; b.className="btn sm"; b.textContent="Copy link";
+    b.addEventListener("click",()=>copyText(siteLink(link)).then(()=>{ b.textContent="Copied"; },()=>{ b.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ b.textContent="Copy link"; },1800)));
+    w.appendChild(b); }
+  w.append(mtfButton(post), pictureButton(pic,"",undefined,true));
+  return w;
+}
+
+function h2hPair(mount, A, B){
+  const disc=H2H_UI.disc, dbl=disc==="Doubles", s=h2hSummary(A.name, B.name, disc), n=s.meets.length;
+  const a=h2hName(A.name), b=h2hName(B.name), says=h2hSays(A,B,s);
+  const head=document.createElement("div"); head.className="h2hhead";
+  const now=new Map(((latestWeek(disc)||{}).list||[]).map(r=>[keyOf(r.name), r.rank]));
+  const card=e=>{ const d=document.createElement("div"); d.className="nm"+(e.pair?" pair":""); d.appendChild(nameLinks(e.name,disc));
+    const c=e.pair ? "" : canonCountry(e.name)||"", rk=e.pair ? "" : now.has(e.key) ? "#"+now.get(e.key)+" now" : "not ranked";
+    if(c||rk){ const sm=document.createElement("small"); sm.textContent=[c,rk].filter(Boolean).join(" \u00b7 "); d.appendChild(sm); } return d; };
+  const sc=document.createElement("div"); sc.className="sc";
+  sc.innerHTML=`<b class="a${s.aw>s.bw?" up":""}">${s.aw}</b><i>\u2013</i><b class="b${s.bw>s.aw?" up":""}">${s.bw}</b>`;
+  head.append(card(A), sc, card(B));
+  if(n>1){ const st=document.createElement("div"); st.className="h2hstrip"; st.setAttribute("role","img"); st.setAttribute("aria-label","Every meeting, oldest first");
+    s.meets.forEach(x=>{ const c=document.createElement("span"); if(!x.won) c.className="b"; c.title=`${h2hAt(x.m)} ${roundOf(x.m)}: ${x.won?a:b} ${h2hScore(x.m)}`.trim(); st.appendChild(c); });
+    head.appendChild(st); }
+  mount.appendChild(head);
+
+  const p=document.createElement("p"); p.className="h2hsay"; p.textContent=says+(n>1?" The squares run from their first meeting to their latest.":""); mount.appendChild(p);
+  if(!msAllLoaded()){ const w=document.createElement("p"); w.className="hint"; w.textContent="Earlier seasons are still loading, so this will grow."; mount.appendChild(w); }
+
+  /* the other game, and the times they were on the same side */
+  const cross=document.createElement("p"); cross.className="h2hsay"; cross.style.marginTop="0";
+  const link=(text,to)=>{ const x=document.createElement("button"); x.type="button"; x.className="linkish"; x.textContent=text; x.addEventListener("click",()=>h2hGo(to)); return x; };
+  const other=dbl?"Singles":"Doubles", single=!A.pair && !B.pair;
+  const cnt=k=>`${k} time${k===1?"":"s"}`;
+  let mates=[];
+  if(single){
+    const o=h2hSummary(A.name,B.name,other); mates=h2hTogether(A.name,B.name);
+    if(o.meets.length) cross.append(`In ${other.toLowerCase()} they have met `, link(cnt(o.meets.length), {disc:other}), ` (${o.aw}\u2013${o.bw}).`);
+    if(mates.length && !dbl) cross.append(`${o.meets.length?" ":""}They have also `, link(`played ${mates.length} doubles match${mates.length===1?"":"es"} together`, {disc:"Doubles"}), ".");
+    if(cross.childNodes.length) mount.appendChild(cross);
+  }
+
+  const rows=h2hRows(s.meets);
+  const post=()=>{
+    const c=h2hCareers(A,B,disc), last=s.meets.slice(-5).reverse();
+    return [bb(`${a} v ${b}: ${s.aw}\u2013${s.bw} (${disc.toLowerCase()})`), says, ...(rows.length?["",...rows.map(r=>`${r[0]}: ${r[1]}\u2013${r[2]}`)]:[]),
+      ...(last.length?["",bb(n>5?"Last five":"Meetings"),...last.map(x=>`${h2hAt(x.m)} ${roundOf(x.m)}: ${h2hName(sideOf(x.m,"winner"))} d. ${h2hName(sideOf(x.m,"loser"))}${h2hScore(x.m)?" "+rrScore(x.m):""}`)]:[]),
+      "", bb(`Careers (${c.lv==="atp"?"ATP main draws":"main draws, all events"})`), ...c.rows.map(r=>`${r[0]}: ${r[1]} v ${r[2]}`), "", siteLink(h2hHash())].join("\n"); };
+  mount.appendChild(h2hTools(h2hHash(), post, ()=>({title:`${a} v ${b}`, file:[a,"v",b,disc], make:()=>{
+    const c=h2hCareers(A,B,disc), t=tableOf([{k:"0",h:"",render:r=>esc(r[0])},{k:"1",h:a,cls:"num",render:r=>esc(r[1])},{k:"2",h:b,cls:"num",render:r=>esc(r[2])}], [...rows,...c.rows]);
+    [...t.querySelectorAll("tbody tr")].forEach((tr,i)=>{ const up=[...rows,...c.rows][i][3]; if(up) tr.children[up>0?1:2].classList.add("hi"); });
+    h2hSub(t, rows.length, `Careers, ${c.lv==="atp"?"ATP main draws":"main draws at all events"}`); if(rows.length) h2hSub(t, 0, "Their meetings");
+    return tablePicture(`Head to head \u00b7 ${disc}`, `${a} ${s.aw}\u2013${s.bw} ${b}`, says, t.querySelector("table")); }})));
+
+  const grid=document.createElement("div"); grid.className="h2hgrid"; mount.appendChild(grid);
+  const box=(title,node,note)=>{ const d=document.createElement("div"), h=document.createElement("h3"); h.className="sec"; h.textContent=title; d.append(h);
+    if(node) d.append(node); if(note){ const q=document.createElement("p"); q.className="hint"; q.textContent=note; d.append(q); } grid.appendChild(d); return d; };
+  if(rows.length) box("Their meetings", h2hTable(rows));
+  /* the careers come from the tables behind the Players and Teams tabs, which take a moment the first time */
+  const cb=box("Their careers"), wait=document.createElement("p"); wait.className="hint"; wait.textContent="Working them out\u2026"; cb.appendChild(wait);
+  setTimeout(()=>{ if(!cb.isConnected) return; const c=h2hCareers(A,B,disc); wait.className="hint";
+    wait.textContent=c.lv==="atp" ? `ATP main draws, as on the ${dbl?"Teams":"Players"} tab.` : "Main draws at every event, as neither has played an ATP main draw.";
+    cb.insertBefore(h2hTable(c.rows), wait); }, 20);
+
+  if(n){
+    const h=document.createElement("h3"); h.className="sec"; h.textContent=`Meetings \u2014 ${n}`; mount.appendChild(h);
+    const won=x=>{ const w=document.createElement("span"), i=document.createElement("i"); i.className="h2hw"+(x.won?"":" b"); w.append(i, nameLinks(sideOf(x.m,"winner"),disc)); return w; };
+    const t=tableOf([{k:"e",h:"Tournament",render:x=>h2hEvent(x.m)}, {k:"s",h:"Surface",cls:"wide",render:x=>esc(SURFACE_NAME[surfaceOf(x.m)]||"\u2014")},
+      {k:"r",h:"Round",cls:"rnd",render:x=>esc(roundOf(x.m))}, {k:"c",h:"Score",cls:"mono",render:x=>h2hScore(x.m)||"\u2014"}, {k:"w",h:"Won by",render:won},
+      ...(dbl && !(A.pair && B.pair) ? [{k:"l",h:"Against",render:x=>nameLinks(sideOf(x.m,"loser"),disc)}] : []), {k:"q",h:"SRs",cls:"mono wide",render:x=>h2hSRs(x.m)||"\u2014"}], s.meets.slice().reverse());
+    t.classList.add("fit"); mount.appendChild(t);
+    const q=document.createElement("p"); q.className="hint"; q.textContent="Every meeting counts, qualifying included. SRs, the right set scores, are on the site from mid-2018."; mount.appendChild(q);
+  }
+
+  /* on the same side */
+  if(dbl && mates.length){
+    const w=mates.filter(x=>x.won).length, l=mates.length-w, ti=mates.filter(x=>x.won && x.m.stage==="Main" && titleFinal(x.m)), ys=[...new Set(mates.map(x=>x.m.season))].sort();
+    const h=document.createElement("h3"); h.className="sec"; h.textContent="As partners"; mount.appendChild(h);
+    const q=document.createElement("p"); q.className="h2hsay";
+    q.append(`${w}\u2013${l} together, qualifying included, ${ys.length>1?`from ${ys[0]} to ${ys[ys.length-1]}`:`in ${ys[0]}`}. `
+      +(ti.length ? `${ti.length} title${ti.length===1?"":"s"}: ${ti.slice().reverse().slice(0,6).map(x=>h2hAt(x.m)).join(", ")}${ti.length>6?` and ${ti.length-6} more`:""}. ` : "No titles. "));
+    q.append(link("See the team against everyone", {a:canonTeam(A.name+"/"+B.name), b:""})); mount.appendChild(q);
+  }
+}
+
+/* ---------- one of them against everyone ---------- */
+function h2hEveryone(mount, A){
+  const u=H2H_UI, disc=u.disc, dbl=disc==="Doubles", teams=dbl && u.vs==="teams", is=h2hIs(A.name,disc), who=h2hIndex(disc).who, by=new Map();
+  h2hIndex(disc).list.forEach(e=>{
+    const won=is(e,true); if(!won && !is(e,false)) return;
+    (teams ? [won?e.l:e.w] : won?e.L:e.W).forEach(k=>{ let o=by.get(k); if(!o) by.set(k, o={key:k, name:who.get(k).name, n:0, w:0, l:0}); o.n++; won?o.w++:o.l++; o.last=e.m; o.lastWon=won; });
+  });
+  const now=new Map(((latestWeek(disc)||{}).list||[]).map(r=>[keyOf(r.name), r.rank]));
+  const rows=[...by.values()]; rows.forEach((r,i)=>{ r.pct=r.w/r.n; r.on=whenOf(r.last.event,r.last.season); r.rank=now.get(r.key)||""; });
+  const nm=h2hName(A.name), many=rows.filter(r=>r.n>=5), record=r=>`${h2hName(r.name)}, ${r.w}\u2013${r.l}`;
+
+  const h=document.createElement("h3"); h.className="sec"; h.style.marginTop="6px"; h.textContent=`${nm} against everyone`; mount.appendChild(h);
+  const g=document.createElement("div"); g.className="statgrid";
+  const top=(list,f)=>list.slice().sort(f)[0], most=top(rows,(a,b)=>b.n-a.n||b.on.localeCompare(a.on)), best=top(many,(a,b)=>b.pct-a.pct||b.n-a.n), worst=top(many,(a,b)=>a.pct-b.pct||b.n-a.n);
+  [["Opponents", rows.length.toLocaleString(), `${rows.reduce((s,r)=>s+(r.w>r.l),0)} with a winning record`],
+   most&&["Met most", String(most.n), record(most)], best&&["Best record", Math.round(best.pct*100)+"%", record(best)],
+   worst&&worst!==best&&["Hardest to beat", Math.round(worst.pct*100)+"%", record(worst)]].filter(Boolean).forEach(([k,v,note])=>{
+    const c=document.createElement("div"); c.className="stat"; c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(note)}</span>`; g.appendChild(c); });
+  mount.appendChild(g);
+
+  /* a percentage from one match says little, so sorting by it asks for five */
+  let min=u.min||1, auto=false;
+  if(!u.min && u.sort.k==="pct"){ for(const m of [5,3,2]) if(rows.some(r=>r.n>=m)){ min=m; auto=true; break; } }
+  const val=(r,k)=>k==="name" ? r.name.toLowerCase() : r[k], up=u.sort.dir;
+  const list=rows.filter(r=>r.n>=min).sort((a,b)=>{ const k=u.sort.k, x=val(a,k), y=val(b,k);
+    if(k==="rank" && (x===""||y==="")) return (x==="")-(y==="") || b.n-a.n;
+    return (x<y?-1:x>y?1:0)*up || b.n-a.n || (a.name.toLowerCase()<b.name.toLowerCase()?-1:1); });
+
+  const bar=document.createElement("div"); bar.className="h2hbar"; const left=document.createElement("div"); left.style.cssText="display:flex;gap:10px;flex-wrap:wrap";
+  if(dbl) left.appendChild(field("Opponents", selectOf([["players","Players"],["teams","Teams"]], u.vs, v=>{ u.vs=v; u.all=false; renderH2H(); })));
+  left.appendChild(field("Met at least", selectOf([["0","Any"],["2","2 times"],["3","3 times"],["5","5 times"],["10","10 times"]], String(u.min), v=>{ u.min=+v; u.all=false; renderH2H(); })));
+  const cols=[{k:"_rk",h:"#",cls:"num rk wide"},{k:"name",h:teams?"Team":"Opponent",render:r=>{ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=h2hName(r.name);
+      b.addEventListener("click",()=>h2hGo({b:r.name})); return b; }, csv:r=>h2hName(r.name)},
+    {k:"n",h:"Met",cls:"num",desc:true},{k:"w",h:"Won",cls:"num",desc:true},{k:"l",h:"Lost",cls:"num",desc:true},{k:"pct",h:"Win %",cls:"num",desc:true,render:r=>Math.round(r.pct*100)+"%",csv:r=>Math.round(r.pct*100)+"%"},
+    ...(teams?[]:[{k:"rank",h:"Ranking",cls:"num wide",render:r=>r.rank?"#"+r.rank:"NR",csv:r=>r.rank?"#"+r.rank:"NR"}]),
+    {k:"on",h:"Last met",cls:"wide",desc:true,render:r=>{ const w=document.createElement("span"); w.append(r.lastWon?"Won, ":"Lost, ", h2hEvent(r.last)); return w; },csv:r=>`${r.lastWon?"won":"lost"}, ${h2hAt(r.last)}`}];
+  const out=list.map((r,i)=>({...r,_rk:i+1})), sorted=(cols.find(c=>c.k===u.sort.k)||{}).h;
+  const words=[disc.toLowerCase(), min>1?`met at least ${min} times`:"", u.sort.k==="n"&&up<0?"":`by ${sorted.toLowerCase()}`].filter(Boolean).join(", ");
+  const short=cols.filter(c=>c.k!=="on"&&c.k!=="rank");
+  bar.append(left, h2hTools(h2hHash(), ()=>[bb(`${nm} against everyone (${words})`), ...out.slice(0,25).map(r=>`${r._rk}. ${h2hName(r.name)}: ${r.w}\u2013${r.l}`), "", siteLink(h2hHash())].join("\n"),
+    ()=>({title:`${nm} against everyone`, file:[nm,"head to head",disc], make:()=>tablePicture(`Head to head \u00b7 ${disc}`, `${nm} against everyone`, words.charAt(0).toUpperCase()+words.slice(1), tableOf(short.map(c=>c.k===u.sort.k?{...c,cls:(c.cls||"")+" rv"}:c), out.slice(0,10)).querySelector("table"))})));
   mount.appendChild(bar);
 
-  if(!H2H_UI.a || !H2H_UI.b){
-    const e=document.createElement("div"); e.className="empty";
-    e.innerHTML="<strong>Pick two</strong>Their whole record against each other appears here.";
-    mount.appendChild(e); return;
-  }
-  const {matches, aw, bw}=h2hSummary(H2H_UI.a, H2H_UI.b, H2H_UI.disc);
-  const A=canonicalName(H2H_UI.a), B=canonicalName(H2H_UI.b);
-
-  const grid=document.createElement("div"); grid.className="statgrid";
-  [[A, String(aw), aw>bw?"leads":""],["Meetings", String(matches.length), ""],
-   [B, String(bw), bw>aw?"leads":""]].forEach(([k,v,note])=>{
-    const c=document.createElement("div"); c.className="stat";
-    c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(note)}</span>`;
-    grid.appendChild(c);
-  });
-  mount.appendChild(grid);
-
-  if(!matches.length){
-    const e=document.createElement("div"); e.className="empty";
-    e.innerHTML="<strong>Never met</strong>No match between these two in the data.";
-    mount.appendChild(e); return;
-  }
-  const COLS=[
-    {k:"event",h:"Event",render:r=>{
-      const b=document.createElement("button"); b.className="linkish"; b.textContent=r.event;
-      b.addEventListener("click",()=>showEvent(r.event,r.season)); return b;}, csv:r=>r.event},
-    {k:"season",h:"Season",cls:"mono"},
-    {k:"round",h:"Round",cls:"rnd"},
-    {k:"winner",h:"Won by",cls:"win",render:r=>nameLinks(r.winner,H2H_UI.disc), csv:r=>r.winner},
-    {k:"score",h:"Score",cls:"mono"},{k:"sc",h:"SC",cls:"mono"}];
-  const rows=matches.slice().reverse().map(m=>({event:m.event, season:m.season, round:m.round,   // latest first
-    winner:sideOf(m,"winner"), score:`${m.winnerScore}\u2013${m.loserScore}`,
-    sc:`${m.winnerSC}\u2013${m.loserSC}`}));
-  mount.appendChild(tableOf(COLS, rows));
-}
-const canonicalName = n => n;
-
-function renderH2HDraw(mount){
-  const p=document.createElement("p"); p.className="lede";
-  p.textContent="Paste an upcoming draw and every match comes back with the record between those two.";
+  const cap=50, t=tableOf(cols, u.all?out:out.slice(0,cap), {sort:u.sort, onSort:c=>{ if(c.k==="_rk") return;
+    u.sort={k:c.k, dir:u.sort.k===c.k ? -u.sort.dir : c.desc?-1:1}; renderH2H(); }});
+  t.classList.add("fit"); mount.appendChild(t);
+  const p=document.createElement("p"); p.className="hint";
+  p.append(`${Math.min(u.all?1e9:cap,out.length).toLocaleString()} of ${out.length.toLocaleString()}`+(auto?`, leaving out anyone met under ${min} times`:"")+". Every meeting counts, qualifying included. Choose a name to see the matches.");
+  if(!u.all && out.length>cap){ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=`Show all ${out.length.toLocaleString()}`; b.addEventListener("click",()=>{ u.all=true; const y=scrollY; renderH2H(); scrollTo(0,y); }); p.append(" ", b); }
   mount.appendChild(p);
-  const ta=document.createElement("textarea");
-  ta.spellcheck=false; ta.style.height="180px"; ta.value=H2H_UI.drawText;
+}
+
+/* ---------- nobody yet: rivalries still going ---------- */
+function h2hStart(mount){
+  const disc=H2H_UI.disc, dbl=disc==="Doubles", p=document.createElement("p"); p.className="lede";
+  p.textContent=dbl ? "Pick one player or team to see their record against everyone, or two to compare them. For two players, their partners don\u2019t matter."
+    : "Pick one player to see their record against everyone, or two to compare them.";
+  mount.appendChild(p);
+  if(!msAllLoaded()) return;
+  const now=recNow(dbl?"Teams":"Singles"), ix=h2hIndex(disc), by=new Map();
+  ix.list.forEach(e=>{ if(!now.has(e.w) || !now.has(e.l) || e.w===e.l) return; const a=e.w<e.l?e.w:e.l, b=a===e.w?e.l:e.w, k=a+"||"+b;
+    let r=by.get(k); if(!r) by.set(k, r={a,b,aw:0,bw:0}); a===e.w?r.aw++:r.bw++; r.last=e.m; });
+  const rows=[...by.values()].map(r=>{ const f=r.aw>=r.bw; return {a:ix.who.get(f?r.a:r.b).name, b:ix.who.get(f?r.b:r.a).name, n:r.aw+r.bw, rec:`${Math.max(r.aw,r.bw)}\u2013${Math.min(r.aw,r.bw)}`, last:r.last, on:whenOf(r.last.event,r.last.season)}; })
+    .sort((x,y)=>y.n-x.n || y.on.localeCompare(x.on)).slice(0,20);
+  if(!rows.length) return;
+  const h=document.createElement("h3"); h.className="sec"; h.textContent="Rivalries still going"; mount.appendChild(h);
+  const t=tableOf([{k:"a",h:"Rivalry",render:r=>{ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=`${h2hName(r.a)} v ${h2hName(r.b)}`; b.addEventListener("click",()=>h2hGo({a:r.a,b:r.b})); return b; }},
+    {k:"n",h:"Met",cls:"num"},{k:"rec",h:"Record",cls:"mono"},{k:"last",h:"Last met",cls:"wide",render:r=>h2hEvent(r.last)}], rows);
+  t.classList.add("fit"); mount.appendChild(t);
+  const q=document.createElement("p"); q.className="hint"; q.textContent=dbl?"The teams who have met most, where both have played together in the past year.":"The players who have met most, where both are on the newest ranking list."; mount.appendChild(q);
+}
+
+/* ---------- a whole draw ---------- */
+/* Reads a posted draw a line at a time and keeps its order. A line needs only
+   two names with "vs." between them: the score and the SRs may be missing. */
+const H2H_OPEN = /^(q|ll|alt|wc|se|qualifier|lucky loser|bye|tbd|tba|to be decided|winner\b.*|\?+|-+)\s*#?\d*$/i;
+function h2hReadDraw(text){
+  const rows=[], missed=[]; let disc="Singles", round="", open=0;
+  String(text).split(/\r?\n/).forEach(raw=>{
+    let t=raw.replace(/\[\/?[A-Za-z]+(=[^\]]*)?\]/g,"").replace(/[\u200b-\u200d\ufeff]/g,"").trim(); if(!t) return;
+    const sc=t.match(/^(\d+)\s*:\s*(\d+)\s*[|lI\u2502]\s*/); if(sc) t=t.slice(sc[0].length);
+    const line=t.replace(/\s*[-,\u2013]?\s*#?\s*SRs?\s*[:(]?\s*\d+\s*[-:/]\s*\d+.*$/i,"").replace(/\s*[-,\u2013]?\s*#?\s*SRs?\s*:?\s*$/i,"").trim();
+    const cc="\\([A-Z?]{2,3}(?:\\s*\\/\\s*[A-Z?]{2,3})?\\)";
+    const m=line.match(/^(.+?)\s+vs\.?\s+(.+)$/i) || line.match(/^(.+?)\s+v\.?\s+(.+)$/i) || line.match(new RegExp(`^(.+?${cc})\\s*[-\\u2013]\\s*(.+?${cc}.*)$`));
+    if(!m){
+      const h=parseHeaderLine(t);
+      if(h){ if(h.disc) disc=h.disc; if(h.banner){ round=""; return; }
+        if(h.numbered!==undefined){ round=(h.qual?"QR":"R")+h.numbered; return; }
+        const i=roundInfo(h.label, h.qual?"Qualifying":""); if(i){ round=i.name; return; } }
+      if(sc || /\bvs\b/i.test(t) || (t.match(/\([A-Z?]{3}\)/g)||[]).length>1) missed.push(raw.trim());
+      return;
+    }
+    const A=parseSide(m[1].replace(/^\d+\s*[.)]\s+/,"")), B=parseSide(m[2]);
+    if([A,B].some(x=>x.bye || !x.name || x.name.split("/").every(n=>H2H_OPEN.test(n.trim())))){ open++; return; }
+    const d=isPair(A.name)||isPair(B.name) ? "Doubles" : "Singles", nm=x=>d==="Doubles"?canonTeam(x.name):canonName(x.name);
+    rows.push({round, disc:d, a:nm(A), b:nm(B), sa:A.seed, sb:B.seed, done:!!sc && +sc[1]+ +sc[2]>0});
+  });
+  rows.forEach(r=>{ const s=h2hSummary(r.a,r.b,r.disc), x=s.meets[s.meets.length-1]; r.aw=s.aw; r.bw=s.bw; r.n=s.meets.length; r.last=x?x.m:null; r.lastBy=x?(x.won?r.a:r.b):"";
+    r.fresh=[r.a,r.b].filter(n=>!h2hWho(n,r.disc) && (!isPair(n) || n.split("/").some(p=>!h2hWho(p,r.disc)))); });
+  return {rows, missed, open};
+}
+function renderH2HDraw(mount){
+  const u=H2H_UI, p=document.createElement("p"); p.className="lede";
+  p.textContent="Paste a posted draw to see the record between the two sides of every match. Singles and doubles can go in together.";
+  mount.appendChild(p);
+  const ta=document.createElement("textarea"); ta.spellcheck=false; ta.style.height=u.rows?"110px":"180px"; ta.value=u.drawText; ta.setAttribute("aria-label","The draw");
   ta.placeholder="R32\n00:00 | Player (GBR) vs. Other (USA) #SRs: 0-0\n\u2026";
   mount.appendChild(ta);
-  const bar=document.createElement("div"); bar.className="btnrow";
-  const go=document.createElement("button"); go.className="btn primary"; go.textContent="Look up";
-  go.addEventListener("click",()=>{
-    H2H_UI.drawText=ta.value;
-    const res=parseDraw(ta.value, "", "Singles");
-    const seen=new Set(); const rows=[];
-    const add=(disc, round, A, B)=>{
-      const k=[disc,round,idOf(A,disc),idOf(B,disc)].sort().join("|");
-      if(seen.has(k)) return; seen.add(k);
-      const s=h2hSummary(A,B,disc);
-      rows.push({round, disc, a:A, b:B,
-        record:`${s.aw}\u2013${s.bw}`,
-        lead: s.aw>s.bw ? A : s.bw>s.aw ? B : (s.matches.length?"level":"never met"),
-        met:s.matches.length,
-        last: s.matches.length ? `${sideOf(s.matches[s.matches.length-1],"winner")} at ${s.matches[s.matches.length-1].event}` : ""});
-    };
-    res.rows.forEach(r=>{ if(!r.isBye) add(r.disc, r.round, sideOf(r,"winner"), sideOf(r,"loser")); });
-    res.pending.forEach(pm=>{
-      const disc=pm.disc, [L,R]=pm.match.sides;
-      if(L.bye||R.bye) return;
-      add(disc, pm.round,
-        disc==="Doubles"?canonTeam(L.name):canonName(L.name),
-        disc==="Doubles"?canonTeam(R.name):canonName(R.name));
-    });
-    H2H_UI.rows=rows; renderH2H();
-  });
-  const clr=document.createElement("button"); clr.className="btn"; clr.textContent="Clear";
-  clr.addEventListener("click",()=>{H2H_UI.drawText=""; H2H_UI.rows=null; renderH2H();});
-  bar.appendChild(go); bar.appendChild(clr);
-  mount.appendChild(bar);
+  const nm=document.createElement("input"); nm.type="text"; nm.value=u.drawName; nm.placeholder="Brisbane 2027"; nm.addEventListener("input",()=>{ u.drawName=nm.value; });
+  const bar=document.createElement("div"); bar.className="h2hbar"; const btns=document.createElement("div"); btns.style.cssText="display:flex;gap:8px";
+  const go=document.createElement("button"); go.type="button"; go.className="btn primary"; go.textContent="Look up";
+  go.addEventListener("click",()=>{ u.drawText=ta.value; u.rows=h2hReadDraw(ta.value); u.played=false; renderH2H(); });
+  const clr=document.createElement("button"); clr.type="button"; clr.className="btn"; clr.textContent="Clear"; clr.addEventListener("click",()=>{ u.drawText=""; u.drawName=""; u.rows=null; renderH2H(); });
+  btns.append(go, clr); bar.append(field("Tournament, for the post", nm), btns); mount.appendChild(bar);
+  if(!u.rows) return;
+  const R=u.rows, todo=R.rows.filter(r=>!r.done), mixed=todo.length && todo.length<R.rows.length, list=mixed && !u.played ? todo : R.rows;
+  const say=(k,one,more)=>`${k} ${k===1?one:more}`;
 
-  if(!H2H_UI.rows) return;
-  if(!H2H_UI.rows.length){
-    const e=document.createElement("div"); e.className="empty";
-    e.innerHTML="<strong>Nothing read</strong>No match lines recognised in that paste.";
-    mount.appendChild(e); return;
+  if(!R.rows.length){
+    const e=document.createElement("div"); e.className="empty"; e.innerHTML="<strong>No matches found</strong>Each match needs a line of its own, with \u201cvs.\u201d between the two names.";
+    mount.appendChild(e);
+  } else {
+    const first=list.filter(r=>!r.n).length, note=document.createElement("p"); note.className="h2hsay";
+    note.textContent=say(list.length,"match","matches")+(first?`, ${say(first,"first meeting","first meetings")}`:"")+"."+(R.open?` ${say(R.open,"line","lines")} with a bye or a qualifier to come left out.`:"");
+    if(mixed){ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=u.played?"Only the matches still to play":`Show the ${R.rows.length-todo.length} already played too`;
+      b.addEventListener("click",()=>{ u.played=!u.played; renderH2H(); }); note.append(" ", b); }
+    mount.appendChild(note);
+    const both=new Set(list.map(r=>r.disc)).size>1, title=(u.drawName.trim()?u.drawName.trim()+": ":"")+"head to heads";
+    const seed=(s,n)=>(s?`(${s}) `:"")+h2hName(n), last=r=>r.n ? `${h2hName(r.lastBy)} won at ${h2hAt(r.last)} (${roundOf(r.last)})` : r.fresh.length ? `${r.fresh.map(h2hName).join(" and ")} ${r.fresh.length>1?"are":"is"} new to the site` : "First meeting";
+    const cols=[...(list.some(r=>r.round)?[{k:"round",h:"Round",cls:"rnd",render:r=>esc(r.round||"\u2014")}]:[]),
+      {k:"a",h:"Match",render:r=>{ const w=document.createElement("span"), side=(s,n)=>{ if(s){ const d=document.createElement("span"); d.className="dim"; d.textContent=`(${s}) `; w.append(d); } w.append(nameLinks(n,r.disc)); };
+        side(r.sa,r.a); w.append(" v "); side(r.sb,r.b); return w; }},
+      {k:"rec",h:"Record",cls:"mono",render:r=>{ if(!r.n) return "\u2014"; const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=`${r.aw}\u2013${r.bw}`; b.title="Compare them"; b.addEventListener("click",()=>h2hGo({a:r.a,b:r.b,disc:r.disc})); return b; }},
+      {k:"last",h:"Last meeting",render:r=>r.n?esc(last(r)):`<span class="dim">${esc(last(r))}</span>`}];
+    const post=()=>{ const o=[bb(title.charAt(0).toUpperCase()+title.slice(1))]; let at=null;
+      list.forEach(r=>{ const h=[r.disc,r.round].filter(Boolean).join(" "); if(h!==at){ at=h; o.push("", bb(h)); }
+        o.push(`${seed(r.sa,r.a)} v ${seed(r.sb,r.b)}: `+(r.n ? `${r.aw}\u2013${r.bw}. ${last(r)}` : last(r).replace(/^First/,"first"))); });
+      return o.concat("", siteLink("h2h")).join("\n"); };
+    const make=rows=>{ const t=tableOf(cols, rows); if(both) for(let i=rows.length-1;i>=0;i--) if(!i || rows[i-1].disc!==rows[i].disc) h2hSub(t, i, rows[i].disc); return t; };
+    const t=make(list); t.classList.add("fit");
+    mount.appendChild(h2hTools("", post, ()=>({title, file:[title], make:()=>tablePicture("Head to head", title, `Every meeting on the site, qualifying included.${list.length>32?" The first 32 matches.":""}`, make(list.slice(0,32)).querySelector("table"))})));
+    mount.appendChild(t);
   }
-  const COLS=[{k:"round",h:"Round",cls:"rnd"},
-    {k:"a",h:"Player",render:r=>nameLinks(r.a,r.disc), csv:r=>r.a},
-    {k:"b",h:"Player",render:r=>nameLinks(r.b,r.disc), csv:r=>r.b},
-    {k:"record",h:"Record",cls:"mono"},{k:"lead",h:"Ahead"},{k:"last",h:"Last meeting"}];
-  mount.appendChild(tableOf(COLS, H2H_UI.rows));
-  const n=H2H_UI.rows.filter(r=>!r.met).length;
-  const hint=document.createElement("p"); hint.className="hint";
-  hint.textContent=`${H2H_UI.rows.length} matches \u00b7 ${n} first meetings.`;
-  mount.appendChild(hint);
+  if(R.missed.length){
+    const d=document.createElement("details"); d.className="h2hmiss"; d.open=R.missed.length<6;
+    d.innerHTML=`<summary>${esc(say(R.missed.length,"line","lines"))} couldn\u2019t be read</summary><ul>${R.missed.map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`;
+    mount.appendChild(d);
+  }
 }
 
 /* ==================================================================
@@ -5060,14 +6579,10 @@ function nameLinks(raw, disc){
   return wrap;
 }
 
+/* Shows a page. The address is set by whoever opens it: clicking the tab here
+   used to reset it, which lost the names in it and trapped the back button. */
 function openView(name){
-  const btn=document.querySelector(`#nav button[data-view="${name}"]`);
-  if(btn){ btn.click(); return; }
-  document.querySelectorAll(".view").forEach(v=>v.classList.remove("on"));
-  const v=$("v-"+name);
-  if(v) v.classList.add("on");
-  document.querySelectorAll("#nav button").forEach(b=>b.setAttribute("aria-selected","false"));
-  window.scrollTo(0,0);
+  viewOnly(name);
   if(EDIT) refreshAll(); else refreshView();
 }
 
@@ -5114,15 +6629,18 @@ function renderProfile(){
   h.innerHTML=`${esc(name)} <span class="ctry" style="font-size:14px">${esc(canonCountry(name))}</span>`;
   mount.appendChild(h);
 
+  /* Singles/Doubles on the left, the buttons on the right or, on a phone, below */
+  const bar=document.createElement("div"); bar.style.cssText="display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:0 16px";
+  const tools=document.createElement("div"); tools.style.cssText="display:flex;gap:8px;margin-bottom:14px";
   const share=document.createElement("button");
-  share.className="btn sm"; share.style.cssText="float:right";
+  share.className="btn sm";
   share.textContent="Copy link";
   share.addEventListener("click",()=>{
     const url=location.origin+location.pathname+"#player/"+enc(name);
     navigator.clipboard?.writeText(url);
     share.textContent="Copied"; setTimeout(()=>share.textContent="Copy link",1500);
   });
-  mount.appendChild(share);
+  tools.appendChild(share);
 
   const nav=document.createElement("div"); nav.className="subnav";
   ["Singles","Doubles"].forEach(d=>{
@@ -5133,10 +6651,19 @@ function renderProfile(){
     b.addEventListener("click",()=>{ PROFILE.disc=d; renderProfile(); });
     nav.appendChild(b);
   });
-  mount.appendChild(nav);
+  bar.append(nav, tools);
+  mount.appendChild(bar);
+  const ran=CALENDAR.filter(c=>c.manager && !toCome(c) && keyOf(c.manager)===keyOf(name)).length;
+  if(ran){
+    const q=document.createElement("p"); q.className="hint"; q.style.margin="0 0 14px";
+    const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=`${ran} ${ran===1?"tournament":"tournaments"}`;
+    b.addEventListener("click",()=>showManager(name));
+    q.append("Also a manager: has run ", b, "."); mount.appendChild(q);
+  }
 
   if(!ms.length){
-    mount.innerHTML+=`<div class="empty"><strong>No ${disc.toLowerCase()} matches</strong></div>`;
+    /* added, not innerHTML+=, which would leave the buttons above dead */
+    mount.insertAdjacentHTML("beforeend", `<div class="empty"><strong>No ${disc.toLowerCase()} matches</strong></div>`);
     return;
   }
 
@@ -5164,13 +6691,21 @@ function renderProfile(){
   if(cups.length) cards.push(["Team titles", String(cups.length),
     cups.map(t=>t.event+" "+t.season).join(", ")]);
   const awards=playerAwards(name);
-  if(awards.length) cards.push(["Awards", String(awards.length),
-    awards[0].award+" "+awards[0].season]);
+  const won=awards.filter(a=>!a.sour);
+  if(won.length) cards.push(["Awards", String(won.length),
+    won[0].award+" "+won[0].season]);
   const board=staffCard(name);
   if(board) cards.push(board);
   if(stats) cards.push(
     ["Ranking", live?"#"+stats.current.rank:"NR", live?histLabel(stats.current):"not ranked since "+histLabel(stats.current)],
     ["Career high", "#"+stats.careerHigh.rank, histLabel(stats.careerHigh)]);
+  const pk=newPicks(), pix=pickIndex();
+  ms.forEach(m=>{ const p=pix.get(m), won=wonBy(m,name); if(p) addPicks(pk, p[won?0:1], won); });
+  if(pk.n>=PICK_MIN){
+    cards.push(["Picks vs average", signed(pickPct(pk)), `right picks against the rest of the round, over ${pk.n.toLocaleString()} rounds`]);
+    if(pk.sn>=PICK_MIN) cards.push(["Set scores vs average", signed(setsPct(pk)), `over ${pk.sn.toLocaleString()} rounds with SRs saved`]);
+    cards.push(["Hard luck", String(pk.unlucky), `losses with an above-average score, against ${pk.lucky} ${pk.lucky===1?"win":"wins"} with a below-average one`]);
+  }
   const bw=bestWin(name, disc);
   if(bw) cards.push(["Best win", "#"+bw.rank, `${bw.over}, ${bw.event} ${bw.round}`]);
   const st=longestStreak(name, disc);
@@ -5182,6 +6717,8 @@ function renderProfile(){
     grid.appendChild(c);
   });
   mount.appendChild(grid);
+  tools.prepend(pictureButton(()=>({title:`${name}, ${disc.toLowerCase()}`, file:[name,disc],
+    make:()=>playerPicture(name, disc, ms, cards, hist)}), "", undefined, true));
 
   awardsSection(mount, awards);
   staffSection(mount, name);
@@ -5222,7 +6759,9 @@ function renderProfile(){
     mount.appendChild(sh2);
     mount.appendChild(tableOf([{k:"season",h:"Season",cls:"mono",
         render:r=>/^\d{4}$/.test(r.season) ? seasonLink(r.season) : document.createTextNode(r.season), csv:r=>r.season},{k:"w",h:"W",cls:"num"},
-      {k:"l",h:"L",cls:"num"},{k:"pct",h:"Win rate",cls:"num"},{k:"titles",h:"Titles",cls:"num"},
+      {k:"l",h:"L",cls:"num"},{k:"pct",h:"Win rate",cls:"num"},
+      {k:"picks",h:"Picks vs avg",cls:"num",render:r=>signed(r.picks),csv:r=>r.picks===""?"":r.picks+"%"},
+      {k:"titles",h:"Titles",cls:"num"},
       {k:"finals",h:"Finals lost",cls:"num"},{k:"sfs",h:"Semis lost",cls:"num"},
       {k:"events",h:"Tournaments",cls:"num",render:r=>{
         const b=document.createElement("button"); b.className="linkish"; b.textContent=r.events;
@@ -5299,11 +6838,14 @@ function renderProfile(){
   mount.appendChild(tableOf([
     {k:"name",h:"Opponent",render:r=>{
       const b=document.createElement("button"); b.className="linkish"; b.textContent=r.name;
-      b.addEventListener("click",()=>{ H2H_UI.a=name; H2H_UI.b=r.name; H2H_UI.disc=disc;
-        H2H_UI.sub="pair"; setHash(`h2h/${enc(name)}/${enc(r.name)}`); renderH2H();
-        const t=document.querySelector('#nav button[data-view="h2h"]'); if(t) t.click(); });
+      b.addEventListener("click",()=>openH2H(name, r.name, disc));
       return b;}, csv:r=>r.name},
     {k:"played",h:"Played",cls:"num"},{k:"record",h:"Record",cls:"mono"}], oppRows));
+  if(opp.size>oppRows.length){
+    const all=document.createElement("button"); all.type="button"; all.className="btn"; all.style.marginTop="10px";
+    all.textContent=`${name} against everyone \u2192`;
+    all.addEventListener("click",()=>openH2H(name, "", disc)); mount.appendChild(all);
+  }
 
   /* recent matches */
   const mh=document.createElement("h3"); mh.className="sec"; mh.textContent="Matches";
@@ -5329,7 +6871,9 @@ function renderProfile(){
     {k:"score",h:"Score",cls:"mono"}], rows));
   if(ms.length>60){
     const p=document.createElement("p"); p.className="hint";
-    p.textContent=`Showing the most recent 60 of ${ms.length}.`;
+    p.textContent=`Showing the most recent 60 of ${ms.length.toLocaleString()}. `;
+    const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent="See them all";
+    b.addEventListener("click",()=>openMatches({q:name, game:disc})); p.appendChild(b);
     mount.appendChild(p);
   }
 }
@@ -5340,10 +6884,27 @@ function renderProfile(){
    live in their own file so a desk save of data.json can never drop
    them. Each season lists its awards in order, in groups; an award may
    carry "votes" ([{name, votes}]) and the page then shows the vote
-   under the winner. A second season adds an "All years" table.
+   under the winner. Four views, each with its own address:
+     #awards (the newest season), #awards/2015, #awards/2015/player-of-the-year,
+     #awards/player-of-the-year, #awards/honours, #awards/all
    ================================================================== */
 let AWARDS = [];
-const AWARDS_UI = {season:""};
+const AWARDS_UI = {view:"season", season:"", award:"", at:"", atY:null, open:new Set()};
+const AW_VIEWS = [["season","By season"],["award","By award"],["honours","Honours"],["all","All years"]];
+const AW_GROUPS = ["Players","Tournaments","Community","Fact and match"];
+/* what an award was called, or took in, in other years */
+const AW_WAS = {
+  "NextGen Player of the Year":"Newcomer of the Year until 2017, NextGen Newcomer in 2018",
+  "Grand Slam of the Year":"One award with the Masters, 2008\u20132017",
+  "ATP1000 Tournament of the Year":"One award with the Grand Slams, 2008\u20132017",
+  "ATP250/500 Tournament of the Year":"IS Tournament of the Year in 2006 and 2008",
+  "Tournament of the Year":"One award for every kind of tournament, 2007 and 2020"};
+const AW_SHORT = {"Player of the Year":"Player", "Doubles Team of the Year":"Doubles Team", "Most Improved Player of the Year":"Most Improved", "NextGen Player of the Year":"NextGen/Newcomer",
+  "Disappointment of the Year":"Disappointment", "Grand Slam of the Year":"Grand Slam", "ATP1000 Tournament of the Year":"ATP1000", "ATP250/500 Tournament of the Year":"ATP250/500",
+  "Challenger of the Year":"Challenger", "Tournament of the Year":"Tournament", "Manager of the Year":"Manager", "Rookie Manager of the Year":"Rookie Manager",
+  "Yemok & Biliana Sportsmanship Award":"Sportsmanship", "DeccyB123 Contribution to TT Award":"Contribution", "Fact of the Year":"Fact", "Match of the Year":"Match"};
+const awShort = nm => AW_SHORT[nm] || nm;
+const awSour = a => /^Disappointment/.test(a.award);          // voted on like the rest, but nothing to add up
 
 async function loadAwards(){
   try{
@@ -5356,7 +6917,7 @@ async function loadAwards(){
         awards:s.awards.filter(a=>a && a.award && Array.isArray(a.winners))}))
       .sort((a,b)=>b.season.localeCompare(a.season));
   }catch(e){ AWARDS=[]; }
-  renderAwards(); renderProfile(); renderManagerPage();
+  renderAwards(); renderProfile(); renderManagerPage(); renderManagers();
 }
 
 /* The calendar row for a tournament named in an award: the calendar name
@@ -5377,34 +6938,31 @@ function awardEventManagers(a, season){
 }
 
 /* Every award a person has a share in: as a player, as half of a doubles
-   team, as Manager of the Year, or as the manager of a winning tournament.
-   Newest season first. */
+   team, as Manager of the Year, as the manager of a winning tournament, or
+   named in the Fact or Match of the Year. Newest season first. */
 function playerAwards(name){
   const k=keyOf(name), out=[];
   AWARDS.forEach(s=>s.awards.forEach(a=>{
-    const award=a.title||a.award;
+    const award=a.title||a.award, one={season:s.season, award, slug:recSlug(a.award), sour:awSour(a)};
+    const as=me=>rawKey(canonName(me))!==rawKey(me) ? ["as "+me] : [];
     if(a.type==="player" || a.type==="team"){
       a.winners.forEach(w=>{
         const parts=String(w).split("/").map(p=>p.trim());
         const me=parts.find(p=>keyOf(p)===k); if(!me) return;
-        const notes=[];
-        if(a.type==="team"){
-          const o=parts.filter(p=>p!==me).map(canonName);
-          if(o.length) notes.push("with "+o.join(" / "));
-        }
-        if(rawKey(canonName(me))!==rawKey(me)) notes.push("as "+me);
-        out.push({season:s.season, award, role:a.type==="team"?"Doubles team":"Player", note:notes.join(", ")});
+        const o=a.type==="team" ? parts.filter(p=>p!==me).map(canonName) : [];
+        out.push({...one, role:a.type==="team"?"Doubles team":"Player", note:[...(o.length?["with "+o.join(" / ")]:[]), ...as(me)].join(", ")});
       });
     } else if(a.type==="manager"){
       a.winners.forEach(w=>{
-        if(keyOf(w)===k) out.push({season:s.season, award, role:"Manager", note:""});
+        if(keyOf(w)===k) out.push({...one, role:"Manager", note:""});
       });
     } else if(a.type==="event"){
       awardEventManagers(a, s.season).forEach(e=>{
         if(e.managers.some(m=>keyOf(m)===k))
-          out.push({season:s.season, award, role:"Tournament manager", note:e.event, event:e.event});
+          out.push({...one, role:"Tournament manager", note:e.event, event:e.event});
       });
-    }
+    } else (a.people||[]).filter(p=>keyOf(p)===k).slice(0,1).forEach(me=>
+      out.push({...one, role:"Named in it", note:[a.winners.join(", "), ...as(me)].join(" \u2013 ")}));
   }));
   return out.sort((x,y)=>y.season.localeCompare(x.season));
 }
@@ -5413,50 +6971,99 @@ function playerAwards(name){
 function awardsSection(mount, list){
   if(!list.length) return;
   const h=document.createElement("h3"); h.className="sec"; h.textContent="Awards";
-  mount.appendChild(h);
-  mount.appendChild(tableOf([
+  mount.appendChild(h); awardsCss();
+  const t=tableOf([
     {k:"season",h:"Season",cls:"mono"},
-    {k:"award",h:"Award"},
+    {k:"award",h:"Award",render:r=>awLink(r.award, {view:"season", season:r.season, at:r.slug})},
     {k:"role",h:"For"},
-    {k:"note",h:"",render:r=>{
+    {k:"note",h:"",cls:"awwrap",render:r=>{
       if(!r.event) return esc(r.note||"");
       const ev=awardEvent(r.event, r.season);
       if(!ev) return esc(r.event);
       const b=document.createElement("button"); b.className="linkish"; b.textContent=r.event;
       b.addEventListener("click",()=>showEvent(ev, r.season)); return b;
-    }}], list));
+    }}], list);
+  mount.appendChild(t);
 }
 
 function awardsCss(){
   if($("awardsCss")) return;
   const st=document.createElement("style"); st.id="awardsCss";
   st.textContent=`
+.awtop{margin:4px 0 6px}
+.awtop select{max-width:100%}
+.awsub{margin:0 0 14px !important}
 .awgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:10px}
-.awcard{background:var(--panel);border:1px solid var(--rule);padding:15px 17px 16px;min-width:0}
-.awcard .awk{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.13em;
+.awcard{background:var(--panel);border:1px solid var(--rule);padding:15px 17px 16px;min-width:0;scroll-margin-top:58px}
+.awcard.awat{border-color:var(--ball)}
+.awcard .awk{display:block;background:none;border:0;padding:0;margin:0;text-align:left;cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.13em;
   text-transform:uppercase;color:var(--slate)}
+.awcard .awk:hover{color:var(--ball)}
+.awcard .awk::after{content:" \\203A";letter-spacing:0}
 .awcard .aww{font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:25px;line-height:1.15;
   margin-top:5px;overflow-wrap:anywhere}
-.awcard .aww .linkish{color:var(--ball);border-bottom-color:rgba(221,240,75,.35)}
+.awcard .aww .linkish{color:var(--ball);border-bottom-color:rgba(221,240,75,.35);text-align:left}
 .awcard .aww .linkish:hover{color:var(--line)}
 .awamp{color:var(--slate);margin:0 6px}
 .awcard .aww .awamp{font-weight:500}
-.awcard .aww.txt{font-size:19px;font-weight:600;line-height:1.25}
-.awcard .awnote{font-size:11.5px;color:var(--slate);margin-top:3px}
-.awcard .awnote .linkish{font-size:11.5px}
+.awcard .aww.txt{font-size:19px;font-weight:600;line-height:1.28}
+.awcard .awsay{font-size:12.5px;margin-top:5px;color:var(--line)}
+.awcard .awnote{font-size:12px;line-height:1.5;color:var(--slate);margin-top:4px}
+.awcard .awnote .linkish{font-size:12px;border-bottom-color:rgba(221,240,75,.25)}
 .awvotes{margin-top:11px;border-top:1px solid var(--rule);padding-top:8px}
 .awv{display:grid;grid-template-columns:1fr 70px 30px;gap:8px;align-items:center;font-size:12.5px;padding:2px 0}
+.awv>div:first-child{min-width:0;overflow-wrap:anywhere}
 .awv .bar{height:5px;background:rgba(232,239,234,.13);position:relative}
 .awv .bar i{position:absolute;left:0;top:0;bottom:0;background:var(--slate)}
 .awv.top .bar i{background:var(--ball)}
 .awv .n{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--slate);text-align:right}
-.awv .linkish{font-size:12.5px}
+.awv .linkish{font-size:12.5px;text-align:left}
+.awzero{font-size:12px;line-height:1.6;color:var(--slate);margin:6px 0 0}
+.awzero .linkish{font-size:12px;color:var(--slate)}
+.awmore{display:none;margin-top:9px}
 .awwas{font-family:"IBM Plex Sans",sans-serif;font-weight:400;font-size:12px;color:var(--slate);white-space:nowrap}
 .awtable td{white-space:normal;vertical-align:top;min-width:140px}
 .awtable td .awone{display:block}
 .awtable td .awone+.awone{margin-top:3px}
-.awtable td:first-child{white-space:nowrap;color:var(--slate);position:sticky;left:0;z-index:1;background:var(--court)}
+.awtable td .linkish{text-align:left}
+.awtable .awfact{display:block;min-width:200px;font-size:12px;line-height:1.45}
+.awtable td:first-child{color:var(--slate);position:sticky;left:0;z-index:1;background:var(--court);min-width:190px;max-width:230px}
+.awtable td:first-child small{display:block;font-size:11px;line-height:1.4;margin-top:2px;opacity:.85}
 .awtable th:first-child{left:0;z-index:3}
+.awlist td{white-space:normal;vertical-align:top;line-height:1.5}
+.awlist td.awyr,.awlist td.num{white-space:nowrap}
+.awlist td.awyr{font-family:"IBM Plex Mono",monospace}
+.awlist td.awfig{color:var(--slate);font-size:12.5px;min-width:260px}
+.awlist td.awfig .linkish{color:var(--slate)}
+.awlist .awtxt{display:block;min-width:300px}
+.awfig div+div{margin-top:3px}
+.awhon td{white-space:normal;vertical-align:top;line-height:1.45}
+.awhon td.num,.awhon td.mono{white-space:nowrap}
+.awhon td .linkish{text-align:left}
+.awhon td.awfor{color:var(--slate);font-size:12.5px}
+td.awwrap{white-space:normal;line-height:1.45;min-width:210px}
+@media(max-width:700px){
+  .awtop h3{flex:1 1 100%}
+  .awcard{padding:13px 14px 14px}
+  .awcard:not(.open) .awx{display:none}
+  .awmore{display:inline-block} .awcard.open .awmore{display:none}
+  .awtable td{min-width:112px;font-size:12.5px;padding:7px 9px}
+  .awtable th{padding-left:9px;padding-right:9px}
+  .awtable td:first-child{min-width:98px;max-width:98px;font-size:11.5px;line-height:1.4;padding-left:0;overflow-wrap:break-word}
+  .awtable th:first-child{padding-left:0}
+  .awtable .awfact{min-width:150px}
+  .awtable .awwas{white-space:normal;display:block}
+  .awlist thead{display:none}
+  .awlist table,.awlist tbody{display:block}
+  .awlist tr{display:grid;grid-template-columns:52px minmax(0,1fr);gap:1px 8px;padding:10px 0;border-bottom:1px solid var(--rule)}
+  .awlist td{border:0;padding:0;min-width:0 !important}
+  .awlist td.awp{display:none}
+  .awlist td.awfig{grid-column:2}
+  .awlist td.awfig:empty{display:none}
+  .awlist .awtxt{min-width:0}
+  .awhon td,.awhon th{padding-left:4px !important;padding-right:5px !important}
+  .awhon .awp{display:none !important}
+}
 `;
   document.head.appendChild(st);
 }
@@ -5465,7 +7072,7 @@ function awardsCss(){
    results name Challengers without the "CH" the calendar adds, so a name with
    no results of its own is looked up on that season's calendar. */
 function awardEvent(w, season){
-  const has=e=>MATCHES.some(m=>m.event===e && (m.season||"")===season);
+  const ix=tlIndex().has, has=e=>ix.has(e+"|"+season+"|Singles") || ix.has(e+"|"+season+"|Doubles");
   if(has(w)) return w;
   const c=CALENDAR.find(x=>x.season===season && x.name===w);
   return c && c.event && has(c.event) ? c.event : null;
@@ -5473,9 +7080,10 @@ function awardEvent(w, season){
 
 /* One winner (or one name in a vote list) as a link to the right page. */
 function awardName(type, w, season){
+  /* Somebody who has since changed name shows under the current name, with
+     the name the award was given to beside it. */
+  const was=(nm,p)=>{ if(rawKey(nm)===rawKey(p)) return ""; const s=document.createElement("span"); s.className="awwas"; s.textContent=` (as ${p})`; return s; };
   if(type==="player" || type==="team"){
-    /* A player who has since changed name shows under the current name,
-       with the name the award was given to beside it. */
     const disc=type==="team"?"Doubles":"Singles";
     const wrap=document.createElement("span");
     String(w).split("/").forEach((p,i)=>{
@@ -5486,19 +7094,15 @@ function awardName(type, w, season){
         const x=document.createElement("span"); x.textContent=p; wrap.appendChild(x); return;
       }
       const b=document.createElement("button"); b.className="linkish"; b.textContent=nm;
-      b.addEventListener("click",()=>showPlayer(nm,disc)); wrap.appendChild(b);
-      if(rawKey(nm)!==rawKey(p)){
-        const was=document.createElement("span"); was.className="awwas"; was.textContent=` (as ${p})`;
-        wrap.appendChild(was);
-      }
+      b.addEventListener("click",()=>showPlayer(nm,disc)); wrap.append(b, was(nm,p));
     });
     return wrap;
   }
   if(type==="manager"){
     const c=CALENDAR.find(x=>x.manager && keyOf(x.manager)===keyOf(w));
     if(c){
-      const b=document.createElement("button"); b.className="linkish"; b.textContent=w;
-      b.addEventListener("click",()=>showManager(c.manager)); return b;
+      const wrap=document.createElement("span"), b=document.createElement("button"); b.className="linkish"; b.textContent=mgrName(w);
+      b.addEventListener("click",()=>showManager(c.manager)); wrap.append(b, was(mgrName(w),w)); return wrap;
     }
   }
   const ev = type==="event" ? awardEvent(w, season) : null;
@@ -5508,135 +7112,362 @@ function awardName(type, w, season){
   }
   const s=document.createElement("span"); s.textContent=w; return s;
 }
+/* the words of a Fact or Match of the Year, its players' names as links */
+function awardText(text, people){
+  const wrap=document.createElement("span"), names=(people||[]).slice().sort((a,b)=>b.length-a.length);
+  if(!names.length){ wrap.textContent=text; return wrap; }
+  const at=new RegExp("("+names.map(n=>n.replace(/[.*+?^${}()|[\]\\]/g,"\\$&")).join("|")+")");
+  String(text).split(at).forEach((bit,i)=>{ if(bit) wrap.append(i%2 ? awardName("player", bit) : bit); });
+  return wrap;
+}
 
 function awardWinners(a, season){
   const wrap=document.createElement("span");
   a.winners.forEach((w,i)=>{
     if(i){ const x=document.createElement("span"); x.className="awamp"; x.textContent="&"; wrap.appendChild(x); }
-    wrap.appendChild(awardName(a.type, w, season));
+    wrap.appendChild(a.type==="text" ? awardText(w, a.people) : awardName(a.type, w, season));
   });
   return wrap;
 }
+/* the winners in plain words, for a post, a picture or a file */
+const awardPlain = a => a.winners.map(w=>a.type==="player"||a.type==="team" ? String(w).split("/").map(p=>canonName(p.trim())).join("/") : a.type==="manager" ? mgrName(w) : w).join(" & ").replace(/ & (?=.* & )/g,", ");
 
+/* ---- the vote ----
+   The options, most votes first, with the winner's marked and spelled as the
+   winner is; how many votes were cast; and the best of the others. "Other" is
+   several names together, so it is never the runner-up. */
+function awardVote(a){
+  const key=n=>a.type==="team" ? teamKeyOf(n) : a.type==="event"||a.type==="text" ? rawKey(n) : keyOf(n);
+  const won=new Map((a.voted||a.winners).map((w,i)=>[key(w), a.voted ? w : a.winners[i]]));
+  const list=(Array.isArray(a.votes)?a.votes:[]).filter(v=>v && v.name)
+    .map(v=>({name:won.get(key(v.name))||v.name, n:Number(v.votes)||0, won:won.has(key(v.name))}))
+    .sort((x,y)=>y.n-x.n || y.won-x.won);
+  const cast=list.reduce((t,v)=>t+v.n,0), mine=list.filter(v=>v.won), n=mine.length ? mine[0].n : 0;
+  const rest=list.filter(v=>!v.won && v.name!=="Other"), next=rest[0]&&rest[0].n ? rest[0] : null, level=next ? rest.filter(v=>v.n===next.n) : [];
+  return {list, cast, n, next, level, shared:mine.length>1, lead:n-(next?next.n:0), pct:cast ? Math.round(n/cast*100) : 0};
+}
+const awVotes = n => `${n} vote${n===1?"":"s"}`;
+function awardSays(v){
+  if(!v.cast) return "";
+  if(v.shared) return `${v.n} of ${v.cast} votes each`;
+  if(v.n===v.cast) return `All ${awVotes(v.cast)}`;
+  return `${v.n} of ${awVotes(v.cast)} (${v.pct}%), `+(v.lead>0 ? `won by ${v.lead}` : `${v.lead ? `${-v.lead} behind` : "level with"} ${v.next.name}`);
+}
+
+/* ---- the season behind it ----
+   Lines of plain words and links (see seasonPart), from the results, the
+   rankings and the calendar. A line is left out while its season is loading. */
+function awardRank(tour, season, k){           // the last list of a season: a rank, null when not in it, undefined with no list
+  const ix=rankIx(tour); let i=ix.ws.length-1; while(i>=0 && ix.ws[i].season!==season) i--;
+  if(i<0) return undefined;
+  const r=ix.pos[i].get(k); return r ? Number(r.rank) : null;
+}
+function awardFigures(a, season){
+  const out=[], loaded=loadedYears().has(+season), many=a.winners.length>1, before=String(season-1), no=r=>r ? "no. "+r : "unranked";
+  const start=who=>many ? [who+": "] : [], join=bits=>bits.flatMap((b,i)=>i ? [" \u00b7 ", ...[].concat(b)] : [].concat(b));
+  const add=(who,bits)=>{ bits=bits.filter(Boolean); if(!bits.length) return; const line=[...start(who), ...join(bits)]; if(!many && typeof line[0]==="string") line[0]=line[0].charAt(0).toUpperCase()+line[0].slice(1); out.push(line); };
+  const titles=(S,k,team)=>{ const won=S.finals.filter(m=>(team ? teamKeyOf(m.winner) : keyOf(m.winner))===k).sort((x,y)=>eventWorth(y.event,season)-eventWorth(x.event,season));
+    if(!won.length) return null; const n=won.length>4?3:won.length;
+    return [`${won.length} title${won.length===1?"":"s"}: `, ...won.slice(0,n).flatMap((m,i)=>[i ? i===n-1 && n===won.length ? " and " : ", " : "", {e:m.event}]), n<won.length ? ` and ${won.length-n} more` : ""]; };
+  if(a.type==="player" && a.group!=="Community") a.winners.forEach(w=>{
+    const k=keyOf(w), ch=/^Challenger/.test(a.award), r=awardRank("Singles",season,k), moved=/^(Most Improved|Disappointment)/.test(a.award), p=moved ? awardRank("Singles",before,k) : undefined, bits=[];
+    if(r!==undefined) bits.push(moved && p!==undefined ? `from ${no(p)} to ${no(r)}` : r ? `year-end no. ${r}` : "");
+    if(loaded){ const S=seasonSet(season,"Singles",ch?"ch":"all"), u=S.players().find(x=>x.key===k); if(u && u.played) bits.push(u.record+(ch?" at Challengers":""), titles(S,k)); }
+    add(canonName(w), bits);
+  });
+  else if(a.type==="team") a.winners.forEach(w=>{
+    const k=teamKeyOf(w), r=String(w).split("/").map(p=>awardRank("Doubles",season,keyOf(p.trim()))), bits=[];
+    if(r.every(Boolean)) bits.push(r[0]===r[1] ? `both year-end no. ${r[0]}` : `year-end no. ${r[0]} and no. ${r[1]}`);
+    if(loaded){ const S=seasonSet(season,"Doubles","all"), u=S.teams().find(x=>x.key===k); if(u && u.played) bits.push(u.record, titles(S,k,true)); }
+    add(String(w).split("/").map(p=>canonName(p.trim())).join("/"), bits);
+  });
+  else if(a.type==="event"){ if(loaded) a.winners.forEach(w=>{
+    const ev=awardEvent(w,season); if(!ev) return;
+    if(isTeamEvent(ev)){ const cup=teamTitles().find(t=>t.event===ev && t.season===season); if(cup) add(w,["won by "+teamTitleText(cup)]); return; }
+    const f=d=>seasonIndex().finals.find(m=>m.season===season && m.event===ev && m.disc===d), s=f("Singles"), d=f("Doubles"), who=m=>({n:sideOf(m,"winner"), d:m.disc});
+    if(s||d) add(w,[["won by ", ...(s?[who(s)]:[]), ...(s&&d?[" and "]:[]), ...(d?[who(d)]:[])]]);
+  }); }
+  else if(a.type==="manager" || a.group==="Community") a.winners.forEach(w=>{
+    const runs=CALENDAR.filter(c=>c.season===season && c.manager && keyOf(c.manager)===keyOf(w) && !toCome(c)), big=runs.filter(c=>/slam|masters/.test(runKind(c)));
+    if(runs.length) add(a.type==="manager" ? mgrName(w) : canonName(w), [[`managed ${runs.length} tournament${runs.length===1?"":"s"}`, ...(big.length ? [runs.length===big.length ? ": " : ", including "] : []), ...big.flatMap((c,i)=>[i ? i===big.length-1 ? " and " : ", " : "", {e:c.event}])]]);
+  });
+  else if(loaded) (a.matches||[]).forEach(([ev,disc,round,win,lost])=>{
+    const m=awardMatch(season,ev,disc,round,win,lost); if(m) out.push([{e:ev, d:disc}, ` ${seasonRound(m)}, ${disc.toLowerCase()}`+(seasonScore(m)?`: ${seasonScore(m)}`:"")]);
+  });
+  return out;
+}
+const awardMatch = (season,ev,disc,round,win,lost) => { const k=disc==="Doubles" ? teamKeyOf : keyOf; return (seasonIndex().by.get(season)||[]).find(m=>m.event===ev && m.disc===disc && m.round===round && k(m.winner)===k(win) && (!lost || k(m.loser)===k(lost))); };
+const awardLine = (line, season) => { const d=document.createElement("div"); line.forEach(p=>d.append(seasonPart(p, season, p.d||"Singles"))); return d; };
+
+/* ---- addresses ---- */
+const awNewest = () => AWARDS.length ? AWARDS[0].season : "";
+function awardsHash(full){
+  const u=AWARDS_UI;
+  if(u.view==="award") return "awards/"+(u.award||"player-of-the-year");
+  if(u.view!=="season") return "awards/"+u.view;
+  const s=u.season||awNewest(); return s && (full || u.at || s!==awNewest()) ? `awards/${s}${u.at?"/"+u.at:""}` : "awards";
+}
+function awardsFromHash(parts){
+  const [a,b]=parts; Object.assign(AWARDS_UI, {view:"season", season:"", at:"", atY:null});
+  if(!a) return;
+  if(/^\d{4}$/.test(a)){ AWARDS_UI.season=a; AWARDS_UI.at=b||""; }
+  else if(a==="all" || a==="honours") AWARDS_UI.view=a;
+  else { AWARDS_UI.view="award"; AWARDS_UI.award=recSlug(a); }
+}
+/* a step the browser's Back button can take back */
+function awardsGo(to){
+  const here=viewOn("v-awards"); Object.assign(AWARDS_UI, {at:"", atY:null}, to);
+  setHash(awardsHash());
+  if(!here){ openView("awards"); if(!AWARDS_UI.at) scrollTo(0,0); return; }
+  renderAwards(); const m=$("awardsMount"); if(!AWARDS_UI.at && m && m.getBoundingClientRect().top<0) scrollTo(0, m.getBoundingClientRect().top+scrollY-8);
+}
+function awLink(text, to){ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=text; b.addEventListener("click",()=>awardsGo(to)); return b; }
+
+/* every award, in groups: [name, group, [{season, a}]], newest season first */
+function awardList(){
+  const by=new Map();
+  AWARDS.forEach(s=>s.awards.forEach(a=>{ let e=by.get(a.award); if(!e) by.set(a.award, e={name:a.award, slug:recSlug(a.award), group:a.group||"Awards", type:a.type, given:[]}); e.given.push({season:s.season, a}); }));
+  const at=g=>{ const i=AW_GROUPS.indexOf(g); return i<0 ? 99 : i; };
+  return [...by.values()].map((e,i)=>({...e,i})).sort((x,y)=>at(x.group)-at(y.group) || x.i-y.i);
+}
+
+/* ---- the page ---- */
 function renderAwards(){
   if(!viewOn("v-awards")) return;
   const mount=$("awardsMount"); if(!mount) return;
+  /* still at the award the address names, or not there yet: stay with it as the older seasons fill the page in */
+  const stay=AWARDS_UI.atY===null || Math.abs(scrollY-AWARDS_UI.atY)<3;
   mount.innerHTML="";
-  awardsCss();
   if(!AWARDS.length){
     mount.innerHTML=`<div class="empty"><strong>No awards yet</strong>The awards list hasn't loaded.</div>`;
     return;
   }
-  const seasons=AWARDS.map(s=>s.season);
-  if(AWARDS_UI.season!=="all" || seasons.length<2)
-    if(!seasons.includes(AWARDS_UI.season)) AWARDS_UI.season=seasons[0];
-
-  const nav=document.createElement("div"); nav.className="subnav"; nav.style.marginTop="0";
-  const opts=seasons.map(s=>[s,s]);
-  if(seasons.length>1) opts.push(["all","All years"]);
-  opts.forEach(([k,label])=>{
-    const b=document.createElement("button"); b.textContent=label;
-    b.setAttribute("aria-pressed", String(AWARDS_UI.season===k));
-    b.addEventListener("click",()=>{ AWARDS_UI.season=k; setHash("awards/"+k); renderAwards(); });
-    nav.appendChild(b);
-  });
-  mount.appendChild(nav);
-
-  if(AWARDS_UI.season==="all"){ renderAwardsTable(mount); return; }
-
-  const S=AWARDS.find(s=>s.season===AWARDS_UI.season);
-  const lede=document.createElement("p"); lede.className="lede";
-  const played=MATCHES.some(m=>(m.season||"")===S.season);
-  lede.textContent=`The Tennis Tipping Awards for the ${S.season} season, as posted on the forum.`;
-  mount.appendChild(lede);
-
-  const groups=[];
-  S.awards.forEach(a=>{
-    const g=a.group||"Awards";
-    let G=groups.find(x=>x.name===g);
-    if(!G){ G={name:g, list:[]}; groups.push(G); }
-    G.list.push(a);
-  });
-  groups.forEach(G=>{
-    const h=document.createElement("h3"); h.className="sec"; h.textContent=G.name;
-    mount.appendChild(h);
-    const grid=document.createElement("div"); grid.className="awgrid";
-    G.list.forEach(a=>{
-      const c=document.createElement("div"); c.className="awcard";
-      const k=document.createElement("div"); k.className="awk"; k.textContent=a.title||a.award;
-      const w=document.createElement("div"); w.className="aww"+(a.type==="text"?" txt":"");
-      w.appendChild(awardWinners(a, S.season));
-      c.appendChild(k); c.appendChild(w);
-      const em = a.type==="event" ? awardEventManagers(a, S.season).filter(e=>e.managers.length) : [];
-      if(em.length){
-        const n=document.createElement("div"); n.className="awnote";
-        n.appendChild(document.createTextNode("Managed by "));
-        em.forEach((e,j)=>{
-          if(j) n.appendChild(document.createTextNode(", "));
-          e.managers.forEach((m,i)=>{
-            if(i) n.appendChild(document.createTextNode(" and "));
-            n.appendChild(awardName("manager", m, S.season));
-          });
-          if(a.winners.length>1) n.appendChild(document.createTextNode(` (${e.event})`));
-        });
-        c.appendChild(n);
-      }
-      if(played && a.type==="event" && a.winners.some(x=>!awardEvent(x, S.season))){
-        const n=document.createElement("div"); n.className="awnote";
-        n.textContent="Results not on the site yet"; c.appendChild(n);
-      }
-      if(a.note){
-        const n=document.createElement("div"); n.className="awnote"; n.textContent=a.note; c.appendChild(n);
-      }
-      const votes=(Array.isArray(a.votes)?a.votes:[]).filter(v=>v && v.name)
-        .map(v=>({name:v.name, n:Number(v.votes)||0})).sort((x,y)=>y.n-x.n);
-      if(votes.length){
-        const max=votes[0].n||1;
-        const box=document.createElement("div"); box.className="awvotes";
-        votes.forEach(v=>{
-          const r=document.createElement("div"); r.className="awv"+(v.n===votes[0].n?" top":"");
-          const nm=document.createElement("div"); nm.appendChild(awardName(a.type, v.name, S.season));
-          const bar=document.createElement("div"); bar.className="bar";
-          bar.innerHTML=`<i style="width:${Math.round(v.n/max*100)}%"></i>`;
-          const n=document.createElement("div"); n.className="n"; n.textContent=v.n;
-          r.appendChild(nm); r.appendChild(bar); r.appendChild(n);
-          box.appendChild(r);
-        });
-        c.appendChild(box);
-      }
-      grid.appendChild(c);
-    });
-    mount.appendChild(grid);
-  });
+  recCss(); tabCss(); seasonCss(); awardsCss();
+  const u=AWARDS_UI; if(u.view==="season" && !AWARDS.some(s=>s.season===u.season)) u.season=awNewest();
+  const bar=rkEl("div","recbar"); bar.setAttribute("role","group"); bar.setAttribute("aria-label","Parts of the awards"); bar.style.marginTop="0";
+  AW_VIEWS.forEach(([k,label])=>{ const b=rkEl("button","",label); b.type="button"; b.setAttribute("aria-pressed",String(u.view===k)); b.addEventListener("click",()=>awardsGo({view:k})); bar.appendChild(b); });
+  mount.appendChild(bar);
+  const top=rkEl("div","sstop awtop"), tools=rkEl("div","ttools"), body=rkEl("div",""); mount.append(top, body);
+  const page=u.view==="award" ? awardsOne(top,body) : u.view==="honours" ? awardsHonours(top,body) : u.view==="all" ? awardsTable(top,body) : awardsSeason(top,body);
+  const link=rkEl("button","btn sm","Copy link"); link.type="button";
+  link.addEventListener("click",()=>copyText(siteLink(awardsHash(true))).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ link.textContent="Copy link"; },1800)));
+  tools.append(link);
+  if(page.post) tools.append(mtfButton(page.post));
+  if(page.pic) tools.append(pictureButton(page.pic));
+  if(page.csv){ const b=rkEl("button","btn sm","Download CSV"); b.type="button"; b.addEventListener("click",page.csv); tools.append(b); }
+  top.after(tools); tools.style.margin="0 0 12px";
+  if(!EDIT && location.hash.slice(1).split("/")[0]==="awards"){ const h="#"+awardsHash(); if(location.hash!==h) try{ history.replaceState(history.state,"",h); }catch(e){} }      // no extra step for the back button
+  if(u.at && u.view==="season"){ const c=$("aw-"+u.at); if(c){ c.classList.add("awat"); if(stay) requestAnimationFrame(()=>{ if(!c.isConnected || u.atY===-9) return; c.scrollIntoView(); u.atY=scrollY; }); } }
+}
+/* every vote, one option to a line */
+function awardsCsv(rows, name){
+  const out=rows.flatMap(({season,a})=>{ const v=awardVote(a), one={season, group:a.group||"", award:a.title||a.award, winner:awardPlain(a), cast:v.cast||""};
+    return v.list.length ? v.list.map(x=>({...one, option:x.name, votes:x.n, won:x.won?"yes":""})) : [{...one, option:"", votes:"", won:"yes"}]; });
+  downloadCsv([["season","Season"],["group","Group"],["award","Award"],["winner","Winner"],["option","Option in the vote"],["votes","Votes"],["cast","Votes cast"],["won","Won"]].map(([k,h])=>({k,h})), out, name+".csv");
 }
 
-/* Every award by season, newest season first. */
-function renderAwardsTable(mount){
-  const names=[];
-  AWARDS.forEach(s=>s.awards.forEach(a=>{ if(!names.includes(a.award)) names.push(a.award); }));
-  const scroll=document.createElement("div"); scroll.className="tablescroll";
-  const t=document.createElement("table"); t.className="awtable";
-  const head=document.createElement("tr");
-  ["Award"].concat(AWARDS.map(s=>s.season)).forEach(h=>{
-    const th=document.createElement("th"); th.className="nosort"; th.textContent=h; head.appendChild(th); });
-  const thead=document.createElement("thead"); thead.appendChild(head); t.appendChild(thead);
-  const body=document.createElement("tbody");
-  names.forEach(nm=>{
-    const tr=document.createElement("tr");
-    const td0=document.createElement("td"); td0.textContent=nm; tr.appendChild(td0);
+/* ---------------- one season ---------------- */
+function awardsSeason(top, mount){
+  const u=AWARDS_UI, seasons=AWARDS.map(s=>s.season), S=AWARDS.find(s=>s.season===u.season), idx=seasons.indexOf(S.season), year=S.season;
+  const h=rkEl("h3","sec",`${year} awards`); h.style.margin="0";
+  const step=(label,s,say)=>{ const b=rkEl("button","btn sm",label); b.type="button"; b.setAttribute("aria-label",say); if(!s){ b.disabled=true; b.style.opacity=".4"; } else b.addEventListener("click",()=>awardsGo({season:s})); return b; };
+  const pick=selectOf(seasons.map(s=>[s,s]), year, v=>awardsGo({season:v})); pick.setAttribute("aria-label","Season");
+  const ctl=rkEl("div","ssctl"); ctl.append(step(`\u2190 ${seasons[idx+1]||""}`.trim(), seasons[idx+1], "Season before"), pick, step(`${seasons[idx-1]||""} \u2192`.trim(), seasons[idx-1], "Season after")); top.append(h, ctl);
+  const loaded=loadedYears().has(+year), hint=rkEl("p","hint awsub", !loaded && OLDER ? `Loading the ${year} results\u2026` : "As voted on the forum. Pick an award\u2019s name to see everybody who has won it."); mount.appendChild(hint);
+
+  const list=awardList(), groups=[...new Set(list.map(e=>e.group))].map(g=>({name:g, list:S.awards.filter(a=>(a.group||"Awards")===g)})).filter(g=>g.list.length);
+  groups.forEach(G=>{
+    mount.appendChild(rkEl("h3","sec",G.name)); const grid=rkEl("div","awgrid"); G.list.forEach(a=>grid.appendChild(awardCard(a, year, loaded))); mount.appendChild(grid); });
+
+  const named=a=>{ const v=awardVote(a), who=a.type==="event" ? awardEventManagers(a,year).flatMap(e=>e.managers.map(mgrName)) : []; return {what:a.title||a.award, who:awardPlain(a), by:joinNames([...new Set(who)],9), says:v.cast ? v.shared ? `${v.n} of ${v.cast} votes each` : `${v.n} of ${awVotes(v.cast)}` : ""}; };
+  return {
+    post:()=>[bb(`Tennis Tipping Awards ${year}`), ...groups.map(G=>[bb(G.name), ...G.list.map(a=>{ const x=named(a); return `${x.what}: ${x.who}${x.by?`, managed by ${x.by}`:""}${x.says?` (${x.says})`:""}`; })].join("\n")), siteLink(awardsHash(true))].join("\n\n"),
+    pic:()=>({title:`${year} awards`, file:["awards",year], make:()=>awardsPicture(`${year} awards`, "As voted on the forum", groups.map(G=>({name:G.name, list:G.list.map(a=>({...named(a), text:a.type==="text"}))})))}),
+    csv:()=>awardsCsv(S.awards.map(a=>({season:year,a})), `awards-${year}`)};
+}
+function awardCard(a, season, loaded){
+  const c=rkEl("div","awcard"), slug=recSlug(a.award), v=awardVote(a), note=(...kids)=>{ const n=rkEl("div","awnote",...kids); c.appendChild(n); return n; }; c.id="aw-"+slug;
+  const k=rkEl("button","awk",a.title||a.award); k.type="button"; k.title="Everybody who has won it"; k.addEventListener("click",()=>awardsGo({view:"award", award:slug}));
+  c.append(k, rkEl("div","aww"+(a.type==="text"?" txt":""), awardWinners(a, season)));
+  if(v.cast) c.appendChild(rkEl("div","awsay",awardSays(v)));
+  const em=a.type==="event" ? awardEventManagers(a, season).filter(e=>e.managers.length) : [];
+  if(em.length){
+    const n=note("Managed by ");
+    em.forEach((e,j)=>{ if(j) n.append(", "); e.managers.forEach((m,i)=>n.append(i?" and ":"", awardName("manager", m, season))); if(a.winners.length>1) n.append(` (${e.event})`); });
+  }
+  awardFigures(a, season).forEach(line=>{ const d=awardLine(line, season); d.className="awnote"; c.appendChild(d); });
+  if(loaded && a.type==="event" && a.winners.some(x=>!awardEvent(x, season))) note("Results not on the site yet");
+  if(a.note) note(a.note);
+  const some=v.list.filter(x=>x.n), none=v.list.filter(x=>!x.n);
+  if(some.length){
+    const box=rkEl("div","awvotes"), max=some[0].n;
+    some.forEach((x,i)=>{ const bar=rkEl("div","bar"); bar.innerHTML=`<i style="width:${Math.round(x.n/max*100)}%"></i>`;
+      box.appendChild(rkEl("div","awv"+(x.won?" top":"")+(i>2 && !x.won?" awx":""), rkEl("div","",awardName(x.name==="Other"?"text":a.type, x.name, season)), bar, rkEl("div","n",String(x.n)))); });
+    if(none.length){ const z=rkEl("p","awzero awx","No votes: "); none.forEach((x,i)=>z.append(i ? a.type==="text"?"; ":", " : "", awardName(a.type, x.name, season))); box.appendChild(z); }
+    const hid=box.querySelectorAll(".awx").length;
+    if(hid){ const b=rkEl("button","btn sm awmore",`All ${v.list.length} in the vote`); b.type="button"; b.addEventListener("click",()=>c.classList.add("open")); box.appendChild(b); }
+    c.appendChild(box);
+  }
+  return c;
+}
+/* The season's winners two to a row; a fact or a match, being a sentence, has
+   the whole width. */
+function awardsPicture(title, sub, groups){
+  const LF=PIC.mono(21), WF=PIC.head(48), TF=PIC.head(40,600), SF=PIC.sans(25), wide=PIC.wide-2*PIC.pad, GAP=48, half=(wide-GAP)/2, rows=[];
+  groups.forEach(G=>{ let two=null;
+    if(G.name) rows.push({head:G.name, h:66});
+    G.list.forEach(x=>{ const max=x.text?wide:half, font=x.text?TF:WF, lines=picWrap(x.text ? x.who : recWide(x.who), font, max, 3), say=[x.by?`Managed by ${x.by}`:"", x.says].filter(Boolean), says=picWrap(say.join(" \u00b7 "), SF, max, 2), h=34+lines.length*(x.text?44:50)+says.length*33+30, cell={x, lines, font, says, h};
+      if(x.text){ two=null; rows.push({cells:[cell], h}); } else if(two){ two.cells.push(cell); two.h=Math.max(two.h,h); two=null; } else rows.push(two={cells:[cell], h}); }); });
+  return picSheet({eyebrow:"Tennis Tipping awards", title, sub, height:rows.reduce((t,r)=>t+r.h,0),
+    body:(c,left,y0)=>{ let y=y0; rows.forEach(r=>{
+      if(r.head){ picText(c, r.head.toUpperCase(), left, y+38, {font:PIC.head(30,600), color:PIC.line}); picLine(c, left, y+50, left+wide, y+50, PIC.rule2); }
+      else r.cells.forEach((q,i)=>{ const x=left+i*(half+GAP); let at=y+22; picText(c, q.x.what.toUpperCase(), x, at, {font:LF, color:PIC.slate, spacing:1.5, max:q.x.text?wide:half});
+        at+=4; q.lines.forEach(l=>{ at+=q.x.text?44:50; picText(c, l, x, at-4, {font:q.font, color:PIC.ball, max:q.x.text?wide:half}); });
+        q.says.forEach(l=>{ at+=33; picText(c, l, x, at-2, {font:SF, color:PIC.slate, max:q.x.text?wide:half}); }); });
+      y+=r.h; }); }});
+}
+
+/* ---------------- one award through the years ---------------- */
+function awardsOne(top, mount){
+  const u=AWARDS_UI, list=awardList(), E=list.find(e=>e.slug===u.award)||list[0]; u.award=E.slug;
+  const h=rkEl("h3","sec",E.name); h.style.margin="0";
+  const pick=document.createElement("select"); pick.setAttribute("aria-label","Award");
+  [...new Set(list.map(e=>e.group))].forEach(g=>{ const o=document.createElement("optgroup"); o.label=g; list.filter(e=>e.group===g).forEach(e=>{ const x=document.createElement("option"); x.value=e.slug; x.textContent=e.name; o.appendChild(x); }); pick.appendChild(o); });
+  pick.value=E.slug; pick.addEventListener("change",()=>awardsGo({award:pick.value})); const ctl=rkEl("div","ssctl"); ctl.append(pick); top.append(h, ctl);
+  const dbl=E.type==="team", years=E.given.map(g=>g.season), text=E.type==="text", event=E.type==="event";
+  const say=[text ? `${years.length} seasons, ${years[years.length-1]}\u2013${years[0]}` : "", AW_WAS[E.name]||""].filter(Boolean);
+  if(say.length) mount.appendChild(rkEl("p","hint awsub",say.join(". ")+"."));
+
+  /* who has won it most: the winner, not whoever managed it */
+  const wins=awardUnits([E]).filter(x=>x.n>1), most=wins.filter(x=>x.n===wins[0].n), votes=E.given.map(g=>({...g, v:awardVote(g.a)})).filter(g=>g.v.cast);
+  const alone=votes.filter(g=>!g.v.shared && g.v.next && g.v.lead>=0), tight=alone.slice().sort((x,y)=>x.v.lead-y.v.lead || y.v.cast-x.v.cast)[0], big=alone.slice().sort((x,y)=>y.v.n/y.v.cast-x.v.n/x.v.cast)[0];
+  const one=g=>`${awardPlain(g.a)}, ${g.season}`, no1=/^Player of the Year/.test(E.name) ? E.given.filter(g=>g.a.winners.some(w=>awardRank("Singles",g.season,keyOf(w))===1)) : [];
+  if(!text) rkTiles(mount, [["Seasons", String(years.length), years.length>1?`${years[years.length-1]}\u2013${years[0]}`:years[0]],
+    most.length ? ["Won most", String(most[0].n), most.length>3 ? `${most.length} have won it ${most[0].n===2?"twice":most[0].n+" times"}` : most.map(x=>`${x.name} (${x.years.join(", ")})`).join("; ")] : null,
+    no1.length && !OLDER ? ["Also year-end no. 1", `${no1.length} of ${years.length}`, "in the singles rankings"] : null,
+    tight ? ["Closest vote", `${tight.v.n}\u2013${tight.v.next.n}`, one(tight)] : null,
+    big ? ["Biggest win", big.v.pct+"%", `${big.v.n} of ${awVotes(big.v.cast)}, ${one(big)}`] : null]).style.marginBottom="16px";
+  if(OLDER) rkNote(mount,"Loading the older seasons\u2026");
+
+  const first=+years[years.length-1], last=+years[0], rows=[]; for(let y=last;y>=first;y--){ const g=E.given.find(x=>+x.season===y); rows.push(g ? {season:g.season, a:g.a, v:awardVote(g.a)} : {season:String(y)}); }
+  const dash='<span class="dim">\u2014</span>';
+  const cols=[{k:"season",h:"Season",cls:"awyr",render:r=>r.a ? awLink(r.season,{view:"season",season:r.season,at:E.slug}) : esc(r.season)},
+    {k:"w",h:"Winner",render:r=>{ if(!r.a) return '<span class="dim">Not among the awards posted</span>'; const s=rkEl("span",text?"awtxt":"",awardWinners(r.a,r.season));
+      if(event){ const m=awardEventManagers(r.a,r.season).filter(e=>e.managers.length); if(m.length) s.append(rkEl("span","dim",` (${[...new Set(m.flatMap(e=>e.managers.map(mgrName)))].join(", ")})`)); }
+      if(r.v.cast) s.append(phoneOnly(awardSays(r.v))); return s; }, csv:r=>r.a?awardPlain(r.a):""},
+    {k:"votes",h:"Votes",cls:"num awp",render:r=>r.a&&r.v.cast ? `${r.v.n} <span class="dim">of ${r.v.cast}</span>` : dash, csv:r=>r.a&&r.v.cast?`${r.v.n} of ${r.v.cast}`:""},
+    {k:"next",h:"Next",cls:"awp",render:r=>{ if(!r.a||!r.v.next) return r.a&&r.v.cast?'<span class="dim">nobody</span>':dash; const s=rkEl("span",text?"awtxt":""); r.v.level.slice(0,2).forEach((x,i)=>s.append(i?", ":"", awardName(E.type,x.name,r.season))); if(r.v.level.length>2) s.append(` and ${r.v.level.length-2} more`); s.append(rkEl("span","dim",` ${r.v.next.n}`)); return s; }, csv:r=>r.a&&r.v.next?r.v.next.name:""},
+    ...(/^Fact/.test(E.name) ? [] : [{k:"fig",h:event?"Champions":text?"Score":"That season",cls:"awfig",render:r=>{ const s=document.createDocumentFragment(); if(r.a) awardFigures(r.a,r.season).forEach(l=>s.append(awardLine(l,r.season))); return s; }}])];
+  const t=tableOf(cols, rows); t.classList.add("awlist"); mount.appendChild(t);
+  if(!text && !event && awPlays(E)) mount.appendChild(rkEl("p","hint","Records are main-draw matches at "+(/^Challenger/.test(E.name)?"Challengers":"every kind of event")+"; year-end is the last ranking list of the season."));
+
+  const given=rows.filter(r=>r.a);
+  return {
+    post:()=>[[bb(E.name), ...given.map(r=>`${r.season}: ${awardPlain(r.a)}${r.v.cast?` (${r.v.n} of ${r.v.cast}${r.v.shared?" each":""})`:""}`)].join("\n"), siteLink(awardsHash(true))].join("\n\n"),
+    pic:()=>({title:E.name, file:["awards",E.slug], make:()=>{ if(text) return awardsPicture(E.name, "", [{list:given.map(r=>({what:r.season, who:awardPlain(r.a), says:`${r.v.n} of ${awVotes(r.v.cast)}`, text:true}))}]);
+      const w=tableOf([{k:"season",h:"Season",cls:"mono"},{k:"w",h:"Winner",cls:"rv",render:r=>esc(recWide(awardPlain(r.a)))},{k:"n",h:"Votes",cls:"num",render:r=>r.v.cast?`${r.v.n} of ${r.v.cast}`:"\u2014"}], given); return tablePicture("Tennis Tipping awards", E.name, AW_WAS[E.name]||"", w.querySelector("table")); }}),
+    csv:()=>awardsCsv(E.given, `awards-${E.slug}`)};
+}
+const awPlays = E => E.type==="team" || (E.type==="player" && E.group!=="Community");
+
+/* ---------------- honours: across every season ---------------- */
+/* Who, which pair or which tournament has won each of these awards, and when.
+   A tournament keeps one line whatever it was called that year. */
+function awardUnits(list){
+  const by=new Map();
+  list.forEach(E=>{ if(E.type==="text") return; E.given.forEach(({season,a})=>a.winners.forEach(w=>{
+    const row=a.type==="event" ? awardEventRow(w,season) : null, id=row ? tourneyId(row) : w, k=E.name+"|"+(a.type==="team" ? teamKeyOf(w) : a.type==="event" ? id : keyOf(w));
+    let x=by.get(k); if(!x) by.set(k, x={award:E.name, slug:E.slug, type:a.type, name:a.type==="event" ? id : a.type==="manager" ? mgrName(w) : a.type==="team" ? canonTeam(w) : canonName(w), w, years:[], n:0});
+    if(!x.years.includes(season)){ x.years.push(season); x.n++; } })); });
+  by.forEach(x=>x.years.sort());
+  return [...by.values()].sort((x,y)=>y.n-x.n || y.years[y.years.length-1].localeCompare(x.years[x.years.length-1]) || recName(x,y));
+}
+/* what each person has, one line per person; kind says how it was won */
+function awardPeople(){
+  const by=new Map(), add=(who,kind,season,award,sour)=>{ const k=keyOf(who); let p=by.get(k); if(!p) by.set(k, p={k, name:mgrName(who), play:0, manage:0, spirit:0, named:0, n:0, got:[], sour:0});
+    if(sour){ p.sour++; return; } p[kind]++; p.n++; p.got.push({kind,season,award}); };
+  AWARDS.forEach(({season,awards})=>awards.forEach(a=>{ const nm=a.award;
+    if(a.type==="player"||a.type==="team") a.winners.forEach(w=>String(w).split("/").forEach(p=>add(p.trim(), a.group==="Community"?"spirit":"play", season, nm, awSour(a))));
+    else if(a.type==="manager") a.winners.forEach(w=>add(w,"manage",season,nm));
+    else if(a.type==="event") awardEventManagers(a,season).forEach(e=>[...new Map(e.managers.map(m=>[keyOf(m),m])).values()].forEach(m=>add(m,"manage",season,nm)));
+    else [...new Map((a.people||[]).map(p=>[keyOf(p),p])).values()].forEach(p=>add(p,"named",season,nm)); }));
+  return [...by.values()].filter(p=>p.n);
+}
+/* "Doubles Team 2019, 2021; Player 2022" */
+function awardGot(got){
+  const by=new Map(); got.slice().sort((x,y)=>x.season.localeCompare(y.season)).forEach(g=>{ const s=awShort(g.award); if(!by.has(s)) by.set(s,new Map()); const m=by.get(s); m.set(g.season,(m.get(g.season)||0)+1); });
+  return [...by].sort((x,y)=>y[1].size-x[1].size).map(([s,m])=>`${s} ${[...m].map(([y,n])=>n>1?`${y} (${n})`:y).join(", ")}`).join("; ");
+}
+function awardsHonours(top, mount){
+  const h=rkEl("h3","sec","Honours"); h.style.margin="0"; top.append(h);
+  mount.appendChild(rkEl("p","hint awsub","Every season together. A tournament\u2019s award counts for whoever managed it, a doubles team\u2019s for both partners, and a Fact or Match of the Year for the players named in it. Disappointment of the Year isn\u2019t added to anybody\u2019s total."));
+  const grid=rkEl("div","recgrid"); mount.appendChild(grid);
+  const people=awardPeople(), list=awardList(), who=(r,disc)=>{ const b=rkEl("button","linkish",r.name); b.type="button"; const ran=!REG.has(r.k); b.addEventListener("click",()=>ran ? showManager(r.name) : showPlayer(r.name,disc||"Singles")); return CALENDAR.some(c=>c.manager&&keyOf(c.manager)===r.k) || !ran ? b : document.createTextNode(r.name); };
+  const name={k:"name",h:"Name",render:r=>who(r),csv:r=>r.name}, desc=k=>(x,y)=>y[k]-x[k] || recName(x,y);
+  const says=r=>[[r.play,"playing"],[r.manage,"managing"],[r.spirit,"community"],[r.named,"fact or match"]].filter(x=>x[0]).map(x=>x.join(" ")).join(", ");
+  awCard(grid, {title:"Most awards", by:["n"], rows:people.slice().sort(desc("n")), cols:[{...name,render:r=>{ const s=rkEl("span","",who(r)); s.append(phoneOnly(says(r))); return s; }},{k:"n",h:"Awards",cls:"num"},
+    ...[["play","Playing"],["manage","Managing"],["spirit","Community"],["named","Fact, match"]].map(([k,h])=>({k,h,cls:"num awp",render:r=>r[k]||'<span class="dim">\u2014</span>',csv:r=>r[k]}))]});
+  const part=(title,hint,kind)=>awCard(grid, {title, hint, by:["m"], rows:people.filter(p=>p[kind]).map(p=>({...p, m:p[kind], what:awardGot(p.got.filter(g=>g.kind===kind))})).sort(desc("m")),
+    cols:[name,{k:"m",h:"Awards",cls:"num"},{k:"what",h:"For",cls:"awfor",pic:r=>r.what.replace(/\b20(\d\d)\b/g,"\u2019$1").replace(/Challenger/g,"CH").replace(/Grand Slam/g,"GS")}]});
+  part("Most as a player","Player, Doubles Team, Most Improved, NextGen or Newcomer, and Challenger King/Queen","play");
+  part("Most as a manager","Manager and Rookie Manager of the Year, and every winning tournament managed","manage");
+  awCard(grid, {title:"Won it more than once", by:["n"], rows:awardUnits(list.filter(e=>!awSour({award:e.name}))).filter(x=>x.n>1),
+    cols:[{k:"name",h:"Winner",render:r=>r.type==="event" ? awTourney(r.name) : awardName(r.type,r.name),csv:r=>r.name},{k:"award",h:"Award",render:r=>awLink(awShort(r.award),{view:"award",award:r.slug}),csv:r=>awShort(r.award)},{k:"n",h:"Times",cls:"num"},{k:"yrs",h:"Seasons",cls:"awfor",render:r=>esc(r.years.join(", ")),csv:r=>r.years.join(", ")}]});
+
+  const votes=list.flatMap(E=>E.given.map(g=>({...g, E, v:awardVote(g.a)}))).filter(g=>g.v.cast && g.E.type!=="text"), alone=votes.filter(g=>!g.v.shared && g.v.next && g.v.lead>=0);
+  const vcols=[{k:"w",h:"Winner",render:r=>{ const s=rkEl("span","",awardWinners(r.a,r.season)); s.append(phoneOnly(`${awShort(r.E.name)}, ${r.season}`)); return s; },csv:r=>awardPlain(r.a)},
+    {k:"award",h:"Award",cls:"awp",render:r=>awLink(`${awShort(r.E.name)} ${r.season}`,{view:"season",season:r.season,at:r.E.slug}),csv:r=>`${awShort(r.E.name)} ${r.season}`}];
+  const next=r=>{ const s=rkEl("span","",awardName(r.E.type,r.v.next.name,r.season)); if(r.v.level.length>1) s.append(rkEl("span","dim",` and ${r.v.level.length-1} more`)); return s; };
+  awCard(grid, {title:"Closest votes", hint:"The smallest leads for an outright winner, the most votes cast first", by:["lead"], rows:alone.filter(g=>g.v.lead<=1).map(g=>({...g, lead:g.v.lead})).sort((x,y)=>x.lead-y.lead || y.v.cast-x.v.cast),
+    cols:[...vcols,{k:"next",h:"Next",render:next,csv:r=>r.v.next.name},{k:"sc",h:"Votes",cls:"num",render:r=>`${r.v.n}\u2013${r.v.next.n}`,csv:r=>`${r.v.n}\u2013${r.v.next.n}`}]});
+  awCard(grid, {title:"Most one-sided votes", hint:"The biggest share of the vote, with at least 20 votes cast", by:["share"], rows:votes.filter(g=>g.v.cast>=20 && !g.v.shared).map(g=>({...g, share:Math.round(g.v.n/g.v.cast*1000)/10})).sort((x,y)=>y.share-x.share || y.v.cast-x.v.cast),
+    cols:[...vcols,{k:"of",h:"Votes",cls:"num",render:r=>`${r.v.n} of ${r.v.cast}`,csv:r=>`${r.v.n} of ${r.v.cast}`},{k:"share",h:"Share",cls:"num",render:r=>r.share.toFixed(1)+"%",csv:r=>r.share.toFixed(1)+"%"}]});
+  /* on the ballot, winning or not; both partners of a team */
+  const up=new Map(); votes.forEach(g=>{ if(!/^(player|team|manager)$/.test(g.E.type) || awSour(g.a)) return; const seen=new Set(); g.v.list.forEach(x=>{ if(x.name==="Other") return; String(x.name).split(g.E.type==="team"?"/":"\u0000").forEach(p=>{ const k=keyOf(p.trim()), id=k; if(seen.has(id)) return; seen.add(id);
+    let r=up.get(k); if(!r) up.set(k, r={k, name:mgrName(p.trim()), n:0, won:0, got:0}); r.n++; r.got+=x.n; if(x.won) r.won++; }); }); });
+  awCard(grid, {title:"Most nominations", hint:"Times among the names in a vote, for the awards given to a person or a team", by:["n"], rows:[...up.values()].sort(desc("n")),
+    cols:[name,{k:"n",h:"Nominated",cls:"num"},{k:"won",h:"Won",cls:"num",render:r=>r.won||'<span class="dim">\u2014</span>',csv:r=>r.won}]});
+  awCard(grid, {title:"Shared awards", hint:"Level at the top of the vote, so more than one winner", rows:votes.filter(g=>g.v.shared).sort((x,y)=>y.season.localeCompare(x.season)), cols:[{k:"season",h:"Season",cls:"mono awp"},{k:"award",h:"Award",cls:"awp",render:r=>awLink(awShort(r.E.name),{view:"season",season:r.season,at:r.E.slug}),csv:r=>awShort(r.E.name)},{...vcols[0],h:"Winners"},{k:"each",h:"Votes each",cls:"num",render:r=>String(r.v.n),csv:r=>r.v.n}]});
+  return {csv:()=>downloadCsv([{k:"name",h:"Name"},{k:"n",h:"Awards"},{k:"play",h:"Playing"},{k:"manage",h:"Managing"},{k:"spirit",h:"Community"},{k:"named",h:"Fact or match"},{k:"what",h:"For"}], people.slice().sort(desc("n")).map(p=>({...p, what:awardGot(p.got)})), "awards-honours.csv")};
+}
+function awTourney(id){ if(!tourneys().has(id)) return document.createTextNode(id); const b=rkEl("button","linkish",id); b.type="button"; b.addEventListener("click",()=>showTourney(id)); return b; }
+
+/* A table in a card with its own ways to pass it on, cut to the first ten. */
+function awCard(grid, o){
+  if(!o.rows.length) return;
+  const st=AWARDS_UI, id=o.title, top=10, card=rkEl("div","reccard awhon"), head=rkEl("div","rh"), body=rkEl("div",""); let rows=o.rows, cols=o.cols;
+  if(o.by){ const rk=recRanks({by:o.by, rows}); rows=rows.map((r,i)=>({...r,_rk:rk[i]})); cols=[{k:"_rk",h:"#",cls:"num rk"}, ...cols.map(c=>c.k===o.by[0]?{...c,cls:(c.cls||"")+" rv"}:c)]; }
+  const n=()=>st.open.has(id)?rows.length:Math.min(top,rows.length);
+  const draw=()=>{ const shown=rows.slice(0,n()), t=tableOf(cols,shown); if(o.by) t.querySelector("th").classList.add("rkh"); cols.forEach((c,i)=>{ if(/\bawp\b/.test(c.cls||"")) t.querySelectorAll("th")[i].classList.add("awp"); });
+    [...t.querySelectorAll("tbody tr")].forEach((tr,i)=>{ if(shown[i]._rk===1) tr.classList.add("rec1"); }); body.replaceChildren(t); };
+  head.appendChild(rkEl("h4","",o.title)); const btn=(t,go)=>{ const b=rkEl("button","",t); b.type="button"; b.addEventListener("click",()=>go(b)); head.appendChild(b); return b; };
+  if(rows.length>top){ const say=()=>st.open.has(id)?"First "+top:"All "+rows.length; btn(say(),b=>{ st.open.has(id)?st.open.delete(id):st.open.add(id); b.textContent=say(); draw(); }); }
+  head.appendChild(mtfButton(()=>mtfTable(`${o.title} (Tennis Tipping awards)`, cols, rows.slice(0,Math.min(n(),50)), siteLink("awards/honours")),"Copy for MTF",""));
+  head.appendChild(pictureButton(()=>({title:o.title, file:["awards",o.title], make:()=>{ const w=tableOf(cols.map(c=>c.pic||c.csv?{...c,render:r=>{ const v=(c.pic||c.csv)(r); return v===""||v===0||v==null ? "\u2014" : esc(c.k==="award"||c.k==="what" ? v : recWide(v)); }}:c), rows.slice(0,Math.min(n(),25))); if(o.by) [...w.querySelectorAll("tbody tr")].forEach((tr,i)=>{ if(rows[i]._rk===1) tr.classList.add("rec1"); }); return tablePicture("Tennis Tipping awards", o.title, o.hint||"", w.querySelector("table")); }}),"Picture",""));
+  btn("CSV",()=>downloadCsv(cols.map(c=>c.k==="_rk"?{...c,h:"Rank"}:c), rows, recSlug("awards "+o.title)+".csv"));
+  card.appendChild(head); if(o.hint) card.appendChild(rkEl("p","rnote",o.hint)); draw(); card.appendChild(body); grid.appendChild(card);
+}
+
+/* ---------------- every award by season, newest season first ---------------- */
+function awardsTable(top, mount){
+  const h=rkEl("h3","sec","All years"); h.style.margin="0"; top.append(h);
+  const list=awardList(), scroll=rkEl("div","tablescroll"), t=rkEl("table","awtable"), head=rkEl("tr","");
+  const th=x=>{ const e=rkEl("th","nosort"); e.append(x); head.appendChild(e); }; th("Award"); AWARDS.forEach(s=>th(awLink(s.season,{view:"season",season:s.season})));
+  const body=rkEl("tbody","");
+  list.forEach(E=>{
+    const tr=rkEl("tr",""), td0=rkEl("td","",awLink(E.name,{view:"award",award:E.slug})); if(AW_WAS[E.name]) td0.append(rkEl("small","",AW_WAS[E.name])); tr.appendChild(td0);
     AWARDS.forEach(s=>{
-      const td=document.createElement("td");
-      const a=s.awards.find(x=>x.award===nm);
-      if(a) a.winners.forEach(w=>{
-        const d=document.createElement("span"); d.className="awone";
-        d.appendChild(awardName(a.type, w, s.season)); td.appendChild(d);
-      });
-      else td.innerHTML='<span class="dim">\u2014</span>';
+      const td=rkEl("td",""), g=E.given.find(x=>x.season===s.season);
+      if(!g) td.innerHTML='<span class="dim">\u2014</span>';
+      else if(g.a.type==="text") td.append(rkEl("span","awfact",awardWinners(g.a, s.season)));
+      else g.a.winners.forEach(w=>td.append(rkEl("span","awone",awardName(g.a.type, w, s.season))));
       tr.appendChild(td);
     });
     body.appendChild(tr);
   });
-  t.appendChild(body); scroll.appendChild(t); mount.appendChild(scroll);
+  t.append(rkEl("thead","",head), body); scroll.appendChild(t); mount.appendChild(scroll);
+  mount.appendChild(rkEl("p","hint","Pick a year for that season\u2019s votes, or an award for everybody who has won it."));
+  return {csv:()=>awardsCsv(AWARDS.flatMap(s=>s.awards.map(a=>({season:s.season,a}))), "awards-every-vote")};
 }
 
 /* ==================================================================
@@ -5648,10 +7479,36 @@ function renderAwardsTable(mount){
 let ROUTING = false;
 const enc = s => encodeURIComponent(String(s));
 
+/* The back button goes back to where you were on the page, not to its top.
+   Each step in the history has a number, and how far down its page was is kept
+   under it as you scroll. The page is drawn again on the way back, so the
+   browser can't do this itself. */
+const PLACE = new Map();
+let HERE = "", PLACE_N = 0;
+const newPlace = () => { HERE=Date.now().toString(36)+"."+(++PLACE_N); try{ history.replaceState({...(history.state||{}), at:HERE}, ""); }catch(e){} };
+(()=>{
+  try{ history.scrollRestoration="manual"; }catch(e){}
+  try{ (JSON.parse(sessionStorage.getItem("tt-place"))||[]).forEach(([k,v])=>PLACE.set(k,v)); }catch(e){}
+  if(history.state && history.state.at) HERE=history.state.at; else newPlace();
+  addEventListener("scroll",()=>{ PLACE.set(HERE, window.scrollY); },{passive:true});
+  addEventListener("pagehide",()=>{ try{ sessionStorage.setItem("tt-place", JSON.stringify([...PLACE].slice(-200))); }catch(e){} });
+  /* fires before the page is drawn again, so its scrolling isn't put down to the page being left */
+  addEventListener("popstate",()=>{ if(!ROUTING && history.state && history.state.at) HERE=history.state.at; });
+})();
+function backToPlace(y){
+  if(!y) return;
+  const id=HERE; let got=0;
+  const go=()=>{ window.scrollTo(0,y); got=window.scrollY; };
+  go();
+  /* some pages grow a moment after they are drawn; left alone once somebody scrolls or moves on */
+  [0,60,200,600].forEach(ms=>setTimeout(()=>{ if(HERE===id && got<y && window.scrollY===got) go(); },ms));
+}
+
 function setHash(h){
   if(location.hash === "#"+h) return;
   ROUTING = true;
   location.hash = h;
+  newPlace();
   setTimeout(()=>{ ROUTING=false; }, 0);
 }
 
@@ -5661,7 +7518,8 @@ function currentHash(){
 
 /* Links posted before the Finals had one name in every season. */
 const EVENT_WAS = {"World Tour Finals":"ATP Finals", "ATP":"ATP Finals", "WTF Turin":"ATP Finals", "Turin WTF":"ATP Finals",
-  "NextGen":"NextGen Finals", "NextGenFinals":"NextGen Finals", "Jeddah":"NextGen Finals", "Year-end Finals":"ATP Finals"};
+  "NextGen":"NextGen Finals", "NextGenFinals":"NextGen Finals", "Jeddah":"NextGen Finals", "Year-end Finals":"ATP Finals",
+  "Sao Paulo 2|2013":"Sao Paulo 3 CH"};                 // the second of two called Sao Paulo 2 CH that year
 
 function applyHash(){
   const raw = location.hash.replace(/^#/,"");
@@ -5676,45 +7534,62 @@ function applyHash(){
       renderProfile(); return go("player");
     case "event":
       if(!a) return false;
-      EVENT_UI.event=EVENT_WAS[a]||a; EVENT_UI.season=b||"";
-      EVENT_UI.disc="Singles"; EVENT_UI.stage="Main"; EVENT_UI.tourney=null;
-      renderEvent(); return go("event");
+      eventFromHash(a, b, parts[3], parts[4]); renderEvent(); return go("event");
     case "tournament":
       if(!a) return false;
       EVENT_UI.tourney=EVENT_WAS[a]||a; EVENT_UI.disc=b==="Doubles"?b:"Singles";
       renderEvent(); return go("event");
+    case "calendar":
+      calFromHash(raw.includes("/") ? raw.slice(raw.indexOf("/")+1) : ""); return go("calendar");
     case "h2h":
-      if(a){ H2H_UI.a=a; H2H_UI.b=b||""; H2H_UI.sub="pair"; renderH2H(); }
+      Object.assign(H2H_UI, {sub:a==="draw"&&!b?"draw":"pair", min:0, all:false, sort:{k:"n",dir:-1}});
+      if(H2H_UI.sub==="pair") Object.assign(H2H_UI, {a:a||"", b:b||"", disc:parts[3]==="Doubles"||isPair((a||"")+(b||"")) ? "Doubles" : "Singles"});
       return go("h2h");
     case "manager":
       if(a){ MANAGER_UI.name=a; renderManagerPage(); }
       return go("manager");
     case "records":
-      if(a==="Doubles" || a==="Both" || a==="Singles") REC_UI.tab=a;
-      REC_UI.level = (b==="ch" || b==="atp") ? b : "all";
-      return go("records");
+      REC_UI.tab = REC_TABS.some(t=>t[0]===a) ? a : "Singles";
+      /* an address with a page but no level is an old one, and meant every match */
+      REC_UI.level = REC_LEVELS.some(l=>l[0]===b) ? b : a ? "all" : "atp";
+      REC_UI.at = parts[3]||""; REC_UI.focus = !!REC_UI.at;
+      viewOnly("records"); refreshView(); return !!$("v-records");
     case "game":
-      GAME_UI.page = ["coverage","rules","board"].includes(a) ? a : "state";
-      viewOnly("game"); renderGame(); return !!$("v-game");
+      gameFromHash(parts.slice(1)); viewOnly("game"); renderGame(); return !!$("v-game");
     case "season":
-      if(a) SEASON_UI.season=a;
+      Object.assign(SEASON_UI, {season:a||"", disc:b==="Doubles"?b:"Singles", level:REC_LEVELS.some(l=>l[0]===parts[3])?parts[3]:"atp",
+        at:SEASON_AT.some(x=>x[0]===parts[4])?parts[4]:""});
       seasonView(); renderSeason(); return !!$("v-season");
+    case "players": case "teams":
+      if(a){ wantTable(what, raw.slice(raw.indexOf("/")+1)); viewOnly(what); refreshView(); return true; }
+      return go(what);
+    case "matches":
+      mFromHash(raw.includes("/") ? raw.slice(raw.indexOf("/")+1) : ""); return go("matches");
     case "live":
       if(!window.TTLive) return false;
       TTLive.open(a); return true;
     case "awards":
-      if(a) AWARDS_UI.season=a;
-      renderAwards(); return go("awards");
-    case "rank":
-      if(a){ RANK_UI[a==="Doubles"?"Doubles":"Singles"].player = b?canonName(b):null;
-             renderTour(a==="Doubles"?"Doubles":"Singles"); }
-      return go(a==="Doubles"?"drankings":"rankings");
+      awardsFromHash(parts.slice(1)); return go("awards");
+    case "rankings": case "drankings":
+      rankFromHash(rankTourOf(what), parts.slice(1)); return go(what);
+    case "rank": {
+      const t=a==="Doubles"?"Doubles":"Singles"; rankFromHash(t, []);
+      if(b) RANK_UI[t].player=canonName(b); return go(RANK_UI[t].view); }
     default:
       return go(what);
   }
 }
 
-window.addEventListener("hashchange", ()=>{ if(!ROUTING) applyHash(); });
+window.addEventListener("hashchange", ()=>{
+  if(ROUTING) return;
+  /* a step already in the history is going back or forward; anything else is a new address */
+  const known=history.state && history.state.at===HERE && PLACE.has(HERE), y=known ? PLACE.get(HERE) : 0;
+  if(!(history.state && history.state.at)) newPlace();
+  /* stepping back to the plain address is stepping back to the first page */
+  if(location.hash.length<2 && !EDIT){ viewOnly("home"); renderOverview(); } else applyHash();
+  if(y) AWARDS_UI.atY=GAME_UI.atY=-9;                  // back to where the page was, not to the award or rule in its address
+  backToPlace(y);
+});
 
 /* ==================================================================
    WHEN A MATCH HAPPENED
@@ -5806,17 +7681,18 @@ function longestStreak(name, disc){
 }
 
 function seasonRows(name, disc){
-  const by=new Map();
+  const by=new Map(), picks=pickIndex();
   playerMatches(name, disc).forEach(m=>{
     const s=m.season||"\u2014";
-    if(!by.has(s)) by.set(s,{season:s, w:0, l:0, titles:0, finals:0, sfs:0, events:new Set()});
-    const e=by.get(s);
+    if(!by.has(s)) by.set(s,{season:s, w:0, l:0, titles:0, finals:0, sfs:0, events:new Set(), pk:newPicks()});
+    const e=by.get(s), p=picks.get(m);
+    if(p) addPicks(e.pk, p[wonBy(m,name)?0:1], wonBy(m,name));
     wonBy(m,name) ? e.w++ : e.l++;
     e.events.add(m.event);
     if(m.stage==="Main" && titleFinal(m)){ wonBy(m,name) ? e.titles++ : e.finals++; }
     if(m.stage==="Main" && m.round==="SF" && !wonBy(m,name)) e.sfs++;
   });
-  return [...by.values()].map(e=>({...e, events:e.events.size,
+  return [...by.values()].map(e=>({...e, events:e.events.size, picks:pickPct(e.pk, 10),
     pct:(e.w+e.l)?Math.round(e.w/(e.w+e.l)*100)+"%":""}))
     .sort((a,b)=>String(b.season).localeCompare(String(a.season)));
 }
@@ -5909,7 +7785,7 @@ function yearSection(box, name, disc, ms){
 
   const listBox=document.createElement("div"); listBox.className="yrlist"; box.appendChild(listBox);
   const el=(tag,cls,txt)=>{ const x=document.createElement(tag); if(cls) x.className=cls; if(txt!=null) x.textContent=txt; return x; };
-  const go=(t,q)=>{ showEvent(t.event, t.season); EVENT_UI.disc=disc; EVENT_UI.stage=q?"Qualifying":"Main"; renderEvent(); };
+  const go=(t,q)=>showEvent(t.event, t.season, disc, q?"Qualifying":"Main");
   rows.forEach(t=>{
     const c=calFor(t.event,t.season)||{}, r=t.res, row=el("div","yrrow"), head=el("div","yrhead");
     const left=el("div","yrname"), ev=el("button","linkish",t.event); ev.type="button";
@@ -6182,9 +8058,7 @@ function slamTimeline(name, disc, ms){
         if(r.cls) td.classList.add(r.cls);
         const b=document.createElement("button"); b.textContent=r.label; b.title=r.tip;
         b.addEventListener("click",()=>{
-          showEvent(r.m.event, r.m.season);
-          EVENT_UI.disc=disc; EVENT_UI.stage=r.q ? "Qualifying" : "Main";
-          renderEvent();
+          showEvent(r.m.event, r.m.season, disc, r.q ? "Qualifying" : "Main");
         });
         td.appendChild(b);
       } else if(c.kind==="dash"){ td.classList.add("tldash"); td.textContent="–"; td.title="Didn't play"; }
@@ -6292,12 +8166,20 @@ function detailNote(seasons){
    A front door. The calendar is a fine index but a poor first
    impression of twenty seasons.
    ================================================================== */
+/* how many pairs there have been: the Teams table without working out the rest of it */
+function teamCount(){
+  const s=new Set();
+  MATCHES.forEach(m=>{ if(m.disc==="Doubles" && !m.isBye && matchBucket(m)) s.add(teamKeyOf(m.winner)).add(teamKeyOf(m.loser)); });
+  return s.size;
+}
+let OLDER = false;                  // while the older seasons are on their way
+let LOADING = true;                 // until the first files are in, or have failed
 function renderOverview(){
   if(!viewOn("v-home")) return;
   const mount=$("homeMount"); if(!mount) return;
   mount.innerHTML="";
   if(!MATCHES.length && !CALENDAR.length){
-    mount.innerHTML=`<div class="empty"><strong>Nothing loaded yet</strong></div>`;
+    mount.innerHTML=`<div class="empty"><strong>${LOADING?"Loading\u2026":"Nothing loaded yet"}</strong></div>`;
     return;
   }
 
@@ -6308,7 +8190,7 @@ function renderOverview(){
   [["Seasons", seasons.length ? `${seasons[0]}\u2013${seasons[seasons.length-1]}` : "\u2014",
       `${CALENDAR.filter(c=>!toCome(c)).length.toLocaleString()} tournaments`],
    ["Matches", playedCount().toLocaleString(), `${titles.length.toLocaleString()} finals played`],
-   ["Players", players.length.toLocaleString(), `${deriveTeams().length.toLocaleString()} doubles teams`],
+   ["Players", players.length.toLocaleString(), `${teamCount().toLocaleString()} doubles teams`],
    ["Managers", String(mgrNames(CALENDAR.filter(c=>!toCome(c))).length),
       "who have run a tournament"]
   ].forEach(([k,v,note])=>{
@@ -6318,6 +8200,7 @@ function renderOverview(){
     grid.appendChild(c);
   });
   mount.appendChild(grid);
+  renderOnThisDay(mount);
 
   /* who is on top right now */
   ["Singles","Doubles"].forEach(tour=>{
@@ -6356,6 +8239,215 @@ function renderOverview(){
 }
 
 /* ==================================================================
+   ON THIS DAY
+   What happened on a date in past seasons: finals, and changes at no. 1.
+   Matches carry no date, so a final is put on the Sunday its tournament
+   ended, worked out from the calendar's start date. A day with little on
+   it is filled up from the days around it, and those say which day.
+   ================================================================== */
+const OTD_UI = {date:"", all:false};
+const OTD_MIN = 4, OTD_SHOW = 5;
+const isoOf = d => { const z=n=>String(n).padStart(2,"0"); return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}`; };
+const shiftDay = (iso, n) => { const d=new Date(iso+"T12:00:00"); d.setDate(d.getDate()+n); return isoOf(d); };
+/* two weeks: the Slams, Indian Wells and Miami, and the bigger Masters since they grew to 96 and 128 */
+function eventEnds(c){
+  const long=REC_SLAMS[c.event] || c.event==="Indian Wells" || c.event==="Miami" || (REC_MASTERS.has(c.event) && c.event!=="Paris" && (c.draw||[])[0]>=96);
+  const d=new Date(shiftDay(c.date, long?10:3)+"T12:00:00");
+  return shiftDay(isoOf(d), (7-d.getDay())%7);
+}
+/* how much an event weighs beside another: roughly its winner's points */
+function eventWorth(event, season){
+  const ix=tlIndex();
+  return (ix.yef.get(season)||new Set()).has(event) ? 1500 : !ix.tour.has(event+"|"+season) ? 100
+    : REC_SLAMS[event] ? 2000 : recMastersName(event, season) ? 1000 : 375;
+}
+let OTD_CACHE = null;
+function otdItems(){
+  const key=[MATCHES.length, WEEKS.length, REG.size, ALIAS.size, CALENDAR.length, TEAM_TITLES.length].join("|");
+  if(OTD_CACHE && OTD_CACHE.key===key) return OTD_CACHE.items;
+  const items=[], finals=new Map(), firsts=new Map();
+  MATCHES.forEach(m=>{ if(m.round!=="F" || m.stage!=="Main" || m.isBye || allOnly(m.event)) return;
+    const k=m.event+"|"+m.season; if(!finals.has(k)) finals.set(k,{Singles:[],Doubles:[]});
+    if(finals.get(k)[m.disc]) finals.get(k)[m.disc].push(m); });
+  milestoneData().hits.forEach(h=>{ if(h.kind==="title"){ if(!firsts.has(h.m)) firsts.set(h.m,[]); firsts.get(h.m).push(h); } });
+  const cups=new Map(teamTitles().map(t=>[t.event+"|"+t.season,t]));
+  const the=ev=>(/(Open|Finals|Cup|Olympics)$/.test(ev)?"the ":"");
+  /* a 1–0 is how a result without a score is filed, so it isn't shown as one */
+  const score=m=>+m.winnerScore===1 && +m.loserScore===0 || (!+m.winnerScore && !+m.loserScore) ? "" : " "+rrScore(m);
+  CALENDAR.forEach(c=>{
+    if(!c.date) return;
+    const k=c.event+"|"+c.season, f=finals.get(k), cup=cups.get(k), ev={ev:c.event, season:c.season};
+    if(cup) items.push({date:eventEnds(c), worth:300, say:[cup.team ? cup.team+" won " : {n:cup.players.join("/"), d:"Doubles"}, cup.team?"":" won ", the(c.event), ev,
+      cup.beatTeam ? `, beating ${cup.beatTeam}${cup.score?" "+cup.score:""}` : "", "."], note:cup.team && cup.players.length ? cup.players.join(", ") : ""});
+    if(!f) return;
+    /* two finals under one name can't be told apart, so neither is claimed */
+    const s=f.Singles.length===1 && f.Singles[0], d=f.Doubles.length===1 && f.Doubles[0];
+    if(!s && !d) return;
+    const say=[], side=(m,w)=>({n:sideOf(m,w), d:m.disc});
+    if(s) say.push(side(s,"winner"), " won ", the(c.event), ev, ", beating ", side(s,"loser"), score(s), ".");
+    if(d) say.push(...(s ? [" ", side(d,"winner"), " beat ", side(d,"loser"), score(d), " in the doubles final."]
+      : [side(d,"winner"), " won the doubles at ", the(c.event), ev, ", beating ", side(d,"loser"), score(d), "."]));
+    const by=new Map();
+    [s,d].filter(Boolean).forEach(m=>(firsts.get(m)||[]).forEach(h=>{
+      const t=`${h.n===1?"First":ordinal(h.n)} ${m.disc.toLowerCase()} title`; if(!by.has(t)) by.set(t,[]); by.get(t).push(h.name); }));
+    items.push({date:eventEnds(c), worth:eventWorth(c.event, c.season), say, note:[...by].map(([t,who])=>`${t} for ${who.join(" and ")}`).join(" \u00b7 ")});
+  });
+  /* the 2007 estimates start from nothing, so the first half of that year isn't used */
+  ["Singles","Doubles"].forEach(tour=>{
+    const been=new Set(); let prev=null;
+    tourWeeks(tour).forEach(w=>{
+      const top=(w.list||[]).filter(r=>r.rank===1).map(r=>r.name);
+      if(!top.length || !w.date) return;
+      const date=isoOf(w.date), old=prev||[], isNew=top.filter(n=>!old.some(o=>keyOf(o)===keyOf(n)));
+      if(prev && isNew.length && date>="2007-07-09"){
+        const stay=top.length>isNew.length, out=old.filter(o=>!top.some(n=>keyOf(o)===keyOf(n))), first=isNew.filter(n=>!been.has(keyOf(n)));
+        const list=a=>a.flatMap((n,i)=>[i?(i===a.length-1?" and ":", "):"", {n:canonName(n), d:tour}]);
+        const debut=first.length===isNew.length;
+        items.push({date, worth:debut?1800:1200, say:[...list(isNew), stay ? ` drew level at ${tour.toLowerCase()} no. 1` : debut ? ` became ${tour.toLowerCase()} no. 1 for the first time` : ` went back to no. 1 in ${tour.toLowerCase()}`,
+          ...(out.length && !stay ? [", taking over from ", ...list(out)] : []), "."], note:/est\.?\)/i.test(w.name) ? "From the estimated 2007\u20132010 rankings" : ""});
+      }
+      top.forEach(n=>been.add(keyOf(n))); prev=top;
+    });
+  });
+  const days=new Map();
+  items.forEach(i=>{ i.year=i.date.slice(0,4); i.say=i.say.filter(Boolean);
+    /* some names end in a full stop, and one is enough */
+    const last=i.say.length-1, before=i.say[last-1];
+    if(i.say[last]==="." && before && /\.$/.test(before.n||before.ev||before)) i.say.pop();
+    const k=i.date.slice(5); if(!days.has(k)) days.set(k,[]); days.get(k).push(i); });
+  OTD_CACHE={key, items:days};
+  return days;
+}
+/* the day's items, biggest first; then, on a quiet day, those up to three days away */
+function otdFor(iso){
+  const days=otdItems(), before=shiftDay(iso,-300), out=[];          // past seasons, not last week
+  const on=(d,off)=>(days.get(d.slice(5))||[]).filter(i=>i.date<before)
+    .map(i=>({...i, off})).sort((a,b)=>b.worth-a.worth || b.date.localeCompare(a.date));
+  out.push(...on(iso,0));
+  for(let n=1; n<=3 && out.length<OTD_MIN; n++)
+    out.push(...[...on(shiftDay(iso,-n),n), ...on(shiftDay(iso,n),n)].sort((a,b)=>b.worth-a.worth || b.date.localeCompare(a.date)));
+  return out;
+}
+/* who was no. 1 that day, one, five, ten and fifteen years before */
+function otdTops(iso){
+  const at=(tour, d)=>{ let hit=null; for(const w of tourWeeks(tour)){ if(!w.date) continue; const x=isoOf(w.date); if(x>d) break; hit=w; }
+    return hit && (new Date(d+"T12:00:00")-hit.date)/864e5<190 ? hit.list.filter(r=>r.rank===1).map(r=>canonName(r.name)) : []; };
+  return [1,5,10,15].map(n=>{ const y=+iso.slice(0,4)-n, d=y+iso.slice(4);
+    return {ago:n===1?"1 year ago":n+" years ago", year:String(y), Singles:at("Singles",d), Doubles:at("Doubles",d)}; })
+    .filter(r=>r.Singles.length || r.Doubles.length);
+}
+const dayName = (iso, how) => new Date(iso+"T12:00:00").toLocaleDateString("en-US",{month:how||"long", day:"numeric"});
+const otdText = i => i.say.map(p=>typeof p==="string" ? p : p.n || p.ev).join("");
+
+function otdPicture(iso, list, tops){
+  const TF=PIC.sans(30), LF=PIC.sans(24), LH=41, inner=PIC.wide-2*PIC.pad, tx=150;
+  const rows=list.map(i=>({i, t:picWrap(otdText(i), TF, inner-tx), n:i.note ? picWrap(i.note, LF, inner-tx, 2) : []}));
+  const tall=r=>Math.max(r.i.off?82:0, r.t.length*LH+r.n.length*33)+30;
+  const h1=rows.reduce((a,r)=>a+tall(r),0);
+  return picSheet({eyebrow:"On this day", title:dayName(iso), titleSize:120, height:4+h1+(tops.length?116+tops.length*58:0),
+    body:(c,x,top,w)=>{
+      let y=top; picLine(c, x, y, x+w, y, PIC.rule2); y+=4;
+      rows.forEach(r=>{
+        picText(c, r.i.year, x, y+44, {font:PIC.head(44), color:PIC.ball});
+        if(r.i.off) picText(c, dayName(r.i.date,"short"), x, y+78, {font:PIC.mono(22), color:PIC.slate});
+        r.t.forEach((l,j)=>picText(c, l, x+tx, y+42+j*LH, {font:TF}));
+        r.n.forEach((l,j)=>picText(c, l, x+tx, y+42+r.t.length*LH+j*33-4, {font:LF, color:PIC.slate}));
+        y+=tall(r); picLine(c, x, y-2, x+w, y-2, PIC.rule);
+      });
+      if(!tops.length) return;
+      picText(c, "NO. 1 ON THIS DAY", x, y+56, {font:PIC.head(38,600)});
+      [["Singles",tx],["Doubles",tx+400]].forEach(([l,dx])=>picText(c, l.toUpperCase(), x+dx, y+94, {font:PIC.mono(21), color:PIC.slate, spacing:1.5}));
+      y+=116; picLine(c, x, y-6, x+w, y-6, PIC.rule2);
+      tops.forEach((t,j)=>{ const by=y+j*58+36;
+        picText(c, t.year, x, by, {font:PIC.mono(27), color:PIC.slate});
+        picText(c, t.Singles.join(", ")||"\u2014", x+tx, by, {font:TF, max:370});
+        picText(c, t.Doubles.join(", ")||"\u2014", x+tx+400, by, {font:TF, max:w-tx-400});
+        picLine(c, x, y+(j+1)*58-6, x+w, y+(j+1)*58-6, PIC.rule); });
+    }});
+}
+function renderOnThisDay(mount){
+  const box=document.createElement("div"); mount.appendChild(box);
+  const draw=()=>{
+    box.innerHTML=""; box.style.minHeight="";
+    const today=todayISO(), iso=OTD_UI.date||today;
+    const h=document.createElement("h3"); h.className="sec"; h.textContent="On this day: "+dayName(iso); box.appendChild(h);
+    if(!msAllLoaded()){
+      const p=document.createElement("p"); p.className="hint"; p.textContent="Appears once all the season files have loaded.";
+      box.style.minHeight="300px"; box.appendChild(p); return;                // keeps the page from jumping as much when it arrives
+    }
+    const list=otdFor(iso), tops=otdTops(iso), shown=OTD_UI.all ? list : list.slice(0,OTD_SHOW);
+    const bar=document.createElement("div"); bar.className="otdbar";
+    const btn=(label, go, tip)=>{ const b=document.createElement("button"); b.type="button"; b.className="btn sm"; b.textContent=label; if(tip) b.title=tip; b.addEventListener("click",go); bar.appendChild(b); };
+    const to=d=>()=>{ OTD_UI.date=d===today?"":d; OTD_UI.all=false; draw(); };
+    btn("\u2190 "+dayName(shiftDay(iso,-1),"short"), to(shiftDay(iso,-1)), "The day before");
+    btn(dayName(shiftDay(iso,1),"short")+" \u2192", to(shiftDay(iso,1)), "The day after");
+    if(iso!==today) btn("Today", to(today));
+    bar.appendChild(mtfButton(()=>[
+      [bb("On this day: "+dayName(iso)), ...shown.map(i=>`${i.year}${i.off?` (${dayName(i.date)})`:""}: ${otdText(i)}${i.note?` (${i.note})`:""}`)].join("\n"),
+      tops.length ? [bb("No. 1 on this day"), ...tops.map(t=>`${t.year}: ${t.Singles.join(", ")||"\u2014"} (singles) | ${t.Doubles.join(", ")||"\u2014"} (doubles)`)].join("\n") : "",
+      siteLink("").replace(/#$/,"")].filter(Boolean).join("\n\n")));
+    bar.appendChild(pictureButton(()=>({title:"On this day: "+dayName(iso), file:["on this day",dayName(iso)], make:()=>otdPicture(iso, shown, tops)}), "", undefined, true));
+    box.appendChild(bar);
+
+    const cols=document.createElement("div"); cols.className="otd"; box.appendChild(cols);
+    const left=document.createElement("div"); cols.appendChild(left);
+    const ul=document.createElement("ul"); left.appendChild(ul);
+    shown.forEach(i=>{
+      const li=document.createElement("li"), when=document.createElement("div"), what=document.createElement("div");
+      when.className="when"; when.innerHTML=`<b>${esc(i.year)}</b>${i.off?`<span>${esc(dayName(i.date,"short"))}</span>`:""}`;
+      i.say.forEach(p=>{
+        if(typeof p==="string"){ what.appendChild(document.createTextNode(p.replace(/\u2013/g,"\u2060\u2013\u2060"))); return; }   // a score stays on one line
+        if(p.n){ what.appendChild(nameLinks(p.n, p.d)); return; }
+        const b=document.createElement("button"); b.className="linkish"; b.textContent=p.ev; b.addEventListener("click",()=>showEvent(p.ev,p.season)); what.appendChild(b);
+      });
+      if(i.note){ const n=document.createElement("div"); n.className="note"; n.textContent=i.note; what.appendChild(n); }
+      li.append(when,what); ul.appendChild(li);
+    });
+    if(!list.length){ const p=document.createElement("p"); p.className="hint"; p.textContent="No finals or changes at no. 1 in this week in past seasons."; left.appendChild(p); }
+    if(list.length>OTD_SHOW){
+      const b=document.createElement("button"); b.type="button"; b.className="btn sm"; b.textContent=OTD_UI.all?"Show fewer":`Show all ${list.length}`;
+      b.addEventListener("click",()=>{ OTD_UI.all=!OTD_UI.all; draw(); }); left.appendChild(b);
+    }
+    if(tops.length){
+      const right=document.createElement("div"); cols.appendChild(right);
+      right.appendChild(tableOf([
+        {k:"ago", h:"No. 1 in", render:r=>`<b class="mono">${esc(r.year)}</b><span class="ago">${esc(r.ago)}</span>`},
+        {k:"s", h:"Singles", render:r=>nameLinksAll(r.Singles,"Singles")}, {k:"d", h:"Doubles", render:r=>nameLinksAll(r.Doubles,"Doubles")}], tops));
+    }
+    const p=document.createElement("p"); p.className="hint";
+    p.textContent="Matches aren\u2019t dated, so finals are shown on the Sunday their tournament ended."
+      +(list.some(i=>i.off) ? " A quiet day is filled up from the days around it." : "");
+    box.appendChild(p);
+  };
+  otdCss(); draw();
+}
+function nameLinksAll(list, disc){
+  const s=document.createElement("span");
+  list.forEach((n,i)=>{ if(i) s.appendChild(document.createTextNode(", ")); s.appendChild(nameLinks(n, disc==="Doubles"?"Doubles":"Singles")); });
+  if(!list.length) s.textContent="\u2014";
+  return s;
+}
+function otdCss(){
+  if($("otdCss")) return;
+  const st=document.createElement("style"); st.id="otdCss";
+  st.textContent=`
+.otdbar{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 6px}
+.otd{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:6px 34px;align-items:start}
+@media(max-width:860px){.otd{grid-template-columns:minmax(0,1fr)}}
+.otd ul{list-style:none;margin:0 0 10px;padding:0}
+.otd li{display:grid;grid-template-columns:62px minmax(0,1fr);gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--rule);line-height:1.5}
+.otd .when b{display:block;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:21px;line-height:1.1;color:var(--ball)}
+.otd .when span{font-family:"IBM Plex Mono",monospace;font-size:10.5px;color:var(--slate);white-space:nowrap}
+.otd .note{font-size:12.5px;color:var(--slate);margin-top:2px}
+.otd thead th{position:static}
+.otd td b.mono{font-weight:500}
+.otd .ago{display:block;font-size:11.5px;color:var(--slate);white-space:nowrap}
+.otd td{vertical-align:top}
+`;
+  document.head.appendChild(st);
+}
+
+/* ==================================================================
    MILESTONES
    Every hundredth main-draw win, a first title and every fifth one,
    counted the way the Records page counts them: main-draw matches at
@@ -6383,7 +8475,7 @@ function milestoneData(){
     ls.forEach(p=>{ unit(m.disc,p).last=m.season; });
     ws.forEach(p=>{
       const u=unit(m.disc,p); u.last=m.season;
-      if(m.stage!=="Main") return;
+      if(!isMainDraw(m)) return;
       u.w++;
       if(u.w%MS_WINS===0) hits.push({seq, name:u.name, disc:m.disc, kind:"win", n:u.w, m});
       if(titleFinal(m)){
@@ -6445,8 +8537,8 @@ function renderMilestones(mount){
   const evBtn=r=>{
     const w=document.createElement("span");
     const b=document.createElement("button"); b.className="linkish"; b.textContent=`${r.m.event} ${r.m.season}`;
-    b.addEventListener("click",()=>{ showEvent(r.m.event, r.m.season); EVENT_UI.disc=r.disc; renderEvent(); });
-    const rd=document.createElement("span"); rd.className="rnd"; rd.textContent=" "+r.m.round;
+    b.addEventListener("click",()=>showEvent(r.m.event, r.m.season, r.disc));
+    const rd=document.createElement("span"); rd.className="rnd"; rd.textContent=" "+roundOf(r.m);
     w.append(b, rd);
     return w;
   };
@@ -6458,7 +8550,7 @@ function renderMilestones(mount){
       {k:"what",h:"Milestone",render:r=>{
         const s=document.createElement("span"); s.style.cssText="color:var(--ball);font-weight:600";
         s.textContent=msLabel(r.kind,r.n); return s; }, csv:r=>msLabel(r.kind,r.n)},
-      {k:"where",h:"Where",render:evBtn, csv:r=>`${r.m.event} ${r.m.season} ${r.m.round}`},
+      {k:"where",h:"Where",render:evBtn, csv:r=>`${r.m.event} ${r.m.season} ${roundOf(r.m)}`},
       {k:"beat",h:"Beat",render:r=>nameLinks(sideOf(r.m,"loser"), r.disc), csv:r=>sideOf(r.m,"loser")}
     ], recent));
   }
@@ -6485,12 +8577,19 @@ function renderMilestones(mount){
 
 /* ==================================================================
    SEASON PAGES
-   One page a year: the year-end rankings, who spent weeks at no. 1, the
-   biggest champions, the season's leaders, climbers and newcomers, the
-   awards and every tournament with its champions. Seasons with no
-   results on the site still show their rankings, awards and calendar.
+   One page a year in four or five parts (Overview, Leaders, Rankings,
+   Tournaments, Awards), for singles or doubles and for ATP events,
+   Challengers or everything, as on the Records page; and an All seasons
+   page with a row for each year. The year, the discipline, the events and
+   the part are all in the address: #season/2015/Doubles/all/leaders.
    ================================================================== */
-const SEASON_UI = {season:"", disc:"Singles", showCH:false};
+const SEASON_UI = {season:"", disc:"Singles", level:"atp", at:"", open:new Set()};
+const SEASON_AT = [["","Overview"],["leaders","Leaders"],["rankings","Rankings"],["tournaments","Tournaments"],["awards","Awards"]];
+const seasonHash = to => { const u={...SEASON_UI, ...to}, p=["season", enc(u.season)], l=u.level!=="atp";
+  if(u.disc==="Doubles" || l || u.at) p.push(u.disc);
+  if(l || u.at) p.push(u.level);
+  if(u.at) p.push(u.at);
+  return p.join("/"); };
 
 function seasonList(){
   const s=new Set();
@@ -6505,12 +8604,21 @@ function seasonList(){
 /* Switches to the season view without going through the menu button, whose
    click would set the address to plain "#season" and drop the year. */
 function seasonView(){ viewOnly("season"); }
-function showSeason(season, disc){
-  SEASON_UI.season=String(season);
+function showSeason(season, disc, more){
+  Object.assign(SEASON_UI, {season:String(season), at:""}, more||{});
   if(disc) SEASON_UI.disc=disc;
-  seasonView();
-  setHash("season/"+enc(SEASON_UI.season));
-  renderSeason();
+  setHash(seasonHash());
+  seasonView(); renderSeason();
+}
+/* Another part, discipline, set of events or year. The bar stays where it was
+   if the page had been scrolled past it. */
+function seasonGo(to){
+  const bar=document.querySelector("#seasonMount .recbar"), stuck=bar && bar.getBoundingClientRect().top<=1;
+  Object.assign(SEASON_UI, to);
+  setHash(seasonHash()); renderSeason();
+  const now=document.querySelector("#seasonMount .recbar");
+  if(stuck && now){ now.style.position="static"; const y=now.getBoundingClientRect().top+scrollY; now.style.position=""; scrollTo(0,y); }
+  else if(to.season!==undefined) scrollTo(0,0);
 }
 
 /* A season number that opens its page. */
@@ -6535,28 +8643,6 @@ function seasonDebuts(tour){
   return (SEASON_DEBUT[tour]=first);
 }
 
-/* Main-draw wins, losses, titles and finals for one season, counted as on
-   the Records page (doubles credited to each player). */
-function seasonLeaders(season, disc){
-  const by=new Map();
-  const unit=raw=>{
-    const k=keyOf(raw); let u=by.get(k);
-    if(!u){ u={name:canonName(raw), w:0, l:0, titles:0, finals:0, won:[]}; by.set(k,u); }
-    return u;
-  };
-  const sides=raw=> disc==="Doubles"
-    ? String(raw).split("/").map(p=>p.trim()).filter(p=>p && !isByeName(p))
-    : (isByeName(raw) ? [] : [raw]);
-  MATCHES.forEach(m=>{
-    if(m.season!==season || m.disc!==disc || m.isBye || m.stage!=="Main") return;
-    const tf=titleFinal(m);
-    sides(m.winner).forEach(p=>{ const u=unit(p); u.w++; if(tf){ u.titles++; u.finals++; u.won.push(m.event); } });
-    sides(m.loser).forEach(p=>{ const u=unit(p); u.l++; if(tf) u.finals++; });
-  });
-  return [...by.values()].map(u=>({...u, played:u.w+u.l, record:`${u.w}–${u.l}`,
-    pct:(u.w+u.l) ? Math.round(u.w/(u.w+u.l)*100)+"%" : ""}));
-}
-
 /* Grand Slam, Masters or year-end Finals, for the big-titles table. */
 function seasonTier(event, season, ix){
   if(REC_SLAMS[event]) return "Grand Slam";
@@ -6566,262 +8652,546 @@ function seasonTier(event, season, ix){
   return "";
 }
 
+/* The matches by season, every final in playing order, and the last season
+   each player has a match in. Kept until the data changes. */
+let S_IX = null;
+function seasonIndex(){
+  const key=[MATCHES.length, WEEKS.length, REG.size, ALIAS.size, CALENDAR.length].join("|");
+  if(S_IX && S_IX.key===key) return S_IX;
+  const by=new Map(), finals=[], keys=new Map(), type=new Map();
+  const typeOf=m=>{ const k=m.event+"|"+m.season; let t=type.get(k); if(!t) type.set(k, t=eventType(m)); return t; };
+  /* each side as [key, name] pairs: one for a player, one for a team, or both partners */
+  const sides=(raw, disc, team)=>{
+    const k=(team?"t":disc[0])+raw; let s=keys.get(k);
+    if(!s){ s=disc==="Singles" ? [[keyOf(raw), canonName(raw)]] : team ? [[teamKeyOf(raw), canonTeam(raw)]]
+      : String(raw).split("/").map(p=>p.trim()).filter(p=>p && !isByeName(p)).map(p=>[keyOf(p), canonName(p)]); keys.set(k,s); }
+    return s;
+  };
+  MATCHES.forEach(m=>{
+    if(m.isBye) return;
+    let s=by.get(m.season); if(!s) by.set(m.season, s=[]); s.push(m);
+    if(m.round==="F" && m.stage==="Main") finals.push(m);
+  });
+  const at=new Map(finals.map(m=>[m, m.season+whenOf(m.event, m.season)]));
+  finals.sort((a,b)=>at.get(a)<at.get(b) ? -1 : at.get(a)>at.get(b) ? 1 : 0);
+  let last=null;
+  const lastOf=disc=>{
+    if(!last) last={};
+    if(last[disc]) return last[disc];
+    const mp=new Map();
+    MATCHES.forEach(m=>{ if(m.isBye || m.disc!==disc) return;
+      [m.winner,m.loser].forEach(x=>sides(x,disc).forEach(([k])=>{ if(!(mp.get(k)>=m.season)) mp.set(k,m.season); })); });
+    return (last[disc]=mp);
+  };
+  return (S_IX={key, by, finals, typeOf, sides, lastOf, sets:new Map()});
+}
+const ssIn = (type, level) => level==="all" || type===level;
+const SEASON_WHAT = {atp:"ATP events", ch:"Challengers", all:"all events"};
+const seasonWords = () => `${SEASON_UI.disc.toLowerCase()}, ${SEASON_WHAT[SEASON_UI.level]}`;
+
+/* One season's matches of a discipline and level, in playing order, with every
+   player's or team's record. Wins and losses are main-draw matches. */
+function seasonSet(season, disc, level){
+  const ix=seasonIndex(), id=[season,disc,level].join("|");
+  if(ix.sets.has(id)) return ix.sets.get(id);
+  const list=inOrder((ix.by.get(season)||[]).filter(m=>m.disc===disc && ssIn(ix.typeOf(m), level)));
+  const tl=tlIndex(), finals=list.filter(m=>m.stage==="Main" && titleFinal(m)), tier=new Map(finals.map(m=>[m, seasonTier(m.event, season, tl)]));
+  const tally=team=>{
+    const by=new Map();
+    const unit=([k,name])=>{ let u=by.get(k); if(!u) by.set(k, u={key:k, name, w:0, l:0, titles:0, finals:0, big:[], surf:{}, pk:newPicks()}); return u; };
+    const picks=team || disc==="Singles" ? pickIndex() : null;
+    list.forEach(m=>{
+      const p=picks && picks.get(m), main=isMainDraw(m), tf=tier.has(m), sf=main ? surfaceOf(m) : "";
+      [[m.winner,true],[m.loser,false]].forEach(([raw,won],i)=>ix.sides(raw,disc,team).forEach(x=>{
+        const u=unit(x); if(p) addPicks(u.pk, p[i], won);
+        if(!main) return;
+        won ? u.w++ : u.l++;
+        if(sf){ const s=u.surf[sf]||(u.surf[sf]=[0,0]); s[won?0:1]++; }
+        if(tf){ u.finals++; if(won){ u.titles++; if(tier.get(m)) u.big.push(m); } }
+      }));
+    });
+    return [...by.values()].map(u=>({...u, played:u.w+u.l, record:`${u.w}\u2013${u.l}`, pct:recPct(u.w,u.l)}));
+  };
+  const made={}, S={season, disc, level, list, finals, tier, ix,
+    players:()=>made.p||(made.p=tally(false)), teams:()=>made.t||(made.t=tally(true)),
+    units:()=>disc==="Doubles" ? S.teams() : S.players()};
+  ix.sets.set(id,S);
+  return S;
+}
+
+/* Where a season stands: "ahead" has only a calendar, "on" is being played,
+   "late" is over but waiting for results or the last ranking list, "over" is
+   done. The newest season is over once its last tournament is, not when the
+   next one's first result arrives. */
+function seasonState(season, seasons){
+  const newest=currentSeason(seasons);
+  if(season!==newest) return season>newest ? "ahead" : "over";
+  const cal=CALENDAR.filter(c=>String(c.season)===season);
+  if(!cal.length) return "on";
+  const ends=cal.map(eventEnds).sort().pop();
+  if(ends>=todayISO()) return "on";
+  const tl=tlIndex(), w=latestWeek("Singles");
+  if(cal.some(c=>!tl.has.has(c.event+"|"+season+"|Singles") && !tl.has.has(c.event+"|"+season+"|Doubles"))) return "late";
+  return w && w.season===season && w.date instanceof Date && isoOf(w.date)>=ends ? "over" : "late";
+}
+
+/* ---- words with links in them ----
+   A line is a list of parts: text, {n:a player or team} and {e:an event}. It
+   makes the page and the forum post alike. */
+const evLabel = (event, season) => String((calFor(event,season)||{}).name||event).replace(/ (250|500|1000)$/,"");
+function seasonPart(p, season, disc){
+  if(typeof p==="string") return document.createTextNode(p);
+  if(p.e){ const w=document.createElement("span"), b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=evLabel(p.e,season);
+    b.addEventListener("click",()=>showEvent(p.e, season, disc)); w.className="ssnw"; w.append(p.a||"", b, p.b||""); return w; }
+  return nameLinks(p.n, p.d||disc);
+}
+const seasonText = (parts, season) => parts.map(p=>typeof p==="string" ? p : p.e ? (p.a||"")+evLabel(p.e,season)+(p.b||"") : p.n).join("");
+const inBrackets = e => ({e, a:"(", b:")"});
+/* no score was kept for a 0–0 or a 1–0 */
+const seasonScore = m => (+m.winnerScore>1 || +m.loserScore>0) ? rrScore(m) : "";
+const seasonRound = m => { const r=roundOf(m); return {RR:"round robin", F:"final", SF:"semifinal", QF:"quarterfinal"}[r] || (ROUND_LABEL[r]||r).toLowerCase(); };
+const joinNames = (list, max) => { const a=list.slice(0,max), n=list.length-a.length;
+  return n ? `${a.join(", ")} and ${n} other${n===1?"":"s"}` : a.length>1 ? `${a.slice(0,-1).join(", ")} and ${a[a.length-1]}` : a[0]||""; };
+
+/* ---- the season's stories ---- */
+function seasonStory(season, disc, level){
+  const S=seasonSet(season, disc, level), ix=S.ix, dbl=disc==="Doubles", team=dbl, out=[], one=m=>ix.sides(m.winner,disc,team)[0][1];
+  const add=(k, lines, how)=>{ if(lines.length) out.push({k, lines, ...how}); };
+  const inEv=m=>[{n:one(m)}, " ", inBrackets(m.event)];
+
+  /* the longest run of wins, every match counted */
+  const run=new Map(); let best=0;
+  S.list.forEach(m=>{
+    ix.sides(m.winner,disc,team).forEach(([k,name])=>{ let r=run.get(k); if(!r) run.set(k, r={name, n:0, from:null, best:0}); if(!r.n) r.from=m; r.n++;
+      if(r.n>r.best){ r.best=r.n; r.a=r.from; r.b=m; if(r.n>best) best=r.n; } });
+    ix.sides(m.loser,disc,team).forEach(([k])=>{ const r=run.get(k); if(r) r.n=0; });
+  });
+  const runs=[...run.values()].filter(r=>r.best===best && best>3);
+  add("Longest winning run", runs.slice(0,3).map(r=>[{n:r.name}, `, ${r.best} matches `, ...(r.a.event===r.b.event ? ["at ", {e:r.a.event}] : ["from ", {e:r.a.event}, " to ", {e:r.b.event}])]));
+
+  /* ranks are on the singles rows only */
+  if(!dbl){
+    const rk=(m,s)=>{ const v=Number(m[s+"Rank"]); return v>0 ? v : null; };
+    const up=S.list.filter(m=>isMainDraw(m) && rk(m,"loser") && rk(m,"loser")<=10 && rk(m,"winner")>rk(m,"loser"))
+      .sort((a,b)=>rk(b,"winner")-rk(a,"winner") || rk(a,"loser")-rk(b,"loser"));
+    add("Biggest upsets", up.slice(0,3).map(m=>[`#${rk(m,"winner")} `, {n:canonName(m.winner)}, ` beat #${rk(m,"loser")} `, {n:canonName(m.loser)},
+      `${seasonScore(m)?" "+seasonScore(m):""}, `, {e:m.event}, " "+seasonRound(m)]));
+    const low=S.finals.filter(m=>rk(m,"winner")).sort((a,b)=>rk(b,"winner")-rk(a,"winner"))[0];
+    if(low) add("Lowest-ranked champion", [[`#${rk(low,"winner")} `, {n:canonName(low.winner)}, ", ", {e:low.event}]]);
+  }
+
+  const many=S.units().filter(u=>u.big.length>1).sort((a,b)=>b.big.length-a.big.length || a.name.localeCompare(b.name));
+  add("More than one big title", many.map(u=>[{n:u.name}, " ", ...u.big.flatMap((m,i)=>[...(i?[" "]:[]), {e:m.event, a:i?"":"(", b:i<u.big.length-1?",":")"}])]), {comma:true});
+
+  /* the rest need the seasons before, so they wait until those are in */
+  if(msAllLoaded()){
+    const of=ix.finals.filter(m=>m.disc===disc && titleFinal(m) && ssIn(ix.typeOf(m), level)), y0=of.length ? of[0].season : "";
+    if(season!==y0){
+      const had=new Set(), first=[];
+      of.forEach(m=>{ if(m.season>season) return;
+        ix.sides(m.winner,disc).forEach(([k,name])=>{ if(had.has(k)) return; had.add(k); if(m.season===season) first.push([{n:name}, " ", inBrackets(m.event)]); }); });
+      add({atp:"First ATP title", ch:"First Challenger title", all:"First title"}[level], first, {comma:true, count:true});
+      const held=new Map(), kept=[];
+      of.forEach(m=>{ if(m.season>season) return; const c=calFor(m.event,m.season), id=c?tourneyId(c):m.event, w=ix.sides(m.winner,disc,team)[0][0], was=held.get(id);
+        if(m.season===season && was && was.w===w && was.season<season) kept.push(inEv(m));
+        held.set(id,{w, season:m.season}); });
+      add("Kept a title", kept, {comma:true});
+    }
+  }
+
+  const tag=new Map();
+  S.list.forEach(m=>{ if(m.stage!=="Main") return; [["winner"],["loser"]].forEach(([s])=>{ const t=m[s+"Seed"]; if(!isQ(t) && !isLL(t)) return;
+    tag.set(m.event+"|"+ix.sides(m[s],disc,team)[0][0], isQ(t)?"Q":"LL"); }); });
+  add("Won it as a qualifier or lucky loser", S.finals.filter(m=>tag.has(m.event+"|"+ix.sides(m.winner,disc,team)[0][0])).map(inEv), {comma:true});
+
+  const O=seasonSet(season, dbl?"Singles":"Doubles", level), both=[];
+  (dbl?O:S).finals.forEach(m=>{ const d=(dbl?S:O).finals.find(x=>x.event===m.event); if(!d) return; const k=keyOf(m.winner);
+    if(ix.sides(d.winner,"Doubles").some(x=>x[0]===k)) both.push([{n:canonName(m.winner), d:"Singles"}, " ", inBrackets(m.event)]); });
+  add("Won the singles and the doubles", both, {comma:true});
+
+  /* who met whom the most */
+  const met=new Map();
+  S.list.forEach(m=>{ const a=ix.sides(m.winner,disc,team)[0], b=ix.sides(m.loser,disc,team)[0]; if(!a || !b || a[0]===b[0]) return;
+    const f=a[0]<b[0], k=f?a[0]+"||"+b[0]:b[0]+"||"+a[0]; let p=met.get(k); if(!p) met.set(k, p={a:(f?a:b)[1], b:(f?b:a)[1], x:0, y:0}); f?p.x++:p.y++; });
+  const top=Math.max(0,...[...met.values()].map(p=>p.x+p.y));
+  if(top>=3){ const l=[...met.values()].filter(p=>p.x+p.y===top);
+    add("Met most often", l.slice(0,3).map(p=>{ const f=p.x>=p.y; return [{n:f?p.a:p.b}, p.x===p.y?" and ":" beat ", {n:f?p.b:p.a}, p.x===p.y?`, level at ${p.x}\u2013${p.y}`:` ${Math.max(p.x,p.y)}\u2013${Math.min(p.x,p.y)}`]; }),
+      {more:l.length>3 ? `${l.length-3} other pair${l.length===4?"":"s"} also met ${top} times` : ""}); }
+  return out;
+}
+function storyNode(items, season, disc){
+  const dl=document.createElement("dl"); dl.className="ssstory";
+  items.forEach(it=>{
+    const dt=document.createElement("dt"), dd=document.createElement("dd"); dt.textContent=it.k+(it.count && it.lines.length>1 ? ` \u00b7 ${it.lines.length}` : "");
+    const show=(n)=>{
+      dd.replaceChildren();
+      it.lines.slice(0,n).forEach((parts,i)=>{ const s=document.createElement(it.comma?"span":"div");
+        if(it.comma && i) dd.appendChild(document.createTextNode(", "));
+        parts.forEach(p=>s.appendChild(seasonPart(p,season,disc))); dd.appendChild(s); });
+      const left=it.lines.length-n;
+      if(left>0){ const b=document.createElement("button"); b.type="button"; b.className="ssmore"; b.textContent=`and ${left} more`;
+        b.addEventListener("click",()=>show(it.lines.length)); dd.append(" ", b); }
+      if(it.more){ const p=document.createElement("div"); p.className="dim"; p.textContent=it.more; dd.appendChild(p); }
+    };
+    show(it.lines.length>9 ? 7 : it.lines.length);
+    dl.append(dt,dd);
+  });
+  return dl;
+}
+
+/* ---- tables ---- */
+/* A table with a heading and its own ways to pass it on. by: the figures it is
+   ranked by; top: how many rows show before "All". */
+function seasonCard(grid, o){
+  if(!o.rows.length) return;
+  const id=[SEASON_UI.disc,o.title].join("|"), card=document.createElement("div"); card.className="reccard"; const head=document.createElement("div"); head.className="rh";
+  const h=document.createElement("h4"); h.textContent=o.title; head.appendChild(h); card.appendChild(head);
+  if(o.hint){ const p=document.createElement("p"); p.className="rnote"; p.textContent=o.hint; card.appendChild(p); }
+  let cols=o.cols, rows=o.rows;
+  if(o.by){ const rk=recRanks({by:o.by, rows}); rows=rows.map((r,i)=>({...r,_rk:rk[i]}));
+    cols=[{k:"_rk",h:"#",cls:"num rk"}].concat(cols.map(c=>o.by[0]===c.k ? {...c, cls:(c.cls?c.cls+" ":"")+"rv"} : c)); }
+  const top=o.top||10, body=document.createElement("div"), count=()=>SEASON_UI.open.has(id) ? rows.length : Math.min(top,rows.length);
+  const draw=()=>{ const shown=rows.slice(0,count()), t=tableOf(cols, shown);
+    if(cols[0].h==="#") t.querySelector("th").classList.add("rkh");
+    cols.forEach((c,i)=>{ if(c.cls==="ctry") t.querySelectorAll("th")[i].classList.add("ctry"); });
+    [...t.querySelectorAll("tbody tr")].forEach((tr,i)=>{ if(shown[i]._rk===1) tr.classList.add("rec1"); }); body.replaceChildren(t); };
+  const what=`${o.title}, ${SEASON_UI.season} (${o.level===false ? SEASON_UI.disc.toLowerCase() : seasonWords()})`;
+  if(rows.length>top){ const b=document.createElement("button"); b.type="button"; const say=()=>{ b.textContent=SEASON_UI.open.has(id) ? "Top "+top : "All "+rows.length; }; say();
+    b.addEventListener("click",()=>{ SEASON_UI.open.has(id) ? SEASON_UI.open.delete(id) : SEASON_UI.open.add(id); say(); draw(); }); head.appendChild(b); }
+  head.appendChild(mtfButton(()=>mtfTable(what, cols, rows.slice(0,Math.min(count(),50)), siteLink(seasonHash())), "Copy for MTF", ""));
+  head.appendChild(pictureButton(()=>({title:o.title, file:[SEASON_UI.season, o.title, SEASON_UI.disc, o.level===false?"":SEASON_WHAT[SEASON_UI.level]],
+    make:()=>tablePicture(`${SEASON_UI.season} season \u00b7 ${o.level===false?SEASON_UI.disc:seasonWords()}`, o.title, o.hint||"", body.querySelector("table"))}), "Picture", ""));
+  draw(); card.appendChild(body); grid.appendChild(card);
+}
+/* names each cell after its column, for the phone layout */
+function labelCells(wrap, cols, cls){
+  wrap.classList.add(...cls.split(" "));
+  wrap.querySelectorAll("tbody tr").forEach(tr=>[...tr.children].forEach((td,i)=>{ if(cols[i]) td.dataset.h=cols[i].h; }));
+  return wrap;
+}
+const phoneOnly = (...nodes) => { const s=document.createElement("span"); s.className="ssph"; s.append(...nodes); return s; };
+
+/* The season's tournaments with who won them: the big ones on the Overview,
+   all of them on their own page. */
+function seasonEvents(season, disc, rows, full){
+  const S=seasonIndex(), other=disc==="Doubles"?"Singles":"Doubles", fin=new Map(), cups=new Map(teamTitles().filter(t=>t.season===season).map(t=>[t.event,t])), tl=tlIndex();
+  S.finals.forEach(m=>{ if(m.season===season) fin.set(m.event+"|"+m.disc, m); });
+  const list=rows.map(c=>{ const cup=cups.get(c.event), team=isTeamEvent(c.event), m=team?null:fin.get(c.event+"|"+disc), o=team?null:fin.get(c.event+"|"+other);
+    return {c, code:c.code, date:c.date, name:evLabel(c.event,season), tier:seasonTier(c.event,season,tl), surface:SURFACE_NAME[c.surface]||c.surface||"", m, o, cup, manager:mgrName(c.manager),
+      kind:team?"team event":isExhibition(c.event)?"exhibition":"", has:tl.has.has(c.event+"|"+season+"|"+disc), any:tl.has.has(c.event+"|"+season+"|Singles")||tl.has.has(c.event+"|"+season+"|Doubles"),
+      won:m?sideOf(m,"winner"):cup?teamTitleText(cup):"", lost:m?sideOf(m,"loser"):cup?(cup.beatTeam?cup.beatTeam+": ":"")+cup.beat.join(", "):"", score:m?seasonScore(m):cup?cup.score:""}; });
+  const open=(c,label)=>{ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=label;
+    b.addEventListener("click",()=>showEvent(c.event, season, disc)); return b; };
+  const side=(m,s)=>nameLinks(sideOf(m,s),m.disc), none=r=>toCome(r.c)?"to come":r.any?(r.kind==="team event"?"not on the site":`no ${disc.toLowerCase()} results`):"no results on the site";
+  const cols=[
+    ...(full ? [{k:"code",h:"Wk",cls:"mono sswk"},{k:"date",h:"Date",cls:"mono ssdt",render:r=>esc(shortDay(r.date)),csv:r=>r.date}] : []),
+    {k:"name",h:"Tournament",cls:"ssev",render:r=>{ const w=document.createElement("span"); w.append(r.any ? open(r.c,r.name) : r.name);
+      if(full && r.kind) w.append(Object.assign(document.createElement("span"),{className:"sskind",textContent:r.kind}));
+      w.append(phoneOnly((full?[shortDay(r.date),r.surface]:[r.tier,r.surface]).filter(Boolean).join(" \u00b7 "))); return w; },csv:r=>r.name},
+    ...(full ? [{k:"surface",h:"Surface",cls:"dim sssf"}] : [{k:"tier",h:"",cls:"dim sssf"}]),
+    {k:"won",h:"Champion",cls:"ssw",render:r=>{ const w=document.createElement("span");
+      if(!r.won){ w.className="dim"; w.textContent=none(r); return w; }
+      w.append(r.m ? side(r.m,"winner") : r.won);
+      if(r.lost) w.append(phoneOnly("d. ", r.m ? side(r.m,"loser") : r.lost, ...(r.score ? [" ", Object.assign(document.createElement("span"),{className:"ssnw",textContent:r.score})] : []))); return w; },csv:r=>r.won},
+    {k:"lost",h:"Runner-up",cls:"ssl",render:r=>r.m ? side(r.m,"loser") : esc(r.lost)},
+    {k:"score",h:"Score",cls:"mono sssc",render:r=>esc(r.score)},
+    {k:"oth",h:other,cls:"ssot",render:r=>r.o ? side(r.o,"winner") : "",csv:r=>r.o?sideOf(r.o,"winner"):""},
+    ...(full ? [{k:"manager",h:"Manager",cls:"ssmg",render:r=>{ if(!r.manager) return ""; const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=r.manager;
+      b.addEventListener("click",()=>showManager(r.manager)); return b; }}] : [])];
+  return {cols, rows:list, node:()=>labelCells(tableOf(cols,list), cols, "sslist"+(full?" ssfull":""))};
+}
+
+/* ---- the page ---- */
 function renderSeason(){
   if(!viewOn("v-season")) return;
   const mount=$("seasonMount"); if(!mount) return;
   mount.innerHTML="";
   const seasons=seasonList();
   if(!seasons.length){
-    mount.innerHTML=`<div class="empty"><strong>Nothing loaded yet</strong></div>`;
+    mount.innerHTML=`<div class="empty"><strong>${LOADING?"Loading\u2026":"Nothing loaded yet"}</strong></div>`;
     return;
   }
-  if(!seasons.includes(SEASON_UI.season)) SEASON_UI.season=currentSeason(seasons);
-  const season=SEASON_UI.season, disc=SEASON_UI.disc;
-  const newest=currentSeason(seasons), ahead=season>newest, idx=seasons.indexOf(season);
-  seasonCss();
+  if(SEASON_UI.season!=="all" && !seasons.includes(SEASON_UI.season)) SEASON_UI.season=currentSeason(seasons);
+  recCss(); tabCss(); seasonCss();
+  const {season, disc, level}=SEASON_UI, all=season==="all", idx=seasons.indexOf(season), state=all?"over":seasonState(season, seasons);
 
   /* heading, with the previous and next season either side */
   const top=document.createElement("div"); top.className="sstop";
-  const h=document.createElement("h3"); h.className="sec"; h.style.margin="0";
-  h.textContent=`${season} season`;
-  const step=(label, s)=>{
-    const b=document.createElement("button"); b.className="btn sm"; b.textContent=label;
-    if(!s){ b.disabled=true; b.style.opacity=".4"; }
-    else b.addEventListener("click",()=>showSeason(s));
-    return b;
-  };
-  const pick=selectOf(seasons.map(s=>[s,s]), season, v=>showSeason(v));
-  pick.setAttribute("aria-label","Season");
+  const h=document.createElement("h3"); h.className="sec"; h.style.margin="0"; h.textContent=all?"All seasons":`${season} season`;
+  const step=(label, s, say)=>{ const b=document.createElement("button"); b.type="button"; b.className="btn sm"; b.textContent=label; b.setAttribute("aria-label",say);
+    if(!s){ b.disabled=true; b.style.opacity=".4"; } else b.addEventListener("click",()=>seasonGo({season:s})); return b; };
+  const pick=selectOf([["all","All seasons"], ...seasons.map(s=>[s,s])], season, v=>seasonGo({season:v})); pick.setAttribute("aria-label","Season");
   const ctl=document.createElement("div"); ctl.className="ssctl";
-  ctl.append(step(`\u2190 ${seasons[idx+1]||""}`.trim(), seasons[idx+1]), pick,
-    step(`${seasons[idx-1]||""} \u2192`.trim(), seasons[idx-1]));
-  top.append(h, ctl);
-  mount.appendChild(top);
+  if(all) ctl.append(pick);
+  else ctl.append(step(`\u2190 ${seasons[idx+1]||""}`.trim(), seasons[idx+1], "Season before"), pick, step(`${seasons[idx-1]||""} \u2192`.trim(), seasons[idx-1], "Season after"), step("All seasons","all","All seasons"));
+  top.append(h, ctl); mount.appendChild(top);
 
+  const row=document.createElement("div"); row.className="rectop ssrow";
   const nav=document.createElement("div"); nav.className="subnav";
-  ["Singles","Doubles"].forEach(d=>{
-    const b=document.createElement("button"); b.textContent=d;
-    b.setAttribute("aria-pressed", String(d===disc));
-    b.addEventListener("click",()=>{ SEASON_UI.disc=d; renderSeason(); });
-    nav.appendChild(b);
+  ["Singles","Doubles"].forEach(d=>{ const b=document.createElement("button"); b.type="button"; b.textContent=d;
+    b.setAttribute("aria-pressed", String(d===disc)); b.addEventListener("click",()=>seasonGo({disc:d})); nav.appendChild(b); });
+  row.append(nav, field("Events", selectOf(REC_LEVELS, level, v=>seasonGo({level:v}))));
+  mount.appendChild(row);
+
+  const page=all ? seasonAll(mount, seasons) : seasonOne(mount, season, state, seasons);
+  const tools=document.createElement("div"); tools.className="ttools sstools";
+  const link=document.createElement("button"); link.type="button"; link.className="btn sm"; link.textContent="Copy link";
+  link.addEventListener("click",()=>copyText(siteLink(seasonHash())).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; })
+    .then(()=>setTimeout(()=>{ link.textContent="Copy link"; },1800)));
+  tools.append(link);
+  if(page.post) tools.append(mtfButton(page.post));
+  if(page.pic) tools.append(pictureButton(page.pic,"",undefined,true));
+  if(page.csv){ const b=document.createElement("button"); b.type="button"; b.className="btn sm"; b.textContent="CSV"; b.addEventListener("click",page.csv); tools.append(b); }
+  row.appendChild(tools);
+
+  if(EDIT || location.hash.slice(1).split("/")[0]!=="season") return;
+  const want="#"+seasonHash(); if(location.hash!==want) history.replaceState(history.state, "", want);      // no extra step for the back button
+}
+
+/* an award winner under the name they go by now */
+const awardWho = w => String(w).split("/").map(p=>canonName(p.trim())).join(" / ");
+/* What a year's page says at the top: who led, and how much was played. */
+function seasonTiles(season, state){
+  const {disc, level}=SEASON_UI, S=seasonSet(season,disc,level), O=seasonSet(season,disc==="Doubles"?"Singles":"Doubles",level), dbl=disc==="Doubles", out=[];
+  const weeks=tourWeeks(disc).filter(w=>w.season===season), endW=weeks[weeks.length-1], done=state==="over";
+  if(endW && endW.list.length){ const best=Math.min(...endW.list.map(r=>r.rank)), seen=new Set();
+    out.push([done?"Year-end no. 1":"No. 1 now", joinNames(endW.list.filter(r=>r.rank===best && !seen.has(keyOf(r.name)) && seen.add(keyOf(r.name))).map(r=>canonName(r.name)),2), weekLabel(endW)]);
+    const wk=seasonNo1(season,disc).weeks; if(wk.length){ const n=wk[0].weeks, l=wk.filter(e=>e.weeks===n); out.push(["Most weeks at no. 1", String(n), joinNames(l.map(e=>e.name),3)]); } }
+  const lead=S.units().reduce((a,u)=>Math.max(a,u.titles),0);
+  if(lead){ const l=S.units().filter(u=>u.titles===lead).sort((a,b)=>b.finals-a.finals||b.w-a.w||a.name.localeCompare(b.name)); out.push(["Most titles", String(lead), joinNames(l.map(u=>u.name),dbl?2:4)]);
+    const n=new Set(S.finals.map(m=>S.ix.sides(m.winner,disc,dbl)[0][0])).size; out.push([dbl?"Champion teams":"Different champions", String(n), `won the ${S.finals.length} ${disc.toLowerCase()} titles`]); }
+  const aw=(AWARDS.find(s=>s.season===season)||{awards:[]}).awards.find(a=>a.award===(dbl?"Doubles Team of the Year":"Player of the Year"));
+  if(aw && aw.winners.length) out.push([aw.title||aw.award, joinNames(aw.winners.map(awardWho),2), "Tennis Tipping Awards"]);
+  const people=new Set(); [S,O].forEach(X=>X.players().forEach(u=>people.add(u.key)));
+  if(S.list.length+O.list.length){ const s=(dbl?O:S).list.length, d=(dbl?S:O).list.length;
+    out.push(["Matches", (s+d).toLocaleString(), `${s.toLocaleString()} singles, ${d.toLocaleString()} doubles`], ["Players", String(people.size), "singles or doubles"]); }
+  const cal=CALENDAR.filter(c=>String(c.season)===season), n={atp:0,ch:0,team:0}; cal.forEach(c=>{ n[allOnly(c.event)?"team":c.challenger?"ch":"atp"]++; });
+  if(cal.length) out.push(["Tournaments", String(level==="all"?cal.length:n[level]), level==="all" ? [`${n.atp} ATP`,`${n.ch} Challenger`,n.team?`${n.team} team or exhibition`:""].filter(Boolean).join(", ")
+    : level==="atp" ? `and ${n.ch} Challenger${n.ch===1?"":"s"}${n.team?`, ${n.team} team or exhibition`:""}` : `and ${n.atp} ATP${n.team?`, ${n.team} team or exhibition`:""}`]);
+  return out;
+}
+
+/* Who was no. 1 in a season: weeks each, and the reigns in order. */
+function seasonNo1(season, disc){
+  const all=tourWeeks(disc), span=weekSpans(all), wk=new Map(), reigns=[];
+  all.forEach((w,i)=>{
+    if(w.season!==season || !(w.list||[]).length) return;
+    const best=Math.min(...w.list.map(r=>r.rank)), who=new Map();
+    w.list.forEach(r=>{ if(r.rank===best && !who.has(keyOf(r.name))) who.set(keyOf(r.name), canonName(r.name)); });
+    who.forEach((name,k)=>{ const e=wk.get(k)||{name, weeks:0}; e.weeks+=span[i]; wk.set(k,e); });
+    const id=[...who.keys()].sort().join("|"), last=reigns[reigns.length-1];
+    if(last && last.id===id) last.weeks+=span[i]; else reigns.push({id, names:[...who.values()], from:w.name, weeks:span[i]});
   });
-  mount.appendChild(nav);
+  return {weeks:[...wk.values()].filter(e=>e.weeks>0).sort((a,b)=>b.weeks-a.weeks || a.name.localeCompare(b.name)), reigns:reigns.filter(r=>r.weeks>0)};
+}
 
-  const ix=tlIndex();
-  const ms=MATCHES.filter(m=>m.season===season && !m.isBye);
-  const cal=CALENDAR.filter(c=>String(c.season)===season);
-  const weeks=tourWeeks(disc).filter(w=>w.season===season);
-  const startW=weeks[0]||null, endW=weeks[weeks.length-1]||null;
-  const live=season===newest;
-  const est=weeks.some(w=>w.est);
+/* the year-end (or latest) list from the top, against the first of the year */
+function seasonTop(season, disc){
+  const weeks=tourWeeks(disc).filter(w=>w.season===season), a=weeks[0], b=weeks[weeks.length-1]; if(!b) return null;
+  const from=new Map(), seen=new Set(); if(a!==b) (a.list||[]).forEach(r=>{ const k=keyOf(r.name); if(!from.has(k)) from.set(k,r.rank); });
+  const rows=(b.list||[]).slice().sort((x,y)=>x.rank-y.rank).filter(r=>{ const k=keyOf(r.name); return !seen.has(k) && seen.add(k); })
+    .map(r=>{ const s=from.get(keyOf(r.name)); return {rank:r.rank, name:canonName(r.name), country:canonCountry(r.name)||r.country||"", points:r.points, start:s?"#"+s:"NR", from:s||null, move:s?s-r.rank:null}; });
+  return {rows, first:a, last:b, moved:a!==b};
+}
+const ssMove = r => r.move==null ? '<span class="dim">new</span>' : r.move>0 ? `<span style="color:var(--ball)">\u25b2 ${r.move}</span>` : r.move<0 ? `<span class="dim">\u25bc ${-r.move}</span>` : '<span class="dim">\u2013</span>';
 
-  const notes=[];
-  if(live) notes.push("The season is still going: the figures are so far.");
-  if(ahead) notes.push(`No ${season} results or rankings are on the site yet. This is the calendar so far.`);
-  else if(!ms.length) notes.push("No results from this season are on the site yet, so it shows the rankings, awards and calendar only.");
-  else if(!unloadedMatchSeasons().includes(season) && cal.length && !live){
-    const noRes=cal.filter(c=>!c.challenger && !ix.has.has(c.event+"|"+season+"|Singles")).length;
-    if(noRes) notes.push(`${noRes} tour event${noRes===1?" has":"s have"} no results on the site.`);
-  }
-  if(est) notes.push(String(season)==="2006"
-    ? "The first three lists (6, 20 and 27 February) are estimated: the lists before 6 March 2006 are lost, so they are rebuilt from the draws."
-    : EST_NOTE);
-  notes.forEach(t=>{ const p=document.createElement("p"); p.className="hint"; p.style.marginTop="0"; p.textContent=t; mount.appendChild(p); });
+function seasonOne(mount, season, state, seasons){
+  const {disc, level}=SEASON_UI, dbl=disc==="Doubles", cal=CALENDAR.filter(c=>String(c.season)===season), tl=tlIndex();
+  const S=seasonSet(season,disc,level), weeks=tourWeeks(disc).filter(w=>w.season===season), aw=AWARDS.find(s=>s.season===season), done=state==="over";
+  const hint=t=>{ const p=document.createElement("p"); p.className="hint"; p.style.margin="0 0 8px"; p.textContent=t; mount.appendChild(p); return p; };
+  const bare=c=>!tl.has.has(c.event+"|"+season+"|Singles") && !tl.has.has(c.event+"|"+season+"|Doubles");
 
-  /* headline figures */
-  const people=new Set();
-  ms.forEach(m=>[m.winner,m.loser].forEach(s=>String(s).split("/").forEach(p=>{
-    p=p.trim(); if(p && !isByeName(p)) people.add(keyOf(p)); })));
-  const debuts=seasonDebuts(disc);
-  const newcomers=[];
-  debuts.forEach((w,k)=>{ if(w.season===season) newcomers.push(k); });
-  const firstRankSeason=tourSeasons(disc).slice(-1)[0];
-  const leaders=seasonLeaders(season, disc);
-  const mostT=leaders.slice().sort((a,b)=>b.titles-a.titles || b.w-a.w)[0];
-  const endTop=endW ? (endW.list||[]).filter(r=>r.rank===Math.min(...endW.list.map(x=>x.rank))) : [];
-  const tourN=cal.filter(c=>!c.challenger).length;
+  const parts=SEASON_AT.filter(([id])=>id==="tournaments" ? cal.length : id==="rankings" ? weeks.length : id==="awards" ? aw && aw.awards.length : id==="leaders" ? S.list.length : true);
+  if(state==="ahead") parts.splice(0, parts.length, ["tournaments","Tournaments"]);
+  let at=SEASON_UI.at; if(!parts.some(p=>p[0]===at)) at=parts[0][0];
+  if(state!=="ahead" && (msAllLoaded() || S.list.length)) SEASON_UI.at=at;
 
-  const grid=document.createElement("div"); grid.className="statgrid";
-  const cards=[
-    ["Tournaments", String(cal.length), cal.length ? `${tourN} tour, ${cal.length-tourN} Challenger` : ""],
-    ["Matches", ms.length ? ms.length.toLocaleString() : "—",
-      ms.length ? `${new Set(ms.map(m=>m.event)).size} events with results` : "no results on the site"],
-    ["Players", people.size ? String(people.size) : "—", "singles or doubles"]
-  ];
-  if(endTop.length) cards.push([live ? "No. 1 now" : "Year-end no. 1",
-    endTop.map(r=>canonName(r.name)).join(" & "), `${disc.toLowerCase()} · ${weekLabel(endW)}`]);
-  if(mostT && mostT.titles) cards.push(["Most titles", mostT.name, `${mostT.titles} ${disc.toLowerCase()} title${mostT.titles===1?"":"s"}`]);
-  if(season!==firstRankSeason && weeks.length) cards.push(["Newcomers", String(newcomers.length), `first ranked in ${season} (${disc.toLowerCase()})`]);
-  cards.forEach(([k,v,note])=>{
-    const c=document.createElement("div"); c.className="stat";
-    c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(note||"")}</span>`;
-    grid.appendChild(c);
-  });
-  mount.appendChild(grid);
+  /* the state of the season, and what isn't on the site */
+  const none=cal.filter(c=>bare(c) && !toCome(c)), inLv=c=>level==="all" || (allOnly(c.event)?"team":c.challenger?"ch":"atp")===level;
+  if(state==="ahead") hint(`No ${season} results or rankings are on the site yet. This is the calendar so far.`);
+  else if(state==="on") hint("The season is still going: the figures are so far.");
+  else if(state==="late") hint(none.length ? `The season is over, but ${none.length} tournament${none.length===1?" has":"s have"} no results yet, so the figures are so far.` : "The season is over. The last ranking list isn\u2019t on the site yet.");
+  const gaps=none.filter(inLv).length;
+  if(state==="over" && gaps && !unloadedMatchSeasons().includes(season)) { const of=cal.filter(inLv).length, what=level==="ch"?"Challengers":level==="atp"?"ATP events":"tournaments";
+    hint(gaps===of ? `None of the ${of} ${what} has results on the site.` : `${gaps} of the ${of} ${what} have no results on the site, so the figures leave them out.`); }
 
-  const section=(title, node, hint)=>{
-    if(!node) return;
-    const s=document.createElement("h3"); s.className="sec"; s.textContent=title;
-    mount.appendChild(s); mount.appendChild(node);
-    if(hint){ const p=document.createElement("p"); p.className="hint"; p.textContent=hint; mount.appendChild(p); }
-  };
-  const evLink=(event, label)=>{
-    const b=document.createElement("button"); b.className="linkish"; b.textContent=label||event;
-    b.addEventListener("click",()=>{ showEvent(event, season); EVENT_UI.disc=disc; renderEvent(); });
-    return b;
-  };
-  /* one player, doubles included: their name opens the right tab of their page */
-  const pName={k:"name",h:"Player",render:r=>{
-    const b=document.createElement("button"); b.className="linkish"; b.textContent=r.name;
-    b.addEventListener("click",()=>showPlayer(r.name, disc)); return b; }, csv:r=>r.name};
-
-  /* the year-end (or latest) top ten, against the first list of the year */
-  if(endW){
-    const startIx=new Map(); (startW && startW!==endW ? startW.list||[] : []).forEach(r=>{
-      const k=keyOf(r.name); if(!startIx.has(k)) startIx.set(k, r.rank); });
-    const seen=new Set();
-    const rows=(endW.list||[]).slice().sort((a,b)=>a.rank-b.rank).filter(r=>{
-      const k=keyOf(r.name); if(seen.has(k)) return false; seen.add(k); return r.rank<=10; })
-      .map(r=>{ const s=startIx.get(keyOf(r.name));
-        return {rank:r.rank, name:canonName(r.name), country:canonCountry(r.name)||r.country, points:r.points,
-          start: startW && startW!==endW ? (s ? "#"+s : "NR") : "",
-          move: s ? s-r.rank : null}; });
-    const cols=[{k:"rank",h:"#",cls:"num"}, pName, {k:"country",h:"",cls:"ctry"},
-      {k:"points",h:"Points",cls:"num"}];
-    if(startW && startW!==endW) cols.push({k:"start",h:`${startW.name}`,cls:"num"},
-      {k:"move",h:"",cls:"num",render:r=>r.move==null ? '<span class="dim">new</span>'
-        : r.move>0 ? `<span style="color:var(--ball)">▲ ${r.move}</span>`
-        : r.move<0 ? `<span class="dim">▼ ${-r.move}</span>` : '<span class="dim">–</span>', csv:r=>r.move});
-    section(live ? `Top 10 — ${weekLabel(endW)}` : `Year-end top 10 — ${weekLabel(endW)}`,
-      tableOf(cols, rows));
-
-    /* weeks at no. 1 within the season */
-    const span=weekSpans(tourWeeks(disc)), all=tourWeeks(disc), wk=new Map();
-    all.forEach((w,i)=>{
-      if(w.season!==season) return;
-      const list=w.list||[]; if(!list.length) return;
-      const best=Math.min(...list.map(r=>r.rank)), done=new Set();
-      list.forEach(r=>{ if(r.rank!==best) return; const k=keyOf(r.name); if(done.has(k)) return; done.add(k);
-        const e=wk.get(k)||{name:canonName(r.name), weeks:0}; e.weeks+=span[i]; wk.set(k,e); });
-    });
-    const no1=[...wk.values()].filter(e=>e.weeks>0).sort((a,b)=>b.weeks-a.weeks);
-    if(no1.length) section("Weeks at no. 1", tableOf([pName, {k:"weeks",h:"Weeks",cls:"num"}], no1),
-      "Calendar weeks: a list counts until the next one is posted.");
+  if(parts.length>1){
+    const bar=document.createElement("div"); bar.className="recbar"; bar.setAttribute("role","group"); bar.setAttribute("aria-label","Parts of the season"); let on1=null;
+    parts.forEach(([id,label])=>{ const b=document.createElement("button"); b.type="button"; b.textContent=label; b.setAttribute("aria-pressed", String(id===at)); if(id===at) on1=b;
+      b.addEventListener("click",()=>seasonGo({at:id})); bar.appendChild(b); });
+    mount.appendChild(bar); if(on1) bar.scrollLeft=on1.offsetLeft-bar.offsetLeft-(bar.clientWidth-on1.offsetWidth)/2;
   }
 
-  /* Grand Slams, Masters and the Finals */
-  const titles=deriveTitles().filter(t=>t.season===season);
-  const tByEv=new Map(titles.map(t=>[t.event,t]));
-  const big=titles.map(t=>({...t, tier:seasonTier(t.event, season, ix), when:whenOf(t.event, season)}))
-    .filter(t=>t.tier).sort((a,b)=>a.when.localeCompare(b.when));
-  const champ=(v,d)=> v ? nameLinks(v,d) : document.createTextNode("—");
-  if(big.length) section("Grand Slam, Masters & Finals champions", tableOf([
-    {k:"event",h:"Tournament",render:r=>evLink(r.event), csv:r=>r.event},
-    {k:"tier",h:"",cls:"dim"},
-    {k:"sWinner",h:"Singles",render:r=>champ(r.sWinner,"Singles"), csv:r=>r.sWinner},
-    {k:"sFinalist",h:"Runner-up",render:r=>champ(r.sFinalist,"Singles"), csv:r=>r.sFinalist},
-    {k:"dWinner",h:"Doubles",render:r=>champ(r.dWinner,"Doubles"), csv:r=>r.dWinner}
-  ], big));
+  const sec=(title, node, note)=>{ if(!node) return; const t=document.createElement("h3"); t.className="sec"; t.textContent=title; mount.append(t, node); if(note) hint(note).style.margin="6px 0 0"; };
+  const grid=cls=>{ const g=document.createElement("div"); g.className=cls||"recgrid"; mount.appendChild(g); return g; };
+  const who={k:"name",h:"Player",render:r=>ssName(r.name,disc),csv:r=>r.name}, num=(k,h)=>({k,h,cls:"num"});
+  const tiles=state==="ahead" ? [] : seasonTiles(season,state), T=seasonTop(season,disc);
+  const big=seasonEvents(season, disc, cal.filter(c=>seasonTier(c.event,season,tl) && !bare(c)).sort((a,b)=>String(a.date).localeCompare(String(b.date))), false);
+  const topTitle=T ? `${done?"Year-end top 10":"Top 10"}` : "";
+  const topCols=T ? [num("rank","#"), who, {k:"country",h:"",cls:"ctry"}, num("points","Points"), ...(T.moved ? [{k:"start",h:T.first.name,cls:"num ssst"}, {k:"move",h:"",cls:"num",render:ssMove,csv:r=>r.move==null?"new":r.move}] : [])] : [];
 
-  /* the season's leaders */
-  if(leaders.length){
-    const wrap=document.createElement("div"); wrap.className="ssgrid";
-    const card=(title, rows, cols)=>{
-      const d=document.createElement("div");
-      const t=document.createElement("h4"); t.className="ssh"; t.textContent=title; d.appendChild(t);
-      d.appendChild(tableOf(cols, rows)); wrap.appendChild(d);
+  if(at===""){
+    const g=grid("statgrid"); tiles.forEach(([k,v,note])=>{ const c=document.createElement("div"); c.className="stat";
+      c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(recWide(note||""))}</span>`; g.appendChild(c); });
+    if(weeks.some(w=>w.est)) hint(season==="2006" ? "The first three ranking lists (6, 20 and 27 February) are estimated: the lists before 6 March 2006 are lost, so they are rebuilt from the draws." : EST_NOTE).style.margin="8px 0 0";
+    const two=grid("recgrid ssgap");
+    if(T) seasonCard(two, {title:topTitle, level:false, hint:`${weekLabel(T.last)}. The ranking counts every event.`, cols:topCols, rows:T.rows, top:10});
+    const story=seasonStory(season,disc,level);
+    if(story.length){ const c=document.createElement("div"); c.className="reccard"; c.innerHTML=`<div class="rh"><h4>Highlights</h4></div>`;
+      const b=mtfButton(()=>[bb(`${season} highlights (${seasonWords()})`), ...story.map(ssLine(season)), "", siteLink(seasonHash())].join("\n"),"Copy for MTF",""); c.querySelector(".rh").appendChild(b);
+      c.appendChild(storyNode(story,season,disc)); two.appendChild(c); }
+    if(level!=="ch" && big.rows.length) sec(`Grand Slams, Masters & Finals \u2013 ${disc.toLowerCase()}`, big.node());
+  }
+
+  if(at==="leaders"){
+    const said=`Main-draw matches at ${{atp:"ATP events",ch:"Challengers",all:"every event"}[level]}, counted as on the ${dbl?"Teams":"Players"} tab.`; hint(said);
+    const lead=(units, w, g, pair)=>{
+      const max=Math.max(0,...units.map(u=>u.played)), need=Math.max(pair?8:10, Math.round(max*.4)), tag=dbl ? pair?" \u2013 teams":" \u2013 players" : "";
+      const title=(a,b)=>b.titles-a.titles || b.finals-a.finals || b.w-a.w || a.l-b.l || recName(a,b);
+      seasonCard(g,{title:"Most titles"+tag, by:["titles"], cols:[w,num("titles","Titles"),num("finals","Finals"),num("record","W\u2013L")], rows:units.filter(u=>u.titles).sort(title)});
+      seasonCard(g,{title:"Most wins"+tag, by:["w"], cols:[w,num("w","Wins"),num("record","W\u2013L"),num("pct","Win %")], rows:units.filter(u=>u.w).sort((a,b)=>b.w-a.w||a.l-b.l||recName(a,b)).slice(0,50)});
+      if(dbl && !pair) return;
+      seasonCard(g,{title:"Best win rate"+tag, by:["rate"], hint:`At least ${need} matches.`, cols:[w,num("pct","Win %"),num("record","W\u2013L")].map(c=>c.k==="pct"?{...c,cls:"num rv"}:c),
+        rows:units.filter(u=>u.played>=need).map(u=>({...u,rate:u.w/u.played})).sort((a,b)=>b.rate-a.rate||b.w-a.w||recName(a,b)).slice(0,50)});
+      if(level!=="ch"){ const n=(u,t)=>u.big.filter(m=>S.tier.get(m)===t).length;
+        seasonCard(g,{title:"Big titles"+tag, by:["n","gs"], hint:"Grand Slams, the year-end Finals and the Masters.", cols:[w,num("n","Total"),num("gs","Slams"),num("yef","Finals"),num("ms","Masters")],
+          rows:units.filter(u=>u.big.length).map(u=>({name:u.name,n:u.big.length,gs:n(u,"Grand Slam"),yef:n(u,"Finals"),ms:n(u,"Masters")})).sort((a,b)=>b.n-a.n||b.gs-a.gs||b.yef-a.yef||recName(a,b))}); }
+      const sf=["H","CL","G","IH"].flatMap(s=>{ const l=units.filter(u=>u.surf[s]).map(u=>({name:u.name,w:u.surf[s][0],l:u.surf[s][1]})), most=Math.max(0,...l.map(x=>x.w+x.l)), min=Math.max(4,Math.round(most*.5));
+        const b=l.filter(x=>x.w+x.l>=min).sort((x,y)=>y.w/(y.w+y.l)-x.w/(x.w+x.l)||y.w-x.w||recName(x,y))[0]; return b && b.w ? [{...b, surface:SURFACE_NAME[s], pct:recPct(b.w,b.l), record:`${b.w}\u2013${b.l}`}] : []; });
+      seasonCard(g,{title:"Best on each surface"+tag, hint:"Best win rate among those with at least half as many matches there as the busiest.", cols:[{k:"surface",h:"Surface"},w,num("pct","Win %"),num("record","W\u2013L")], rows:sf});
+      const pk=units.filter(u=>u.pk.n>=(pair?20:25)).map(u=>({name:u.name,picks:pickPct(u.pk,1),n:u.pk.n})).sort((a,b)=>b.picks-a.picks||b.n-a.n).slice(0,50);
+      if(pk.length>4) seasonCard(g,{title:"Best pick accuracy"+tag, by:["picks"], hint:`Right picks against everyone else in the same rounds, over at least ${pair?20:25} rounds.`,
+        cols:[w,{k:"picks",h:"Picks vs avg",cls:"num",render:r=>signed(r.picks),csv:r=>signed(r.picks)},num("n","Rounds")], rows:pk});
     };
-    const byT=leaders.filter(u=>u.titles).sort((a,b)=>b.titles-a.titles || b.w-a.w || a.l-b.l).slice(0,10);
-    if(byT.length) card("Most titles", byT, [pName, {k:"titles",h:"Titles",cls:"num"},
-      {k:"finals",h:"Finals",cls:"num"}, {k:"record",h:"W–L",cls:"num"}]);
-    card("Most wins", leaders.slice().sort((a,b)=>b.w-a.w || a.l-b.l).slice(0,10),
-      [pName, {k:"w",h:"Wins",cls:"num"}, {k:"record",h:"W–L",cls:"num"}, {k:"pct",h:"Win %",cls:"num"}]);
-    const minP=Math.max(10, Math.round(Math.max(...leaders.map(u=>u.played))*0.4));
-    const byPct=leaders.filter(u=>u.played>=minP).sort((a,b)=>b.w/b.played-a.w/a.played || b.w-a.w).slice(0,10);
-    if(byPct.length) card(`Best win rate (${minP}+ matches)`, byPct,
-      [pName, {k:"pct",h:"Win %",cls:"num"}, {k:"record",h:"W–L",cls:"num"}]);
-    section(`${disc} leaders`, wrap, "Main-draw matches at every level, counted as on the Records page.");
+    const g=grid();
+    if(dbl){ lead(S.teams(), {...who,h:"Team",render:r=>nameLinks(r.name,disc)}, g, true); lead(S.players(), who, g, false); } else lead(S.players(), who, g, false);
   }
 
-  /* climbers and newcomers, from the first and last lists of the season */
-  if(startW && endW && startW!==endW){
-    const a=new Map(); (startW.list||[]).forEach(r=>{ const k=keyOf(r.name); if(!a.has(k)) a.set(k,r.rank); });
-    const seen=new Set();
-    const climb=(endW.list||[]).filter(r=>{ const k=keyOf(r.name); if(seen.has(k)) return false; seen.add(k); return a.has(k); })
-      .map(r=>({name:canonName(r.name), from:a.get(keyOf(r.name)), to:r.rank}))
-      .map(r=>({...r, gain:r.from-r.to})).filter(r=>r.gain>0)
-      .sort((x,y)=>y.gain-x.gain || x.to-y.to).slice(0,10);
-    if(climb.length) section("Biggest climbers", tableOf([pName,
-      {k:"from",h:startW.name,cls:"num"}, {k:"to",h:endW.name,cls:"num"},
-      {k:"gain",h:"Places",cls:"num",render:r=>`<span style="color:var(--ball)">▲ ${r.gain}</span>`, csv:r=>r.gain}
-    ], climb), `From the first list of ${season} to the ${live?"latest":"last"}, players ranked in both.`);
-  }
-  if(season!==firstRankSeason && newcomers.length){
-    const best=new Map();
-    weeks.forEach(w=>(w.list||[]).forEach(r=>{ const k=keyOf(r.name);
-      if(!best.has(k) || r.rank<best.get(k)) best.set(k, r.rank); }));
-    const endIx=new Map(); (endW ? endW.list||[] : []).forEach(r=>{ const k=keyOf(r.name); if(!endIx.has(k)) endIx.set(k,r.rank); });
-    const rows=newcomers.map(k=>{ const w=debuts.get(k);
-      const r=(w.list||[]).find(x=>keyOf(x.name)===k)||{};
-      return {name:canonName(r.name||k), country:canonCountry(r.name||k)||r.country||"", debut:w.name,
-        best:best.get(k)||"", end:endIx.has(k) ? endIx.get(k) : "NR"}; })
-      .sort((x,y)=>(x.best||9999)-(y.best||9999)).slice(0,12);
-    section(`Newcomers — ${newcomers.length}`, tableOf([pName, {k:"country",h:"",cls:"ctry"},
-      {k:"debut",h:"First ranked",cls:"mono"}, {k:"best",h:`Best in ${season}`,cls:"num"},
-      {k:"end",h:live?"Now":"Year-end",cls:"num"}], rows),
-      `Players whose first ${disc.toLowerCase()} ranking came in ${season}${newcomers.length>12?"; the twelve who rose highest":""}.`);
-  }
-
-  /* players who left the rankings that season, top-100 careers only */
-  if(!live){
+  if(at==="rankings"){
+    hint(`The ${disc.toLowerCase()} rankings count every event, whichever events are picked above.`);
+    if(weeks.some(w=>w.est)) hint(season==="2006" ? "The lists of February 2006 are estimated." : EST_NOTE);
+    const n1=seasonNo1(season,disc), g=grid();
+    if(n1.weeks.length) seasonCard(g,{title:"Weeks at no. 1", level:false, by:["weeks"], hint:"Calendar weeks: a list counts until the next one.", cols:[who,num("weeks","Weeks")], rows:n1.weeks});
+    if(n1.reigns.length>1) seasonCard(g,{title:"No. 1 through the season", level:false, hint:"From the first list of the year.", top:12,
+      cols:[{k:"from",h:"From",cls:"mono"},{k:"names",h:"No. 1",render:r=>{ const s=document.createElement("span"); r.names.forEach((n,i)=>{ if(i) s.append(" & "); s.append(ssName(n,disc)); }); return s; },csv:r=>r.names.join(" & ")},num("weeks","Weeks")], rows:n1.reigns});
+    if(T && T.moved){
+      const by=(f)=>T.rows.filter(r=>r.from).map(r=>({name:r.name, from:r.from, to:r.rank, gain:r.move})).filter(f);
+      const cs=(sign)=>[who,num("from",T.first.name),num("to",T.last.name),{k:"gain",h:"Places",cls:"num",render:r=>sign>0?`<span style="color:var(--ball)">\u25b2 ${r.gain}</span>`:`<span class="dim">\u25bc ${-r.gain}</span>`,csv:r=>r.gain}];
+      const says=`From the first list of ${season} to the ${done?"last":"latest"}, players ranked in both.`;
+      seasonCard(g,{title:"Biggest climbers", level:false, hint:says, cols:cs(1), rows:by(r=>r.gain>0).sort((x,y)=>y.gain-x.gain||x.to-y.to).slice(0,25)});
+      seasonCard(g,{title:"Into the top 20", level:false, hint:says, cols:cs(1), rows:by(r=>r.to<=20 && r.from>20).sort((x,y)=>x.to-y.to)});
+    }
+    if(season!==tourSeasons(disc).slice(-1)[0]){
+      const best=new Map(), end=new Map(), rows=[], lastW=weeks[weeks.length-1];
+      weeks.forEach(w=>(w.list||[]).forEach(r=>{ const k=keyOf(r.name); if(!best.has(k)||r.rank<best.get(k)) best.set(k,r.rank); }));
+      (lastW.list||[]).forEach(r=>{ const k=keyOf(r.name); if(!end.has(k)) end.set(k,r.rank); });
+      seasonDebuts(disc).forEach((w,k)=>{ if(w.season!==season) return; const r=(w.list||[]).find(x=>keyOf(x.name)===k)||{name:k};
+        rows.push({name:canonName(r.name), country:canonCountry(r.name)||r.country||"", debut:w.name, best:best.get(k)||"", end:end.has(k)?end.get(k):"NR"}); });
+      seasonCard(g,{title:`Newcomers \u2013 ${rows.length}`, level:false, hint:`Players whose first ${disc.toLowerCase()} ranking came in ${season}, best first.`, top:12,
+        cols:[who,{k:"country",h:"",cls:"ctry"},{k:"debut",h:"First ranked",cls:"mono"},num("best","Best"),num("end",done?"Year-end":"Now")], rows:rows.sort((x,y)=>(x.best||9999)-(y.best||9999)||recName(x,y))});
+    }
     const fw=seasonFarewells(season, disc);
-    if(fw) section(`Left the rankings \u2014 ${fw.childNodes.length}`, fw,
-      `Players whose last ${disc.toLowerCase()} ranking came in ${season}, with a career high in the top 100. `
-      + `Open one for a short look at their career; results count the seasons on the site.`);
+    if(fw) sec(`Left the ${disc.toLowerCase()} rankings \u2013 ${fw.childNodes.length}`, fw, `Players whose last ${disc.toLowerCase()} ranking came in ${season}, with a career high in the top 100. `
+      + `Some went on in ${dbl?"singles":"doubles"} or played again without a ranking, and the list says so. Open one for a short look at their career.`);
   }
 
-  /* the awards */
-  const aw=AWARDS.find(s=>s.season===season);
-  if(aw && aw.awards.length){
+  let listed=null;
+  if(at==="tournaments"){
+    const rows=cal.filter(c=>level==="all" || (level==="ch" ? !!c.challenger : !c.challenger)).sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.code).localeCompare(String(b.code)));
+    listed=seasonEvents(season, disc, rows, true);
+    if(rows.length) mount.appendChild(listed.node()); else hint(`No ${level==="ch"?"Challengers":"tournaments"} in the ${season} calendar${state==="ahead"?" yet":""}.`);
+  }
+
+  if(at==="awards"){
     awardsCss();
-    const rows=aw.awards.map(a=>({a, award:a.title||a.award}));
-    const t=tableOf([{k:"award",h:"Award"},
-      {k:"w",h:"Winner",render:r=>awardWinners(r.a, season), csv:r=>r.a.winners.join(" & ")}], rows);
-    section("Tennis Tipping Awards", t);
-    const go=document.createElement("button"); go.className="btn sm"; go.style.marginTop="10px";
-    go.textContent=`${season} awards page →`;
-    go.addEventListener("click",()=>{ AWARDS_UI.season=season; openView("awards"); setHash("awards/"+season); renderAwards(); });
-    mount.appendChild(go);
+    const t=tableOf([{k:"award",h:"Award"},{k:"w",h:"Winner",render:r=>awardWinners(r.a, season), csv:r=>r.a.winners.join(" & ")}], aw.awards.map(a=>({a, award:a.title||a.award}))); t.classList.add("ssaw");
+    mount.appendChild(t);
+    const go=document.createElement("button"); go.type="button"; go.className="btn sm"; go.style.marginTop="12px"; go.textContent=`${season} awards page \u2192`;
+    go.addEventListener("click",()=>awardsGo({view:"season",season})); mount.appendChild(go);
   }
 
-  /* every tournament, in calendar order */
-  if(cal.length){
-    const h2=document.createElement("h3"); h2.className="sec"; h2.textContent="Tournaments";
-    mount.appendChild(h2);
-    const lab=document.createElement("label"); lab.className="hint ssch";
-    const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=SEASON_UI.showCH;
-    cb.addEventListener("change",()=>{ SEASON_UI.showCH=cb.checked; renderSeason(); });
-    lab.append(cb, document.createTextNode(` Show Challengers (${cal.length-tourN})`));
-    mount.appendChild(lab);
-    const rows=cal.filter(c=>SEASON_UI.showCH || !c.challenger)
-      .slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.code).localeCompare(String(b.code)))
-      .map(c=>{ const t=tByEv.get(c.event)||{};
-        return {c, code:c.code, date:c.date, name:c.name||c.event, surface:SURFACE_NAME[c.surface]||c.surface||"",
-          s:t.sWinner||"", d:t.dWinner||"", manager:mgrName(c.manager),
-          has: ix.has.has(c.event+"|"+season+"|Singles") || ix.has.has(c.event+"|"+season+"|Doubles")}; });
-    mount.appendChild(tableOf([
-      {k:"code",h:"Wk",cls:"mono"},
-      {k:"date",h:"Date",cls:"mono"},
-      {k:"name",h:"Tournament",render:r=>r.has ? evLink(r.c.event, r.name) : (()=>{ const s=document.createElement("span");
-        s.textContent=r.name; return s; })(), csv:r=>r.name},
-      {k:"surface",h:"Surface",cls:"dim"},
-      {k:"s",h:"Singles",render:r=>r.s ? nameLinks(r.s,"Singles") : document.createTextNode(r.has?"—":""), csv:r=>r.s},
-      {k:"d",h:"Doubles",render:r=>r.d ? nameLinks(r.d,"Doubles") : document.createTextNode(r.has?"—":""), csv:r=>r.d},
-      {k:"manager",h:"Manager",render:r=>{ if(!r.manager) return document.createTextNode("");
-        const b=document.createElement("button"); b.className="linkish"; b.textContent=r.manager;
-        b.addEventListener("click",()=>showManager(r.manager)); return b; }, csv:r=>r.manager}
-    ], rows));
-  }
+  /* the whole season as a post or a picture, whichever part is showing */
+  const post=()=>{
+    const out=[`${bb(`${season} season \u2013 ${seasonWords()}`)}\n${tiles.map(([k,v,n])=>`${k}: ${v}${/^(Most|Matches|Players|Tournaments|Different|Champion teams)/.test(k)&&n?` (${n})`:""}`).join("\n")}`];
+    if(T) out.push([bb(`${topTitle}, ${weekLabel(T.last)}`), ...T.rows.filter(r=>r.rank<=10).map(r=>`${r.rank}. ${r.name} ${r.points}`)].join("\n"));
+    if(level!=="ch" && big.rows.length) out.push([bb("Grand Slams, Masters and Finals"), ...big.rows.filter(r=>r.won).map(r=>`${r.name}: ${r.won} d. ${r.lost}${r.score?" "+r.score:""}`)].join("\n"));
+    const story=seasonStory(season,disc,level); if(story.length) out.push([bb("Highlights"), ...story.map(ssLine(season))].join("\n"));
+    return [...out, siteLink(seasonHash({at:""}))].join("\n\n");
+  };
+  const list=()=>[bb(`${season} ${level==="ch"?"Challengers":level==="atp"?"ATP events":"tournaments"} \u2013 ${disc.toLowerCase()} champions`), ...listed.rows.map(r=>`${r.name}: ${r.won ? r.won+(r.lost?` d. ${r.lost}`:"")+(r.score?" "+r.score:"") : toCome(r.c)?"to come":"not on the site"}`), "", siteLink(seasonHash())].join("\n");
+  return {post:state==="ahead" ? null : listed ? list : post, pic:state==="ahead" ? null : ()=>({title:`${season} season`, file:[season,"season",disc,SEASON_WHAT[level]], make:()=>seasonPicture(season,tiles,T,level==="ch"?null:big,topTitle)}),
+    csv:listed && listed.rows.length ? ()=>downloadCsv([...listed.cols.filter(c=>c.h), {k:"tier",h:"Kind",csv:r=>r.tier||r.kind||(r.c.challenger?"Challenger":"ATP")}], listed.rows, recSlug(`${season} tournaments ${disc} ${SEASON_WHAT[level]}`)+".csv") : null};
+}
+const ssLine = season => it => { const l=it.lines.map(p=>seasonText(p,season)); return `${it.k}${it.count&&l.length>1?` (${l.length})`:""}: ${l.join(it.comma?", ":"; ")}`; };
+
+/* A season on one picture: the headline figures, the big champions and the top ten. */
+function seasonPicture(season, tiles, T, big, topTitle){
+  const TH=176, RH=50, dbl=SEASON_UI.disc==="Doubles", use=tiles.slice(0, tiles.length-tiles.length%(tiles.length>=8?4:3)), per=tiles.length>=8?4:3, rows=Math.ceil(use.length/per);
+  const evs=big ? big.rows.filter(r=>r.won) : [], top=T ? T.rows.filter(r=>r.rank<=10) : [];
+  const h=rows*TH+(evs.length?74+evs.length*RH:0)+(top.length?74+Math.ceil(top.length/2)*RH:0), w8=seasonWords();
+  return picSheet({eyebrow:w8, title:`${season} season`, titleSize:120, width:dbl?1500:1300, height:h, body:(c,x,y,w)=>{
+    const tw=w/per;
+    use.forEach(([k,v,note],i)=>{ const tx=x+(i%per)*tw, ty=y+Math.floor(i/per)*TH; c.fillStyle=PIC.panel; c.fillRect(tx,ty,tw-3,TH-3);
+      picText(c,k.toUpperCase(),tx+20,ty+37,{font:PIC.mono(20),color:PIC.slate,spacing:1.2,max:tw-36});
+      picText(c,v,tx+20,ty+95,{font:PIC.head(picSize(v,PIC.head,62,30,tw-40)),color:/no\. 1$/.test(k)&&!/^Most/.test(k)?PIC.ball:PIC.line,max:tw-36});
+      picWrap(note||"",PIC.sans(22),tw-36,2).forEach((l,j)=>picText(c,l,tx+20,ty+127+j*28,{font:PIC.sans(22),color:PIC.slate})); });
+    y+=rows*TH;
+    const head=t=>{ picText(c,t.toUpperCase(),x,y+54,{font:PIC.head(36,600)}); y+=68; picLine(c,x,y,x+w,y,PIC.rule2); y+=6; };
+    if(evs.length){ head("Grand Slams, Masters & Finals");
+      evs.forEach((r,i)=>{ const by=y+i*RH+34, a=x+w*.23, b=x+w*.58; picText(c,r.name,x,by,{font:PIC.sans(27,r.tier==="Masters"?400:600),color:r.tier==="Masters"?PIC.slate:PIC.line,max:w*.22});
+        picText(c,r.won,a,by,{font:PIC.sans(27,600),color:r.tier==="Masters"?PIC.line:PIC.ball,max:w*.34}); picText(c,"d. "+r.lost,b,by,{font:PIC.sans(25),color:PIC.slate,max:w*.42-(r.score?120:0)});
+        if(r.score) picText(c,r.score.replace(/ \(.*/,""),x+w,by,{font:PIC.mono(24),color:PIC.slate,align:"right"}); picLine(c,x,y+(i+1)*RH-2,x+w,y+(i+1)*RH-2,PIC.rule); });
+      y+=evs.length*RH; }
+    if(top.length){ head(`${topTitle}, ${weekLabel(T.last)}`); const half=Math.ceil(top.length/2), cw=w/2-24;
+      top.forEach((r,i)=>{ const cx=x+(i<half?0:w/2+24), by=y+(i%half)*RH+34; picText(c,r.rank+".",cx+44,by,{font:PIC.mono(25),color:PIC.slate,align:"right"});
+        picText(c,r.name,cx+60,by,{font:PIC.sans(27,r.rank===1?600:400),color:r.rank===1?PIC.ball:PIC.line,max:cw-180}); picText(c,r.points,cx+cw,by,{font:PIC.mono(25),align:"right"}); picLine(c,cx,y+(i%half+1)*RH-2,cx+cw,y+(i%half+1)*RH-2,PIC.rule); }); }
+  }});
+}
+
+/* ---- every season on one page ---- */
+function seasonAll(mount, seasons){
+  const {disc, level}=SEASON_UI, dbl=disc==="Doubles", newest=currentSeason(seasons), yrs=seasons.filter(s=>s<=newest), ix=seasonIndex();
+  const intro=document.createElement("p"); intro.className="hint"; intro.style.margin="0 0 12px";
+  intro.textContent=msAllLoaded() ? `Every ${disc.toLowerCase()} season since ${yrs[yrs.length-1]}. Most titles counts ${SEASON_WHAT[level]}.` : "Still loading: older seasons fill in as they arrive.";
+  mount.appendChild(intro);
+  const slams=Object.keys(REC_SLAMS), fin=new Map(), tl=tlIndex();
+  ix.finals.forEach(m=>{ if(m.disc!==disc) return; const t=REC_SLAMS[m.event] ? m.event : (tl.yef.get(m.season)||new Set()).has(m.event) ? "yef" : ""; if(t) fin.set(m.season+"|"+t, m); });
+  const rows=yrs.map(s=>{
+    const S=seasonSet(s,disc,level), O=seasonSet(s,dbl?"Singles":"Doubles",level), wk=tourWeeks(disc).filter(w=>w.season===s), end=wk[wk.length-1], state=seasonState(s,seasons);
+    const best=end && end.list.length ? Math.min(...end.list.map(r=>r.rank)) : 0, seen=new Set();
+    const n1=best ? end.list.filter(r=>r.rank===best && !seen.has(keyOf(r.name)) && seen.add(keyOf(r.name))).map(r=>canonName(r.name)) : [];
+    const lead=S.units().reduce((a,u)=>Math.max(a,u.titles),0), tops=lead ? S.units().filter(u=>u.titles===lead).sort((a,b)=>b.finals-a.finals||b.w-a.w) : [];
+    const a=(AWARDS.find(x=>x.season===s)||{awards:[]}).awards.find(x=>x.award===(dbl?"Doubles Team of the Year":"Player of the Year"));
+    const people=new Set(); [S,O].forEach(X=>X.players().forEach(u=>people.add(u.key)));
+    const cal=CALENDAR.filter(c=>String(c.season)===s && (level==="all" || (allOnly(c.event)?"team":c.challenger?"ch":"atp")===level));
+    return {season:s, now:state!=="over", n1, lead, tops, award:a, fin:t=>fin.get(s+"|"+t), events:cal.length, matches:S.list.length+O.list.length, players:people.size,
+      champs:new Set(S.finals.map(m=>ix.sides(m.winner,disc,dbl)[0][0])).size, ones:seasonNo1(s,disc).weeks.length,
+      fresh:[...seasonDebuts(disc).values()].filter(w=>w.season===s).length}; });
+  const season={k:"season",h:"Season",cls:"mono ssyr",render:r=>seasonLink(r.season),csv:r=>r.season};
+  const names=(l,d)=>{ const s=document.createElement("span"); l.forEach((n,i)=>{ if(i) s.append(" & "); s.append(ssName(n,d)); }); return s; };
+  const ev=(t,h)=>({k:t,h,render:r=>{ const m=r.fin(t); return m ? nameLinks(sideOf(m,"winner"),disc) : '<span class="dim">\u2014</span>'; },csv:r=>{ const m=r.fin(t); return m?sideOf(m,"winner"):""; }});
+  const cols=[season,
+    {k:"n1",h:"Year-end no. 1",render:r=>{ const s=names(r.n1,disc); if(r.now) s.append(Object.assign(document.createElement("span"),{className:"sskind",textContent:"so far"})); return s; },csv:r=>r.n1.join(" & ")},
+    {k:"tops",h:"Most titles",render:r=>{ const s=document.createElement("span"); if(!r.lead) return '<span class="dim">\u2014</span>'; const b=document.createElement("b"); b.className="ssn"; b.textContent=r.lead+" "; s.append(b);
+      r.tops.slice(0,2).forEach((u,i)=>{ if(i) s.append(", "); s.append(nameLinks(u.name,disc)); }); if(r.tops.length>2) s.append(Object.assign(document.createElement("span"),{className:"dim",textContent:` +${r.tops.length-2}`,title:r.tops.slice(2).map(u=>u.name).join(", ")})); return s; },
+      csv:r=>r.lead ? `${r.lead}: ${r.tops.map(u=>u.name).join(", ")}` : ""},
+    ...slams.map(s=>ev(s,s)), ev("yef","ATP Finals"),
+    {k:"award",h:dbl?"Team of the Year":"Player of the Year",render:r=>r.award ? awardWinners(r.award,r.season) : '<span class="dim">\u2014</span>',csv:r=>r.award?r.award.winners.map(awardWho).join(" & "):""}];
+  awardsCss();
+  mount.appendChild(labelCells(tableOf(cols,rows), cols, "ssall"));
+  const h=document.createElement("h3"); h.className="sec"; h.textContent="In numbers"; mount.appendChild(h);
+  const n=(k,hd)=>({k,h:hd,cls:"num",render:r=>r[k]?r[k].toLocaleString():"\u2014"});
+  const nums=[season,n("events","Tournaments"),n("matches","Matches"),n("players","Players"),n("champs","Champions"),n("ones","No. 1s"),n("fresh","Newcomers")];
+  const first=yrs[yrs.length-1]; rows.forEach(r=>{ if(r.season===first) r.fresh=0; });
+  const t=tableOf(nums,rows); t.classList.add("ssnum"); mount.appendChild(t);
+  const p=document.createElement("p"); p.className="hint"; p.style.marginTop="6px"; p.textContent=`Champions are the different ${dbl?"teams":"players"} who won a title. Tournaments, matches, players and champions count ${SEASON_WHAT[level]}; matches and players are singles and doubles together. No. 1s and newcomers come from the ${disc.toLowerCase()} ranking lists.`; mount.appendChild(p);
+  return {post:()=>[bb(`Season by season \u2013 ${seasonWords()}`), ...rows.map(r=>`${r.season}: ${cols.slice(1).map(c=>[c.h,c.csv(r)]).filter(x=>x[1]).map(x=>`${x[0]} ${x[1]}`).join(" | ")}`), "", siteLink(seasonHash())].join("\n"),
+    csv:()=>downloadCsv([...cols, ...nums.slice(1).map(c=>({...c,csv:r=>r[c.k]||""}))], rows, recSlug(`seasons ${disc} ${SEASON_WHAT[level]}`)+".csv")};
+}
+/* one player's name as a link to the tab of their page that is being read */
+function ssName(name, disc){
+  const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=name;
+  b.addEventListener("click",()=>showPlayer(name, disc)); return b;
 }
 
 function seasonCss(){
@@ -6833,24 +9203,62 @@ function seasonCss(){
 .sstop select{width:auto;flex:none;background:var(--panel);color:var(--line);border:1px solid var(--rule-strong);
   padding:5px 8px;font-family:"IBM Plex Mono",monospace;font-size:13px}
 .ssctl{display:flex;align-items:center;gap:8px}
-.ssgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:22px 30px;align-items:start}
-.ssgrid .ssh{margin:0 0 4px;font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
-  text-transform:uppercase;letter-spacing:.03em;color:var(--slate)}
-.ssch{display:inline-flex;align-items:center;gap:6px;margin:0 0 8px;cursor:pointer}
+.sstools{margin-left:auto}
+.ssrow{margin-top:14px}
+.ssnw{white-space:nowrap}
+.ssgap{margin:22px 0 6px}
+.ssstory{margin:0;font-size:13.5px;line-height:1.55}
+.ssstory dt{font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.09em;text-transform:uppercase;color:var(--slate);margin:11px 0 2px}
+.ssstory dd{margin:0;padding-bottom:10px;border-bottom:1px solid var(--rule);overflow-wrap:anywhere}
+.ssmore{background:none;border:0;padding:0;font:inherit;color:var(--ball);cursor:pointer}
+.ssph{display:none}
+.sskind{margin-left:8px;font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--slate)}
+.ssn{font-family:"IBM Plex Mono",monospace;font-weight:600;color:var(--ball);margin-right:3px}
+.ssall td,.ssaw td{white-space:normal;line-height:1.4;vertical-align:top}
+.ssall td:first-child{white-space:nowrap}
+#seasonMount .reccard td:nth-last-child(1){padding-right:4px}
 .ssbye{border-top:1px solid var(--rule-strong)}
 .ssbye details{border-bottom:1px solid var(--rule)}
-.ssbye summary{display:grid;grid-template-columns:minmax(0,1.6fr) 44px 52px 92px minmax(0,1.4fr);gap:10px;align-items:center;
+.ssbye summary{display:grid;grid-template-columns:minmax(0,1.2fr) 44px 52px 92px minmax(0,2.2fr);gap:10px;align-items:center;
   padding:9px 4px 9px 22px;cursor:pointer;list-style:none;position:relative}
 .ssbye summary::-webkit-details-marker{display:none}
 .ssbye summary::before{content:"▸";position:absolute;left:4px;color:var(--slate);transition:transform .15s}
 .ssbye details[open] summary::before{transform:rotate(90deg);color:var(--ball)}
 .ssbye summary:hover{background:var(--panel)}
+.ssbye summary>span{min-width:0}
+.ssbye summary::before{top:9px}
 .ssbye summary .linkish{justify-self:start;text-align:left}
 .ssbye summary .mono{font-family:"IBM Plex Mono",monospace;text-align:right}
 .ssbyebody{padding:4px 12px 14px 22px}
 .ssbyebody ul{margin:0 0 10px;padding-left:18px}
 .ssbyebody li{margin:0 0 5px;line-height:1.45}
-@media (max-width:640px){ .ssbye summary{grid-template-columns:minmax(0,1fr) 40px 48px} .ssbye summary .dim{display:none} }`;
+.ssalso{color:var(--ball2)}
+@media (max-width:700px){
+  .sstools{margin-left:0;width:100%}
+  .ssctl{width:100%} .ssctl select{flex:1}
+  #seasonMount .reccard .ctry{display:none}
+  .ssctl .btn{white-space:nowrap} .ssctl select{min-width:78px}
+  .ssph{display:block;font-size:12px;color:var(--slate);line-height:1.45}
+  .ssph .linkish{color:var(--slate);border-bottom-color:transparent}
+  .sslist thead,.ssall thead{display:none}
+  .sslist table,.sslist tbody,.ssall table,.ssall tbody{display:block}
+  .sslist tr{display:grid;grid-template-columns:minmax(0,9fr) minmax(0,11fr);gap:0 14px;padding:9px 0;border-bottom:1px solid var(--rule)}
+  .sslist td{display:none;border:0;padding:0;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+  .sslist td.ssev,.sslist td.ssw{display:block}
+  .sslist .sskind{margin-left:0;display:block}
+  .ssfull tr{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  .ssfull td.ssmg:not(:empty){display:block;grid-column:1/-1;font-size:12px;color:var(--slate)}
+  .ssfull td.ssmg:not(:empty)::before{content:"Manager: "}
+  .ssfull td.ssmg .linkish{color:var(--slate);border-bottom-color:transparent}
+  .ssall tr{display:block;padding:0 0 12px;margin:0 0 14px;border-bottom:1px solid var(--rule-strong)}
+  .ssall td{display:grid;grid-template-columns:118px minmax(0,1fr);gap:12px;border:0;padding:3px 0;overflow-wrap:anywhere}
+  .ssall td::before{content:attr(data-h);font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--slate);line-height:1.9}
+  .ssall td.ssyr{display:block;padding:0 0 4px;font-family:"Barlow Condensed",sans-serif;font-weight:700;font-size:24px}
+  .ssall td.ssyr::before{content:none}
+  .ssnum td,.ssnum th{padding-left:0;padding-right:14px}
+  .ssnum td:first-child,.ssnum th:first-child{position:sticky;left:0;background:var(--court);z-index:1}
+}
+@media (max-width:640px){ .ssbye summary{grid-template-columns:minmax(0,1fr) 40px 48px} .ssbye summary .dim{display:none} .ssbye summary .ssbyelast.also{display:block;grid-column:1/-1;font-size:12px} }`;
   document.head.appendChild(st);
 }
 
@@ -6910,7 +9318,7 @@ function farewellLines(name, tour){
   ["Singles","Doubles"].forEach(d=>{
     const ms=msBy[d];
     if(!ms.length) return;
-    const main=ms.filter(m=>m.stage==="Main");
+    const main=ms.filter(isMainDraw);
     const w=main.filter(m=>wonBy(m,name)).length, l=main.length-w;
     const titles=main.filter(m=>titleFinal(m) && wonBy(m,name));
     const finals=main.filter(m=>titleFinal(m)).length;
@@ -6968,8 +9376,14 @@ function farewellLines(name, tour){
 }
 
 function seasonFarewells(season, disc){
+  /* on the newest list of all is not gone; a name that went on elsewhere says so */
+  const now=latestWeek(disc), other=disc==="Doubles"?"Singles":"Doubles", there=rankCareers(other), nowThere=latestWeek(other), later=seasonIndex().lastOf(disc);
+  const also=c=>{ const o=there.get(c.key), m=later.get(c.key), out=[];
+    if(m>season) out.push(`played again, last in ${m}`);
+    if(o && (o.last===nowThere || o.last.season>season)) out.push(o.last===nowThere ? `still ranked in ${other.toLowerCase()}` : `ranked in ${other.toLowerCase()} until ${o.last.season}`);
+    return out.join("; "); };
   const list=[...rankCareers(disc).values()]
-    .filter(c=>c.last.season===season && c.high<=100)
+    .filter(c=>c.last.season===season && c.last!==now && c.high<=100)
     .sort((a,b)=>a.high-b.high || a.highW.date-b.highW.date);
   if(!list.length) return null;
   const wrap=document.createElement("div"); wrap.className="ssbye";
@@ -6986,6 +9400,7 @@ function seasonFarewells(season, disc){
     yrs.textContent=c.first.season===c.last.season ? c.first.season : `${c.first.season}–${c.last.season}`;
     const last=document.createElement("span"); last.className="dim ssbyelast";
     last.textContent=`last ranked ${c.last.name}`;
+    const more=also(c); if(more){ last.classList.add("also"); const s=document.createElement("span"); s.className="ssalso"; s.textContent=more; last.append("; ", s); }
     sum.append(nm, ct, hi, yrs, last);
     det.appendChild(sum);
     const body=document.createElement("div"); body.className="ssbyebody";
@@ -7005,25 +9420,26 @@ function seasonFarewells(season, disc){
 
 /* ==================================================================
    THE GAME
-   Three pages under one tab: the state of the game season by season
-   (players, newcomers, countries, tournaments, draw sizes), coverage
-   (which seasons and tournaments have results on the site, and what is
-   still missing), and the rules, with their history, read from
-   rules.json. Like awards.json, rules.json is edited by hand and the
-   desk never saves it.
+   Four parts under one tab, each with its address: the state of the game
+   season by season (#game, #game/doubles), the rules and their history
+   from rules.json (#game/rules, one topic #game/rules/if-they-are-level),
+   the board and staff from staff.json (#game/board), and what still has
+   no results on the site (#game/coverage). rules.json and staff.json are
+   edited by hand and the desk never saves them.
    ================================================================== */
-const GAME_UI = {page:"state", season:"", showCH:false};
+const GAME_UI = {page:"state", disc:"Singles", at:"", atY:null};
+const GAME_PAGES = [["state","State of the game"],["rules","Rules"],["board","Board & staff"],["coverage","What\u2019s missing"]];
 let RULES = null;
 
 async function loadRules(){
   try{
     const r = await fetch("rules.json", {cache:"no-cache"});
     if(!r.ok) return;
-    const j = await r.json();
+    const j = await r.json(), topics = l => (Array.isArray(l) ? l : []).filter(t=>t && t.topic && Array.isArray(t.items));
     RULES = {
       note: typeof j.note==="string" ? j.note : "",
-      current: (Array.isArray(j.current) ? j.current : [])
-        .filter(t=>t && t.topic && Array.isArray(t.items)),
+      current: topics(j.current),
+      glossary: (Array.isArray(j.glossary) ? j.glossary : []).filter(g=>g && g.term && g.text),
       history: (Array.isArray(j.history) ? j.history : [])
         .filter(h=>h && h.text)
         .sort((a,b)=>String(b.date||b.season||"").localeCompare(String(a.date||a.season||"")))
@@ -7042,69 +9458,76 @@ function viewOnly(name){
   window.scrollTo(0,0);
 }
 
-function showGame(page, season){
-  GAME_UI.page=page||"state";
-  if(season!==undefined) GAME_UI.season=season;
-  viewOnly("game");
-  setHash("game"+(GAME_UI.page==="state" ? "" : "/"+GAME_UI.page));
-  renderGame();
+/* ---- addresses ---- */
+function gameHash(){
+  const u=GAME_UI;
+  return u.page==="state" ? "game"+(u.disc==="Doubles"?"/doubles":"") : `game/${u.page}${u.page==="rules"&&u.at?"/"+u.at:""}`;
 }
+function gameFromHash([a,b]){
+  Object.assign(GAME_UI, {page:["coverage","rules","board"].includes(a) ? a : "state", disc:a==="doubles"?"Doubles":"Singles", at:b||"", atY:null});
+}
+/* a step the browser's Back button can take back */
+function gameGo(to){
+  Object.assign(GAME_UI, {at:"", atY:null}, to); setHash(gameHash());
+  if(!viewOn("v-game")){ viewOnly("game"); renderGame(); return; }
+  renderGame(); const m=$("gameMount"); if(!GAME_UI.at && m && m.getBoundingClientRect().top<0) scrollTo(0, m.getBoundingClientRect().top+scrollY-8);
+}
+const showGame = (page, at) => gameGo({page:page||"state", at:at||""});
 
-/* ---------- a small bar chart: one series, one bar a season ---------- */
-/* points: [{x, y (number or null for no data), tip}]. Drawn once the card
-   is on the page, at the card's own width, so the text stays its size. */
+/* ---------- a bar chart: one column a season ---------- */
+/* points: [{x, y (a number, or null for no data), tip}], or ys for two
+   series, stacked or one up and one down (opts.kind "stack" or "updown",
+   named in opts.legend). The line under the chart says what the picked
+   column is: the last one to start with, then whichever is pointed at or
+   tapped. Drawn once the card is on the page, at the card's own width, so
+   the text stays its size. */
 function seasonBars(points, opts){
   const wrap=document.createElement("div"); wrap.className="gbchart";
-  const tip=document.createElement("div"); tip.className="gbtip"; tip.hidden=true;
-  wrap.appendChild(tip);
-  const fmt=opts.fmt||(v=>Number(v).toLocaleString());
-  const draw=()=>{
-    const W=Math.max(260, wrap.clientWidth||520), H=opts.height||190;
-    const m={t:18, r:8, b:24, l:38};
-    const pw=W-m.l-m.r, ph=H-m.t-m.b;
-    const vals=points.map(p=>p.y).filter(v=>v!=null);
-    const maxV=Math.max(1, ...vals);
-    const stepRaw=maxV/4, mag=Math.pow(10, Math.floor(Math.log10(stepRaw)));
-    const step=[1,2,2.5,5,10].map(k=>k*mag).find(s=>s>=stepRaw)||mag*10;
-    const top=Math.ceil(maxV/step)*step;
-    const y=v=>m.t+ph-(v/top)*ph;
-    const band=pw/points.length, bw=Math.max(3, Math.min(26, band-2));
-    const NS=SVGNS, svg=document.createElementNS(NS,"svg");
-    svg.setAttribute("viewBox",`0 0 ${W} ${H}`); svg.setAttribute("width",W); svg.setAttribute("height",H);
-    svg.setAttribute("role","img"); svg.setAttribute("aria-label", opts.label||"");
-    const el=(tag, at, txt)=>{ const e=document.createElementNS(NS,tag);
-      Object.entries(at).forEach(([k,v])=>e.setAttribute(k,v)); if(txt!=null) e.textContent=txt; svg.appendChild(e); return e; };
-    for(let v=0; v<=top+1e-9; v+=step){
-      el("line",{x1:m.l, x2:W-m.r, y1:y(v), y2:y(v), class: v===0 ? "gbbase" : "gbgrid"});
-      el("text",{x:m.l-6, y:y(v)+3.5, class:"gbax", "text-anchor":"end"}, fmt(Math.round(v*100)/100));
-    }
-    const every=Math.max(1, Math.ceil(points.length*34/pw));
-    points.forEach((p,i)=>{
-      const cx=m.l+band*i+band/2;
-      if((points.length-1-i)%every===0)
-        el("text",{x:cx, y:H-6, class:"gbax", "text-anchor":"middle"}, p.x);
-      if(p.y==null){
-        el("text",{x:cx, y:m.t+ph-4, class:"gbnone", "text-anchor":"middle"}, "·");
-      } else if(p.y>0){
-        const x0=cx-bw/2, y0=y(p.y), r=Math.min(3, bw/2, m.t+ph-y0);
-        el("path",{class:"gbbar", d:`M${x0},${m.t+ph}V${y0+r}Q${x0},${y0} ${x0+r},${y0}H${x0+bw-r}Q${x0+bw},${y0} ${x0+bw},${y0+r}V${m.t+ph}Z`});
-      }
-      if(i===points.length-1 && p.y!=null)
-        el("text",{x:cx, y:y(p.y)-5, class:"gbval", "text-anchor":"middle"}, fmt(p.y));
-      const hit=el("rect",{x:m.l+band*i, y:m.t, width:band, height:ph, class:"gbhit"});
-      const t=document.createElementNS(NS,"title"); t.textContent=p.tip; hit.appendChild(t);
-      hit.addEventListener("mouseenter",()=>{
-        tip.textContent=p.tip; tip.hidden=false;
-        const left=Math.min(Math.max(cx-70, 0), W-150);
-        tip.style.left=left+"px"; tip.style.top=(p.y==null ? m.t+ph-30 : Math.max(0, y(p.y)-38))+"px";
-      });
-      hit.addEventListener("mouseleave",()=>{ tip.hidden=true; });
-      if(opts.onClick) hit.addEventListener("click",()=>opts.onClick(p));
-    });
-    wrap.querySelectorAll("svg").forEach(s=>s.remove());
-    wrap.insertBefore(svg, tip);
+  const say=document.createElement("p"); say.className="gbsay"; say.setAttribute("aria-live","polite");
+  const fmt=opts.fmt||(v=>Number(v).toLocaleString()), two=!!opts.kind, down=opts.kind==="updown";
+  const ys=p=>p.ys||[p.y], none=p=>ys(p).every(v=>v==null);
+  let at=points.length-1, touch=false, drawn=0; while(at>0 && none(points[at])) at--;
+  if(two && opts.legend){ const l=document.createElement("div"); l.className="gbleg"; opts.legend.forEach((t,i)=>{ const s=document.createElement("span"), k=document.createElement("i"); k.className=i?"s2":"s1"; s.append(k,t); l.appendChild(s); }); wrap.appendChild(l); }
+  const pick=i=>{
+    at=i; const p=points[i], svg=wrap.querySelector("svg"); if(svg) svg.querySelectorAll(".gbcol").forEach((g,j)=>g.classList.toggle("on", j===i));
+    say.replaceChildren(p.tip); if(opts.onClick){ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=(opts.go||(q=>`${q.x} season`))(p); b.addEventListener("click",()=>opts.onClick(p)); say.append(" ", b); }
   };
-  requestAnimationFrame(draw);
+  const draw=()=>{
+    const W=Math.max(260, wrap.clientWidth||520), H=opts.height||190; drawn=W;
+    const m={t:18, r:8, b:24, l:38}, pw=W-m.l-m.r, ph=H-m.t-m.b;
+    const ups=points.map(p=>down ? ys(p)[0]||0 : ys(p).reduce((a,v)=>a+(v||0),0)), dns=points.map(p=>down ? ys(p)[1]||0 : 0);
+    const maxU=Math.max(1, ...ups), maxD=Math.max(0, ...dns), raw=(maxU+maxD)/4, mag=Math.pow(10, Math.floor(Math.log10(raw)));
+    const step=[1,2,2.5,5,10].map(k=>k*mag).find(s=>s>=raw)||mag*10, top=Math.ceil(maxU/step)*step, low=Math.ceil(maxD/step)*step;
+    const y=v=>m.t+(top-v)/(top+low)*ph, band=pw/points.length, bw=Math.max(3, Math.min(26, band-2));
+    const NS=SVGNS, svg=document.createElementNS(NS,"svg");
+    svg.setAttribute("viewBox",`0 0 ${W} ${H}`); svg.setAttribute("width",W); svg.setAttribute("height",H); svg.setAttribute("tabindex","0");
+    svg.setAttribute("role","img"); svg.setAttribute("aria-label", (opts.label||"")+". Left and right arrow keys go through the seasons.");
+    const el=(tag, a, txt, to)=>{ const e=document.createElementNS(NS,tag); Object.entries(a).forEach(([k,v])=>e.setAttribute(k,v)); if(txt!=null) e.textContent=txt; (to||svg).appendChild(e); return e; };
+    for(let v=-low; v<=top+1e-9; v+=step){ el("line",{x1:m.l, x2:W-m.r, y1:y(v), y2:y(v), class: Math.abs(v)<1e-9 ? "gbbase" : "gbgrid"}); el("text",{x:m.l-6, y:y(v)+3.5, class:"gbax", "text-anchor":"end"}, fmt(Math.abs(Math.round(v*100)/100))); }
+    const every=Math.max(1, Math.ceil(points.length*34/pw));
+    /* a column from one height to another, rounded at its far end */
+    const bar=(g,cx,a,b,cls,round)=>{ const x0=cx-bw/2, y0=y(b), y1=y(a), up=y0<y1, r=round?Math.min(3, bw/2, Math.abs(y1-y0)):0, s=up?1:-1;
+      el("path",{class:"gbbar "+cls, d:`M${x0},${y1}V${y0+s*r}Q${x0},${y0} ${x0+r},${y0}H${x0+bw-r}Q${x0+bw},${y0} ${x0+bw},${y0+s*r}V${y1}Z`},null,g); };
+    points.forEach((p,i)=>{
+      const cx=m.l+band*i+band/2, g=el("g",{class:"gbcol"}), v=ys(p);
+      el("rect",{x:m.l+band*i, y:m.t-14, width:band, height:ph+14, class:"gbband"},null,g);
+      if((points.length-1-i)%every===0) el("text",{x:cx, y:H-6, class:"gbax", "text-anchor":"middle"}, p.x, g);
+      if(none(p)) el("text",{x:cx, y:y(0)-4, class:"gbnone", "text-anchor":"middle"}, "\u00b7", g);
+      else if(!two){ if(v[0]>0) bar(g,cx,0,v[0],"s0",true); }
+      else if(down){ if(v[0]>0) bar(g,cx,0,v[0],"s1",true); if(v[1]>0) bar(g,cx,0,-v[1],"s2",true); }
+      else { if(v[0]>0) bar(g,cx,0,v[0],"s1",!v[1]); if(v[1]>0) bar(g,cx,v[0]||0,(v[0]||0)+v[1],"s2",true); }
+      if(!none(p)){ const lx=Math.min(Math.max(cx, m.l+12), W-m.r-12); if(!down || v[0]!=null) el("text",{x:lx, y:y(ups[i])-5, class:"gbval", "text-anchor":"middle"}, fmt(ups[i]), g); if(down && v[1]!=null) el("text",{x:lx, y:Math.min(y(-v[1])+12, H-m.b+2), class:"gbval", "text-anchor":"middle"}, fmt(v[1]), g); }
+      const hit=el("rect",{x:m.l+band*i, y:0, width:band, height:H, class:"gbhit"},null,g);
+      hit.addEventListener("pointerdown",e=>{ touch=e.pointerType!=="mouse"; });
+      hit.addEventListener("mouseenter",()=>pick(i));
+      /* a finger reads the figure first; the line under the chart has the way on */
+      hit.addEventListener("click",()=>{ pick(i); if(!touch && opts.onClick) opts.onClick(p); });
+    });
+    svg.addEventListener("keydown",e=>{ const d=e.key==="ArrowLeft"?-1:e.key==="ArrowRight"?1:0; if(d && points[at+d]){ e.preventDefault(); pick(at+d); } });
+    wrap.querySelectorAll("svg").forEach(s=>s.remove()); wrap.insertBefore(svg, say); pick(at);
+  };
+  wrap.appendChild(say); requestAnimationFrame(draw);
+  if(window.ResizeObserver) new ResizeObserver(()=>{ if(drawn && wrap.isConnected && Math.abs(wrap.clientWidth-drawn)>12) draw(); }).observe(wrap);
   return wrap;
 }
 
@@ -7116,68 +9539,131 @@ function gameCard(title, node, note){
   return c;
 }
 
-/* ---------- figures for every season ---------- */
+/* ---------- figures for every season, oldest first ---------- */
+/* An entry is one player (one team in doubles) in one tournament, qualifying
+   included. Players, entries and leavers come from the results; ranked players
+   and newcomers from the ranking lists, as on the Seasons page. */
 let GAME_CACHE=null;
-function gameSeasons(){
-  const key=[MATCHES.length, WEEKS.length, CALENDAR.length, REG.size, ALIAS.size, AWARDS.length].join("|");
-  if(GAME_CACHE && GAME_CACHE.key===key) return GAME_CACHE.rows;
-  const seasons=seasonList().filter(begun).reverse();
-  const newest=seasons[seasons.length-1];
-  const ix=tlIndex();
-  const debut=seasonDebuts("Singles");
-  const firstRank=tourSeasons("Singles").slice(-1)[0];
-  const last=new Map();
-  tourWeeks("Singles").forEach(w=>(w.list||[]).forEach(r=>last.set(keyOf(r.name), w.season)));
-  const newBy={}, leftBy={};
-  debut.forEach(w=>{ newBy[w.season]=(newBy[w.season]||0)+1; });
-  last.forEach(s=>{ leftBy[s]=(leftBy[s]||0)+1; });
-  const matchesBy={};
-  MATCHES.forEach(m=>{ if(!m.isBye) matchesBy[m.season]=(matchesBy[m.season]||0)+1; });
-  const endOf=tour=>{ const by={}; tourWeeks(tour).forEach(w=>{ by[w.season]=w; }); return by; };
-  const endS=endOf("Singles"), endD=endOf("Doubles");
-  const weeksBy=tour=>{ const by={}; tourWeeks(tour).forEach(w=>{ by[w.season]=(by[w.season]||0)+1; }); return by; };
-  const wS=weeksBy("Singles"), wD=weeksBy("Doubles");
-  const today=coverCutoff();
-  const special=c=>/final|hopman|wtc|olymp|mixed/i.test(c.name||"");
+function gameSeasons(disc){
+  const key=[MATCHES.length, WEEKS.length, CALENDAR.length, REG.size, ALIAS.size].join("|");
+  if(!GAME_CACHE || GAME_CACHE.key!==key) GAME_CACHE={key};
+  if(GAME_CACHE[disc]) return GAME_CACHE[disc];
+  const listed=seasonList(), seasons=listed.filter(begun).sort(), newest=seasons[seasons.length-1], open=newest && seasonState(newest, listed)!=="over";
+  const ix=seasonIndex(), tl=tlIndex(), today=coverCutoff(), dbl=disc==="Doubles";
+  const ends={}; tourWeeks(disc).forEach(w=>{ ends[w.season]=w; });
+  const firstList=tourSeasons(disc).slice(-1)[0], fresh={}; seasonDebuts(disc).forEach(w=>{ fresh[w.season]=(fresh[w.season]||0)+1; });
+  const gone={}; ix.lastOf(disc).forEach(s=>{ gone[s]=(gone[s]||0)+1; });
+  const special=c=>allOnly(c.event) || /final|olymp/i.test(c.name||"");
+  let before=null;
   const rows=seasons.map(s=>{
-    const cal=CALENDAR.filter(c=>String(c.season)===s);
-    const tour=cal.filter(c=>!c.challenger), ch=cal.filter(c=>c.challenger);
-    const played=c=>!c.date || c.date<=today;
-    const has=c=>ix.has.has(c.event+"|"+s+"|Singles") || ix.has.has(c.event+"|"+s+"|Doubles");
+    const people=new Set(), pairs=new Set(), entry={atp:new Set(),ch:new Set(),team:new Set()}, held={atp:new Set(),ch:new Set(),team:new Set()}; let matches=0;
+    (ix.by.get(s)||[]).forEach(m=>{ matches++; if(m.disc!==disc) return; const t=ix.typeOf(m); held[t].add(m.event);
+      [m.winner,m.loser].forEach(raw=>{ const who=ix.sides(raw,disc); if(!who.length || isByeSide(raw)) return; who.forEach(([k])=>people.add(k));
+        const unit=dbl ? ix.sides(raw,disc,true)[0][0] : who[0][0]; entry[t].add(m.event+"|"+unit); if(dbl) pairs.add(unit); }); });
+    const cal=CALENDAR.filter(c=>String(c.season)===s), tour=cal.filter(c=>!c.challenger), ch=cal.filter(c=>c.challenger), end=ends[s];
+    const has=c=>tl.has.has(c.event+"|"+s+"|Singles") || tl.has.has(c.event+"|"+s+"|Doubles"), bare=cal.filter(c=>c.date && c.date<=today && !has(c));
+    const ran=new Set(cal.filter(c=>c.manager && !toCome(c)).map(c=>keyOf(c.manager))), run=cal.filter(c=>c.manager && !toCome(c)).length;
     const draws=tour.filter(c=>!special(c) && (c.draw||[])[0]>8).map(c=>c.draw[0]);
-    const ew=endS[s], ed=endD[s];
-    const uniq=list=>{ const k=new Set(); (list||[]).forEach(r=>k.add(keyOf(r.name))); return k.size; };
-    const ctry=new Set(); (ew ? ew.list||[] : []).forEach(r=>{
-      const c=canonCountry(r.name)||r.country; if(c && /^[A-Z]{3}$/.test(c)) ctry.add(c); });
-    const no1=ew ? (ew.list||[]).filter(r=>r.rank===Math.min(...ew.list.map(x=>x.rank))) : [];
-    return {
-      season:s, live:s===newest,
-      tourN:tour.length, chN:ch.length,
-      tourDue:tour.filter(played).length, chDue:ch.filter(played).length,
-      tourHas:tour.filter(has).length, chHas:ch.filter(has).length,
-      avgDraw: draws.length ? Math.round(draws.reduce((a,b)=>a+b,0)/draws.length) : null,
-      ranked: ew ? uniq(ew.list) : null, rankedD: ed ? uniq(ed.list) : null,
-      endWeek: ew ? weekLabel(ew) : "", est: !!(ew && ew.est),
-      newN: s===firstRank || !ew ? null : (newBy[s]||0),
-      leftN: s===newest || !ew ? null : (leftBy[s]||0),
-      countries: ew ? ctry.size : null,
-      no1: no1.map(r=>canonName(r.name)).join(" & "), no1pts: no1.length ? no1[0].points : null,
-      matches: matchesBy[s]||0,
-      weeksS: wS[s]||0, weeksD: wD[s]||0,
-      awards: (AWARDS.find(a=>a.season===s)||{awards:[]}).awards.length
-    };
+    const lands=new Set(), listed=new Set(); (end ? end.list||[] : []).forEach(r=>{ listed.add(keyOf(r.name)); const c=canonCountry(r.name)||r.country; if(c && /^[A-Z]{3}$/.test(c)) lands.add(c); });
+    const live=s===newest && open, all=entry.atp.size+entry.ch.size+entry.team.size, stayed=before && people.size && !live ? [...before].filter(k=>people.has(k)).length : null;
+    const row={season:s, live, players:people.size||null, pairs:pairs.size||null, entries:all||null, each:people.size ? Math.round((dbl?2:1)*all/people.size*10)/10 : null,
+      perTour:held.atp.size ? Math.round(entry.atp.size/held.atp.size*10)/10 : null, perCh:held.ch.size ? Math.round(entry.ch.size/held.ch.size*10)/10 : null,
+      ranked:end ? listed.size : null, countries:end ? lands.size : null, est:!!(end && end.est), fresh:s===firstList || !end ? null : fresh[s]||0,
+      gone:s===newest || (open && s===seasons[seasons.length-2]) ? null : gone[s]||0, back:stayed==null ? null : Math.round(stayed/before.size*1000)/10,
+      tour:tour.length, ch:ch.length, events:cal.length, managers:ran.size||null, runs:ran.size ? Math.round(run/ran.size*10)/10 : null,
+      draw:draws.length ? Math.round(draws.reduce((a,b)=>a+b,0)/draws.length) : null, matches, bare:bare.length, bareCh:bare.length && bare.every(c=>c.challenger)};
+    before=people.size ? people : null; return row;
   });
-  GAME_CACHE={key, rows};
-  return rows;
+  return (GAME_CACHE[disc]=rows);
+}
+const gameN = v => v==null ? "\u2014" : Number(v).toLocaleString();
+
+/* the headline figures: [label, figure, note] */
+function gameTiles(rows, disc){
+  const r=rows[rows.length-1], dbl=disc==="Doubles", so=r.live?"so far":"";
+  /* where a season stands among all of them */
+  const stands=(k, few, f)=>{ const l=rows.filter(x=>x[k]!=null && !x.live), show=f||gameN, max=l.reduce((a,x)=>x[k]>a[k]?x:a, l[0]), min=l.reduce((a,x)=>x[k]<a[k]?x:a, l[0]); if(!l.length || r[k]==null) return so;
+    const top=`${show(max[k])} in ${max.season}`; return r.live ? `so far; most ${top}` : r===max ? `the ${few?"most":"highest"} yet` : r===min ? `the ${few||"lowest"} yet; most ${top}` : `most ${top}`; };
+  return [["Players", gameN(r.players), stands("players","fewest")],
+    ["Entries", gameN(r.entries), `${dbl?"teams":"players"} in tournaments; ${stands("entries","fewest")}`],
+    ["Tournaments each", r.each==null?"\u2014":r.each.toFixed(1), stands("each","fewest",v=>v.toFixed(1))],
+    ["Newcomers", gameN(r.fresh), "ranked for the first time; "+stands("fresh","fewest")],
+    r.back==null ? null : ["Came back", Math.round(r.back)+"%", `of ${rows[rows.length-2].season}\u2019s players`],
+    ["Managers", gameN(r.managers), `${gameN(r.events)} tournaments; ${stands("managers","fewest")}`]].filter(Boolean);
 }
 
-/* ---------- what is missing ---------- */
+/* ---------- the page ---------- */
+function renderGame(){
+  if(!viewOn("v-game")) return;
+  const mount=$("gameMount"); if(!mount) return;
+  const u=GAME_UI, stay=u.atY===null || Math.abs(scrollY-u.atY)<3;
+  recCss(); tabCss(); seasonCss(); gameCss(); mount.innerHTML="";
+  const bar=rkEl("div","recbar"); bar.setAttribute("role","group"); bar.setAttribute("aria-label","Parts of The Game"); bar.style.marginTop="0"; let on1=null;
+  GAME_PAGES.forEach(([k,label])=>{ const b=rkEl("button","",label); b.type="button"; b.setAttribute("aria-pressed",String(u.page===k)); if(u.page===k) on1=b; b.addEventListener("click",()=>gameGo({page:k})); bar.appendChild(b); });
+  mount.appendChild(bar); bar.scrollLeft=on1.offsetLeft-bar.offsetLeft-(bar.clientWidth-on1.offsetWidth)/2;
+  const top=rkEl("div","rectop"), tools=rkEl("div","ttools"), body=rkEl("div",""); top.style.margin="4px 0 14px"; mount.append(top, body);
+  const page=(u.page==="coverage" ? renderCoverage : u.page==="rules" ? renderRules : u.page==="board" ? renderBoard : renderGameState)(body, top)||{};
+  const link=rkEl("button","btn sm","Copy link"); link.type="button";
+  link.addEventListener("click",()=>copyText(siteLink(gameHash())).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ link.textContent="Copy link"; },1800)));
+  tools.append(link);
+  if(page.post) tools.append(mtfButton(page.post));
+  if(page.pic) tools.append(pictureButton(page.pic));
+  if(page.csv){ const b=rkEl("button","btn sm","Download CSV"); b.type="button"; b.addEventListener("click",page.csv); tools.append(b); }
+  top.append(tools);
+  if(!EDIT && location.hash.slice(1).split("/")[0]==="game"){ const h="#"+gameHash(); if(location.hash!==h) try{ history.replaceState(history.state,"",h); }catch(e){} }      // no extra step for the back button
+  if(u.at && u.page==="rules"){ const c=$("rule-"+u.at); if(c){ c.classList.add("gbat"); if(stay) requestAnimationFrame(()=>{ if(!c.isConnected || u.atY===-9) return; c.scrollIntoView(); u.atY=scrollY; }); } }
+}
+const gameHead = (top, text) => { const h=rkEl("h3","sec",text); h.style.margin="0"; top.append(h); return h; };
+
+/* ---------------- state of the game ---------------- */
+function renderGameState(mount, top){
+  const u=GAME_UI, dbl=u.disc==="Doubles", rows=gameSeasons(u.disc), what=u.disc.toLowerCase();
+  const nav=rkEl("div","subnav"); ["Singles","Doubles"].forEach(d=>{ const b=rkEl("button","",d); b.type="button"; b.setAttribute("aria-pressed",String(d===u.disc)); b.addEventListener("click",()=>gameGo({disc:d})); nav.appendChild(b); }); top.append(nav);
+  if(!rows.length){ mount.innerHTML=`<div class="empty"><strong>${LOADING?"Loading\u2026":"Nothing loaded yet"}</strong></div>`; return {}; }
+  const last=rows[rows.length-1], tiles=gameTiles(rows,u.disc), old=rows.filter(r=>r.bare>=5), n=gameN;
+  if(OLDER){ rkNote(mount,"Loading the older seasons\u2026"); return {}; }
+  const h=rkEl("h3","sec",`${last.season}${last.live?" so far":""} in ${what}`); h.style.margin="0 0 10px"; mount.appendChild(h);
+  rkTiles(mount, tiles).style.marginBottom="18px";
+  const grid=rkEl("div","gbgrid2"), open=p=>showSeason(p.x, u.disc), so=r=>r.live?" so far":"";
+  const card=(title,point,o,note)=>grid.appendChild(gameCard(title, seasonBars(rows.map(r=>({x:r.season, ...point(r)})), {label:title, onClick:open, ...o}), note));
+  const short=old.length ? ` ${old.map(r=>`${r.season} is without ${r.bare} ${r.bareCh?"Challengers":"tournaments"} that aren\u2019t on the site.`).join(" ")}` : "";
+  card("Players", r=>({y:r.players, tip:`${r.season}: ${n(r.players)} players${so(r)}${r.ranked==null?"":`, ${n(r.ranked)} ranked at the end`}.`}), {}, `Everybody who played a ${what} match that season.`);
+  card("Entries", r=>({y:r.entries, tip:`${r.season}: ${n(r.entries)} entries${so(r)}${r.each?`, ${r.each.toFixed(1)} tournaments a player`:""}.`}), {}, `One for every tournament a ${dbl?"team":"player"} played in.${short}`);
+  card("New and gone", r=>({ys:[r.fresh,r.gone], tip:`${r.season}: ${r.fresh==null?"":`${n(r.fresh)} new${so(r)}`}${r.fresh!=null&&r.gone!=null?", ":""}${r.gone==null?(r.fresh==null?"no figures":""):`${n(r.gone)} played for the last time`}.`}), {kind:"updown", legend:["Ranked for the first time","Last season with a match"]}, `Anybody who plays again leaves the lower bars, so the latest season has none yet.`);
+  card("Came back", r=>({y:r.back, tip:r.back==null ? `${r.season}: no figure${r.live?" until the season is over":""}.` : `${r.season}: ${Math.round(r.back)}% of ${+r.season-1}\u2019s players played again.`}), {fmt:v=>Math.round(v)+"%"}, "The share of a season\u2019s players who also played the next one.");
+  card("Tournaments", r=>({ys:[r.tour,r.ch], tip:`${r.season}: ${n(r.tour)} on the tour, ${n(r.ch)} Challengers and Futures.`}), {kind:"stack", legend:["Tour, team events included","Challengers and Futures"]}, "Every tournament on the game\u2019s calendar.");
+  card("Managers", r=>({y:r.managers, tip:`${r.season}: ${n(r.managers)} managers, ${r.runs?r.runs.toFixed(1):"\u2014"} tournaments each.`}), {}, "People who ran at least one tournament.");
+  mount.appendChild(grid);
+
+  const sh=rkEl("h3","sec","Season by season"); mount.appendChild(sh);
+  const num=(k,hd,f)=>({k,h:hd,cls:"num",render:r=>r[k]==null?'<span class="dim">\u2014</span>':(f||n)(r[k]),csv:r=>r[k]??""}), one=v=>v.toFixed(1);
+  const cols=[{k:"season",h:"Season",cls:"mono",render:r=>seasonLink(r.season),csv:r=>r.season}, num("players","Players"), ...(dbl?[num("pairs","Teams")]:[]), num("ranked","Ranked"), num("fresh","New"), num("gone","Last season"), num("back","Came back",v=>Math.round(v)+"%"),
+    num("entries","Entries"), num("each","Each",one), num("perTour","Per tour event",one), num("perCh","Per Challenger",one), num("tour","Tour events"), num("ch","Challengers"), num("managers","Managers"), num("countries","Countries"), ...(dbl?[]:[num("draw","Average draw")]), num("matches","Matches")];
+  const t=tableOf(cols, rows.slice().reverse()); t.classList.add("ssnum"); mount.appendChild(t);
+  mount.appendChild(rkEl("p","hint",`Ranked players, newcomers and countries come from the ${what} ranking lists, the rest from the results. Per tour event leaves out team events${dbl?"":"; the average draw leaves out the Finals and the Olympics too"}. Matches are singles and doubles together.`));
+  const say=r=>`${r.season}: ${n(r.players)} players, ${n(r.entries)} entries, ${r.fresh==null?"":n(r.fresh)+" new, "}${n(r.events)} tournaments, ${n(r.managers)} managers`;
+  return {post:()=>[[bb(`The state of Tennis Tipping: ${last.season} ${what}${last.live?", so far":""}`), ...tiles.map(([k,v,x])=>`${k}: ${v}${x?` (${x})`:""}`)].join("\n"), [bb("Season by season"), ...rows.slice().reverse().map(say)].join("\n"), siteLink(gameHash())].join("\n\n"),
+    pic:()=>({title:`${last.season} in ${what}`, file:["state-of-the-game",last.season,what], make:()=>gamePicture(rows, tiles, last, what)}),
+    csv:()=>downloadCsv(cols, rows.slice().reverse(), `state-of-the-game-${what}.csv`)};
+}
+/* the headline figures and four of the charts */
+function gamePicture(rows, tiles, last, what){
+  const wide=PIC.wide-2*PIC.pad, GAP=44, half=(wide-GAP)/2, TH=160, CH=330, th=Math.ceil(tiles.length/3)*TH;
+  const bars=(c,x,y,title,get)=>{ const v=rows.map(get), max=Math.max(...v.map(a=>a||0),1), bw=half/rows.length, H=CH-104;
+    picText(c, title.toUpperCase(), x, y+30, {font:PIC.head(30,600), max:half}); picLine(c, x, y+58+H, x+half, y+58+H, PIC.rule2);
+    v.forEach((a,i)=>{ const now=i===rows.length-1, h=(a||0)/max*(H-34); c.fillStyle=now?PIC.ball:"#5E7684"; if(h>0) c.fillRect(x+i*bw+2, y+58+H-h, bw-4, h);
+      const tw=picWidth(gameN(a),PIC.mono(21,600))/2, beside=now && i && tw>bw/2 ? Math.max(h, (v[i-1]||0)/max*(H-34)) : h; /* clear of the bar next to it */
+      if(a!=null && (now || a===max)) picText(c, gameN(a), Math.min(Math.max(x+i*bw+bw/2, x+tw), x+half-tw), y+50+H-beside, {font:PIC.mono(21,600), color:now?PIC.ball:PIC.line, align:"center"});
+      if((rows.length-1-i)%5===0) picText(c, rows[i].season, Math.min(x+i*bw+bw/2, x+half-24), y+58+H+28, {font:PIC.mono(19), color:PIC.slate, align:"center"}); }); };
+  return picSheet({eyebrow:"The state of Tennis Tipping", title:`${last.season} in ${what}`, sub:last.live?"The season so far":"", height:th+20+2*CH,
+    body:(c,x,y0)=>{ const w=(wide-2*28)/3; tiles.forEach(([k,v,note],i)=>{ const a=x+(i%3)*(w+28), b=y0+Math.floor(i/3)*TH; picText(c,k.toUpperCase(),a,b+18,{font:PIC.mono(20),color:PIC.slate,spacing:1.5,max:w}); picText(c,v,a,b+70,{font:PIC.head(56),max:w}); picWrap(note,PIC.sans(21),w,2).forEach((l,j)=>picText(c,l,a,b+98+j*27,{font:PIC.sans(21),color:PIC.slate})); });
+      const y=y0+th+20; [["Players",r=>r.players],["Entries",r=>r.entries],["Newcomers",r=>r.fresh],["Managers",r=>r.managers]].forEach(([t,g],i)=>bars(c, x+(i%2)*(half+GAP), y+Math.floor(i/2)*CH, t, g)); }});
+}
+
+/* ---------------- what is missing ---------------- */
 /* Tournaments count as played once their week is over: the latest start
    date counted is a week before today. */
-function coverCutoff(){
-  const d=new Date(); d.setDate(d.getDate()-7);
-  return d.toISOString().slice(0,10);
-}
+const coverCutoff = () => shiftDay(todayISO(), -7);
 /* Main-draw match counts by round, per event, season and discipline (byes
    included, as they fill a line of the draw). */
 let COVER_CACHE=null;
@@ -7194,259 +9680,101 @@ function coverRounds(){
   return map;
 }
 const COVER_LAB={1:"F",2:"SF",4:"QF",8:"R16",16:"R32",32:"R64",64:"R128",128:"R256"};
+const COVER_SAY={F:"final",SF:"semifinals",QF:"quarterfinals"};
 
 /* Gaps in a draw after its first round played: a round with fewer than half
-   its matches ("SF 0/2"). A first round that's short is usually byes, or a
-   smaller draw than the calendar says, so it isn't counted. */
+   its matches. A first round that's short is usually byes, or a smaller draw
+   than the calendar says, so it isn't counted. */
 function drawGaps(rounds){
   const sizes=Object.keys(COVER_LAB).map(Number).filter(z=>rounds[COVER_LAB[z]]);
   if(!sizes.length) return [];
   const out=[];
   for(let z=Math.max(...sizes)/2; z>=1; z/=2){
-    const v=rounds[COVER_LAB[z]]||0;
-    if(v<z/2) out.push(`${COVER_LAB[z]} ${v}/${z}`);
+    const k=COVER_LAB[z], v=rounds[k]||0;
+    if(v<z/2) out.push((COVER_SAY[k]||k)+(v?` (${v} of ${z} there)`:""));
   }
   return out;
 }
 
-function missingFor(season, showCH){
-  const ix=tlIndex(), rounds=coverRounds();
-  const today=coverCutoff();
-  const special=c=>/final|hopman|wtc|olymp|mixed/i.test(c.name||"");
-  const out=[];
+function missingFor(){
+  const ix=tlIndex(), rounds=coverRounds(), today=coverCutoff(), special=c=>allOnly(c.event) || /final|olymp/i.test(c.name||""), out=[];
   CALENDAR.forEach(c=>{
-    const s=String(c.season);
-    if(season && s!==season) return;
-    if(c.challenger && !showCH) return;
-    if(c.date && c.date>today) return;
-    const d=c.draw||[];
-    const hasS=ix.has.has(c.event+"|"+s+"|Singles"), hasD=ix.has.has(c.event+"|"+s+"|Doubles");
-    const what=[];
+    const s=String(c.season), d=c.draw||[]; if(c.date && c.date>today) return;
+    const hasS=ix.has.has(c.event+"|"+s+"|Singles"), hasD=ix.has.has(c.event+"|"+s+"|Doubles"), what=[];
     if(!hasS && !hasD) what.push("No results");
     else{
-      if(!hasS && d[0]) what.push("No singles results");
-      if(!hasD && d[2] && !special(c)) what.push("No doubles results");
-      if(!special(c)){
-        ["Singles","Doubles"].forEach(disc=>{
-          const g=drawGaps(rounds.get(c.event+"|"+s+"|"+disc)||{});
-          if(g.length) what.push(`${disc} draw incomplete (${g.join(", ")})`);
-        });
-      }
+      if(!hasS && d[0]) what.push("No singles");
+      if(!hasD && d[2] && !special(c)) what.push("No doubles");
+      if(!special(c)) ["Singles","Doubles"].forEach(disc=>{ const g=drawGaps(rounds.get(c.event+"|"+s+"|"+disc)||{}); if(g.length) what.push(`${disc}: no ${joinNames(g,9)}`); });
     }
-    if(what.length) out.push({c, season:s, code:c.code||"", date:c.date||"", name:c.name||c.event,
-      level:c.challenger ? "Challenger" : "Tour", what:what.join("; "), has:hasS||hasD});
+    if(what.length) out.push({c, season:s, code:c.code||"", date:c.date||"", name:c.name||c.event, level:c.challenger ? "Challenger" : "Tour", what:what.join("; "), has:hasS||hasD});
   });
   return out.sort((a,b)=>b.season.localeCompare(a.season) || a.date.localeCompare(b.date) || a.code.localeCompare(b.code));
 }
 
-/* ---------- the page ---------- */
-function renderGame(){
-  if(!viewOn("v-game")) return;
-  const mount=$("gameMount"); if(!mount) return;
-  mount.innerHTML="";
-  gameCss();
-  const h=document.createElement("h3"); h.className="sec"; h.style.marginTop="0";
-  h.textContent="The game"; mount.appendChild(h);
-  const nav=document.createElement("div"); nav.className="subnav";
-  [["state","State of the game"],["coverage","Coverage"],["rules","Rules"],["board","Board & staff"]].forEach(([k,label])=>{
-    const b=document.createElement("button"); b.textContent=label;
-    b.setAttribute("aria-pressed", String(GAME_UI.page===k));
-    b.addEventListener("click",()=>showGame(k));
-    nav.appendChild(b);
+function renderCoverage(mount, top){
+  gameHead(top,"What\u2019s missing");
+  if(OLDER || LOADING){ rkNote(mount,"Loading the older seasons\u2026"); return {}; }
+  const ix=tlIndex(), today=coverCutoff(), n=gameN, seasons=seasonList().filter(begun);
+  const rows=seasons.map(s=>{ const cal=CALENDAR.filter(c=>String(c.season)===s && !(c.date && c.date>today)), has=c=>ix.has.has(c.event+"|"+s+"|Singles") || ix.has.has(c.event+"|"+s+"|Doubles"), of=ch=>{ const l=cal.filter(c=>!!c.challenger===ch); return [l.filter(has).length, l.length]; };
+    const lists=t=>tourWeeks(t).filter(w=>w.season===s).length; return {season:s, tour:of(false), ch:of(true), matches:((seasonIndex().by.get(s))||[]).length, weeksS:lists("Singles"), weeksD:lists("Doubles"), awards:(AWARDS.find(a=>a.season===s)||{awards:[]}).awards.length}; });
+  const sum=f=>rows.reduce((a,r)=>a+f(r),0), part=k=>{ const a=sum(r=>r[k][0]), b=sum(r=>r[k][1]); return [a===b ? n(a) : `${n(a)} of ${n(b)}`, a===b ? "every one played so far" : `${n(b-a)} without results`]; };
+  rkTiles(mount, [["Matches on the site", n(sum(r=>r.matches)), seasons.length?`${seasons[seasons.length-1]}\u2013${seasons[0]}`:""], ["Tour events", ...part("tour")], ["Challengers", ...part("ch")], ["Ranking lists", n(sum(r=>r.weeksS+r.weeksD)), `${n(sum(r=>r.weeksS))} singles, ${n(sum(r=>r.weeksD))} doubles`]]);
+
+  const list=missingFor(), by=new Map(); list.forEach(m=>{ if(!by.has(m.season)) by.set(m.season,[]); by.get(m.season).push(m); });
+  const intro=rkEl("p","hint", list.length ? `${list.length} tournaments have something missing: no results, no singles or doubles, or a round left out.` : "Nothing is missing: every tournament played so far has its results."); intro.style.margin="16px 0 0"; mount.appendChild(intro);
+  const name=m=>{ if(!m.has) return document.createTextNode(m.name); const b=rkEl("button","linkish",m.name); b.type="button"; b.addEventListener("click",()=>showEvent(m.c.event,m.season)); return b; };
+  by.forEach((l,s)=>{
+    const h=rkEl("h3","sec"); h.append(seasonLink(s)); mount.appendChild(h);
+    const bare=l.filter(m=>m.what==="No results"), fold=bare.length>6, rest=fold ? l.filter(m=>!bare.includes(m)) : l;
+    const line=m=>rkEl("div","gbmiss", rkEl("span","", name(m)), rkEl("span","mono",shortDay(m.date)), rkEl("span","dim",m.what));
+    rest.forEach(m=>mount.appendChild(line(m)));
+    if(fold){ const d=rkEl("details","gbfold"), kind=bare.every(m=>m.c.challenger)?"Challengers":"tournaments"; d.append(rkEl("summary","",`${bare.length} ${kind} with no results`)); bare.forEach(m=>d.append(rkEl("div","gbmiss", rkEl("span","",name(m)), rkEl("span","mono",shortDay(m.date)), rkEl("span","dim",m.code)))); mount.appendChild(d); }
   });
-  mount.appendChild(nav);
-  if(GAME_UI.page==="coverage") renderCoverage(mount);
-  else if(GAME_UI.page==="rules") renderRules(mount);
-  else if(GAME_UI.page==="board") renderBoard(mount);
-  else renderGameState(mount);
+
+  const of=k=>r=>`${r[k][0]} of ${r[k][1]}`, cols=[{k:"season",h:"Season",cls:"mono",render:r=>seasonLink(r.season),csv:r=>r.season}, {k:"tour",h:"Tour events",cls:"num",render:of("tour"),csv:of("tour")}, {k:"ch",h:"Challengers",cls:"num",render:r=>r.ch[0]<r.ch[1]?`<span class="rkdn">${of("ch")(r)}</span>`:of("ch")(r),csv:of("ch")},
+    {k:"matches",h:"Matches",cls:"num",render:r=>n(r.matches),csv:r=>r.matches}, {k:"weeksS",h:"Singles lists",cls:"num"}, {k:"weeksD",h:"Doubles lists",cls:"num"}, {k:"awards",h:"Awards",cls:"num",render:r=>r.awards||"\u2014",csv:r=>r.awards}];
+  rankCss(); const d=rkEl("details","gbfold"), t=tableOf(cols,rows); t.classList.add("ssnum"); d.append(rkEl("summary","","What each season has on the site"), t); d.style.marginTop="26px"; mount.appendChild(d);
+  return {post:list.length ? ()=>[[bb("Tennis Tipping results still missing"), "Can anybody post one of these draws?"].join("\n"), ...[...by].map(([s,l])=>[bb(s), ...l.map(m=>`${m.name}${m.date?` (${shortDay(m.date)})`:""}: ${m.what.charAt(0).toLowerCase()+m.what.slice(1)}`)].join("\n")), siteLink(gameHash())].join("\n\n") : null,
+    csv:()=>downloadCsv([{k:"season",h:"Season"},{k:"code",h:"Week"},{k:"date",h:"Date"},{k:"name",h:"Tournament"},{k:"level",h:"Kind"},{k:"what",h:"Missing"}], list, "missing-results.csv")};
 }
 
-function renderGameState(mount){
-  const rows=gameSeasons();
-  if(!rows.length){ mount.insertAdjacentHTML("beforeend",`<div class="empty"><strong>Nothing loaded yet</strong></div>`); return; }
-  const live=rows.find(r=>r.live);
-  const intro=document.createElement("p"); intro.className="hint"; intro.style.marginTop="0";
-  intro.textContent=`How the game has grown and changed, season by season. Player counts come from the singles rankings, `
-    + `which run without a break from 2007, so they cover seasons whose results aren't on the site. `
-    + (live && live.endWeek ? `${live.season} is still going: its figures use the latest list (${live.endWeek}).` : "");
-  mount.appendChild(intro);
-
-  const n=v=>v==null ? "—" : Number(v).toLocaleString();
-  const grid=document.createElement("div"); grid.className="gbgrid2";
-  const card=(title, key, tipf, note, fmt)=>{
-    const pts=rows.map(r=>({x:r.season, y:r[key], r, tip:tipf(r)}));
-    grid.appendChild(gameCard(title, seasonBars(pts, {label:title, fmt, onClick:p=>showSeason(p.x)}), note));
-  };
-  card("Players in the singles rankings", "ranked",
-    r=>r.ranked==null ? `${r.season}: no ranking list` : `${r.season}: ${n(r.ranked)} players${r.live?" (latest list)":" at year end"}${r.est?" (est.)":""}`,
-    "Everyone with an event in the past 52 weeks, on the last list of the season.");
-  card("Newcomers", "newN",
-    r=>r.newN==null ? `${r.season}: —` : `${r.season}: ${n(r.newN)} players ranked for the first time`,
-    "Players ranked for the first time. Not counted for the first season of rankings, when everyone is new.");
-  card("Last season in the rankings", "leftN",
-    r=>r.leftN==null ? `${r.season}: —` : `${r.season}: ${n(r.leftN)} players last ranked`,
-    "Players whose final ranking came that season (not counted for the current season).");
-  card("Countries", "countries",
-    r=>r.countries==null ? `${r.season}: no ranking list` : `${r.season}: ${n(r.countries)} countries`,
-    "Countries of the players on the last singles list of the season.");
-  card("Tour events", "tourN", r=>`${r.season}: ${n(r.tourN)} tour events on the calendar`, "Every non-Challenger event on the game's calendar.");
-  card("Challenger events", "chN", r=>`${r.season}: ${n(r.chN)} Challenger and Futures events`, "Challengers, Futures and other events off the ATP calendar.");
-  card("Average singles draw", "avgDraw",
-    r=>r.avgDraw==null ? `${r.season}: —` : `${r.season}: ${r.avgDraw} players on average`,
-    "Main-draw size of tour events, leaving out the Finals, team events and the Olympics.");
-  card("Points of the no. 1", "no1pts",
-    r=>r.no1pts==null ? `${r.season}: —` : `${r.season}: ${r.no1} with ${n(r.no1pts)} points${r.est?" (est.)":""}`,
-    "Singles no. 1 on the last list of the season. 2007–2010 are estimates, and the points table has changed over the years.");
-  mount.appendChild(grid);
-  const tip=document.createElement("p"); tip.className="hint"; tip.textContent="Point at a bar for its figure; click it for that season's page.";
-  mount.appendChild(tip);
-
-  const sh=document.createElement("h3"); sh.className="sec"; sh.textContent="Season by season"; mount.appendChild(sh);
-  mount.appendChild(tableOf([
-    {k:"season",h:"Season",cls:"mono",render:r=>seasonLink(r.season), csv:r=>r.season},
-    {k:"ranked",h:"Ranked (S)",cls:"num",render:r=>n(r.ranked), csv:r=>r.ranked},
-    {k:"rankedD",h:"Ranked (D)",cls:"num",render:r=>n(r.rankedD), csv:r=>r.rankedD},
-    {k:"newN",h:"New",cls:"num",render:r=>n(r.newN), csv:r=>r.newN},
-    {k:"leftN",h:"Last ranked",cls:"num",render:r=>n(r.leftN), csv:r=>r.leftN},
-    {k:"countries",h:"Countries",cls:"num",render:r=>n(r.countries), csv:r=>r.countries},
-    {k:"tourN",h:"Tour events",cls:"num"},
-    {k:"chN",h:"Challengers",cls:"num"},
-    {k:"avgDraw",h:"Avg draw",cls:"num",render:r=>n(r.avgDraw), csv:r=>r.avgDraw},
-    {k:"no1",h:"No. 1 at year end",render:r=>{ const s=document.createElement("span");
-      s.textContent=r.no1 ? `${r.no1}${r.live?" (now)":""}` : "—"; return s; }, csv:r=>r.no1},
-    {k:"no1pts",h:"Points",cls:"num",render:r=>n(r.no1pts)+(r.est?" est.":""), csv:r=>r.no1pts}
-  ], rows.slice().reverse()));
+/* ---------------- the rules ---------------- */
+/* a topic: {topic, text, items, ordered, table, after} */
+function ruleCard(t, body){
+  const slug=recSlug(t.topic), c=rkEl("div","gbcard gbrule"+(t.wide?" wide":"")), head=rkEl("div","rh"), at="game/rules/"+slug; c.id="rule-"+slug;
+  const link=rkEl("button","","Link"); link.type="button"; link.title="Copy a link to this rule"; link.addEventListener("click",()=>copyText(siteLink(at)).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ link.textContent="Link"; },1800)));
+  head.append(rkEl("h4","",t.topic), link, mtfButton(()=>[ruleText(t), siteLink(at)].join("\n\n"),"Copy for MTF","")); c.append(head, ...body); return c;
 }
-
-function renderCoverage(mount){
-  const rows=gameSeasons();
-  if(!rows.length) return;
-  const n=v=>Number(v||0).toLocaleString();
-  const withRes=rows.filter(r=>r.matches), without=rows.filter(r=>!r.matches);
-  const tot=k=>rows.reduce((a,r)=>a+(r[k]||0),0);
-  const intro=document.createElement("p"); intro.className="hint"; intro.style.marginTop="0";
-  intro.textContent="Which seasons and tournaments have results on the site so far, and what is still to be entered.";
-  mount.appendChild(intro);
-
-  const grid=document.createElement("div"); grid.className="statgrid";
-  [["Seasons with results", `${withRes.length} of ${rows.length}`, without.length ? "none yet: "+without.map(r=>r.season).join(", ") : "every season"],
-   ["Matches on the site", n(tot("matches")), `${withRes[0]?withRes[0].season:""}–${withRes.length?withRes[withRes.length-1].season:""}`],
-   ["Tour events with results", `${n(tot("tourHas"))} of ${n(tot("tourDue"))}`, `${Math.round(tot("tourHas")/Math.max(1,tot("tourDue"))*100)}% of those played so far`],
-   ["Challengers with results", `${n(tot("chHas"))} of ${n(tot("chDue"))}`, `${Math.round(tot("chHas")/Math.max(1,tot("chDue"))*100)}%`],
-   ["Ranking lists", n(tot("weeksS")+tot("weeksD")), `${n(tot("weeksS"))} singles, ${n(tot("weeksD"))} doubles`]
-  ].forEach(([k,v,note])=>{
-    const c=document.createElement("div"); c.className="stat";
-    c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(note)}</span>`;
-    grid.appendChild(c);
+function ruleText(t){
+  const out=[bb(t.topic)], cols=(t.table&&t.table.columns)||[], none=v=>v===""||v==null; if(t.text) out.push(t.text);
+  const lines=((t.table&&t.table.rows)||[]).map(r=>t.wide ? `${r[0]}: ${r.map((v,i)=>i && !none(v) ? `${cols[i]} ${v}` : "").filter(Boolean).join(" | ")}` : r.map((v,i)=>`${cols[i]}: ${v}`).join(" | "));
+  if(t.wide) out.push(...lines); (t.items||[]).forEach((x,i)=>out.push((t.ordered?`${i+1}. `:"- ")+x)); if(!t.wide) out.push(...lines);
+  if(t.after) out.push(t.after); return out.join("\n");
+}
+function renderRules(mount, top){
+  gameHead(top,"The rules");
+  if(!RULES || (!RULES.current.length && !RULES.history.length)){ rkNote(mount,"The rules and their history aren\u2019t on the site yet."); return {}; }
+  if(RULES.note) rkNote(mount, RULES.note);
+  const words={topic:"The abbreviations"}, para=t=>rkEl("p","",t);
+  const jump=rkEl("div","gbjump"); [...RULES.current, ...(RULES.glossary.length?[words]:[]), ...(RULES.history.length?[{topic:"History"}]:[])].forEach(t=>{ const b=rkEl("button","linkish",t.topic); b.type="button"; b.addEventListener("click",()=>gameGo({page:"rules", at:recSlug(t.topic)})); jump.appendChild(b); }); mount.appendChild(jump);
+  const g=rkEl("div","gbrules"); mount.appendChild(g);
+  RULES.current.forEach(t=>{
+    const l=document.createElement(t.ordered?"ol":"ul"); t.items.forEach(x=>l.appendChild(rkEl("li","",x)));
+    g.appendChild(ruleCard(t, [...(t.text?[para(t.text)]:[]), ...(t.wide&&t.table?[rulesTable(t.table)]:[]), l, ...(!t.wide&&t.table?[rulesTable(t.table)]:[]), ...(t.after?[para(t.after)]:[])]));
   });
-  mount.appendChild(grid);
-
-  const cg=document.createElement("div"); cg.className="gbgrid2";
-  cg.appendChild(gameCard("Matches on the site", seasonBars(rows.map(r=>({x:r.season, y:r.matches||null,
-    tip:r.matches ? `${r.season}: ${n(r.matches)} matches` : `${r.season}: no results on the site`})),
-    {label:"Matches on the site", onClick:p=>showSeason(p.x)}), "A dot marks a season with no results on the site yet."));
-  cg.appendChild(gameCard("Tour events with results (%)", seasonBars(rows.map(r=>({x:r.season,
-    y:r.tourDue && r.matches ? Math.round(r.tourHas/r.tourDue*100) : null,
-    tip:`${r.season}: ${r.tourHas} of ${r.tourDue} tour events played so far`})),
-    {label:"Tour events with results", fmt:v=>v+"%", onClick:p=>showSeason(p.x)}), "Share of the season's tour events, played so far, that have results."));
-  mount.appendChild(cg);
-
-  const sh=document.createElement("h3"); sh.className="sec"; sh.textContent="Season by season"; mount.appendChild(sh);
-  const bar=(has, due)=>{
-    const w=document.createElement("span"); w.className="gbcov";
-    const pct=due ? has/due : 0;
-    const t=document.createElement("span"); t.className="gbcovt"; t.textContent=due ? `${has} / ${due}` : "—";
-    const b=document.createElement("span"); b.className="gbcovb";
-    const f=document.createElement("span"); f.style.width=Math.round(pct*100)+"%"; if(pct>=1) f.className="full";
-    b.appendChild(f); w.append(t, b); return w;
-  };
-  mount.appendChild(tableOf([
-    {k:"season",h:"Season",cls:"mono",render:r=>seasonLink(r.season), csv:r=>r.season},
-    {k:"tourHas",h:"Tour events",render:r=>bar(r.tourHas, r.tourDue), csv:r=>`${r.tourHas}/${r.tourDue}`},
-    {k:"chHas",h:"Challengers",render:r=>bar(r.chHas, r.chDue), csv:r=>`${r.chHas}/${r.chDue}`},
-    {k:"matches",h:"Matches",cls:"num",render:r=>r.matches ? n(r.matches) : "—", csv:r=>r.matches},
-    {k:"weeksS",h:"Singles lists",cls:"num"},
-    {k:"weeksD",h:"Doubles lists",cls:"num"},
-    {k:"awards",h:"Awards",cls:"num",render:r=>r.awards||"—", csv:r=>r.awards}
-  ], rows.slice().reverse()));
-
-  /* what is missing, for a season or for every season with results */
-  const mh=document.createElement("h3"); mh.className="sec"; mh.textContent="Missing results"; mount.appendChild(mh);
-  const bar2=document.createElement("div"); bar2.className="gbbar2";
-  const opts=[["","Seasons with results"]].concat(rows.slice().reverse().map(r=>[r.season, r.season+(r.matches?"":" (no results)")]));
-  const pick=selectOf(opts, GAME_UI.season, v=>{ GAME_UI.season=v; renderGame(); });
-  pick.setAttribute("aria-label","Season");
-  const lab=document.createElement("label"); lab.className="hint gbch";
-  const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=GAME_UI.showCH;
-  cb.addEventListener("change",()=>{ GAME_UI.showCH=cb.checked; renderGame(); });
-  lab.append(cb, document.createTextNode(" Include Challengers"));
-  bar2.append(pick, lab); mount.appendChild(bar2);
-
-  const noRes=new Set(without.map(r=>r.season));
-  const list=missingFor(GAME_UI.season, GAME_UI.showCH).filter(m=>GAME_UI.season || !noRes.has(m.season));
-  if(!GAME_UI.season && without.length){
-    const p=document.createElement("p"); p.className="hint";
-    p.textContent=`Not listed: ${without.map(r=>r.season).join(", ")}, which have no results at all yet. Pick one above to see its tournaments.`;
-    mount.appendChild(p);
-  }
-  if(!list.length){
-    const p=document.createElement("p"); p.className="hint"; p.textContent="Nothing missing here."; mount.appendChild(p);
-    return;
-  }
-  const cnt=document.createElement("p"); cnt.className="hint";
-  cnt.textContent=`${list.length} tournament${list.length===1?"":"s"} still to enter.`;
-  mount.appendChild(cnt);
-  mount.appendChild(tableOf([
-    {k:"season",h:"Season",cls:"mono",render:r=>seasonLink(r.season), csv:r=>r.season},
-    {k:"code",h:"Wk",cls:"mono"},
-    {k:"date",h:"Date",cls:"mono"},
-    {k:"name",h:"Tournament",render:r=>{
-      if(!r.has){ const s=document.createElement("span"); s.textContent=r.name; return s; }
-      const b=document.createElement("button"); b.className="linkish"; b.textContent=r.name;
-      b.addEventListener("click",()=>showEvent(r.c.event, r.season)); return b; }, csv:r=>r.name},
-    {k:"level",h:"",cls:"dim"},
-    {k:"what",h:"Missing"}
-  ], list));
-}
-
-function renderRules(mount){
-  if(!RULES || (!RULES.current.length && !RULES.history.length)){
-    const p=document.createElement("p"); p.className="hint"; p.style.marginTop="0";
-    p.textContent="The rules and their history aren't on the site yet.";
-    mount.appendChild(p); return;
-  }
-  if(RULES.note){
-    const p=document.createElement("p"); p.className="hint"; p.style.marginTop="0"; p.textContent=RULES.note; mount.appendChild(p);
-  }
-  if(RULES.current.length){
-    const h=document.createElement("h3"); h.className="sec"; h.textContent="The rules today"; mount.appendChild(h);
-    const g=document.createElement("div"); g.className="gbrules";
-    RULES.current.forEach(t=>{
-      const d=document.createElement("div"); d.className="gbcard";
-      const h4=document.createElement("h4"); h4.textContent=t.topic; d.appendChild(h4);
-      const ul=document.createElement("ul");
-      t.items.forEach(it=>{ const li=document.createElement("li"); li.textContent=it; ul.appendChild(li); });
-      d.appendChild(ul);
-      if(t.table) d.appendChild(rulesTable(t.table));
-      g.appendChild(d);
-    });
-    mount.appendChild(g);
-  }
+  if(RULES.glossary.length){ const dl=rkEl("dl","gbwords"); RULES.glossary.forEach(x=>dl.append(rkEl("dt","",x.term), rkEl("dd","",x.text)));
+    g.appendChild(ruleCard({...words, items:RULES.glossary.map(x=>`${x.term}: ${x.text}`)}, [dl])); }
   if(RULES.history.length){
-    const h=document.createElement("h3"); h.className="sec"; h.textContent="History"; mount.appendChild(h);
-    const ol=document.createElement("ol"); ol.className="gbhist";
+    const h=rkEl("h3","sec","History"); h.id="rule-history"; h.style.scrollMarginTop="60px"; mount.appendChild(h);
+    const ol=rkEl("ol","gbhist");
     RULES.history.forEach(e=>{
-      const li=document.createElement("li");
-      const when=document.createElement("span"); when.className="gbwhen";
-      when.textContent=e.date ? fmtDate(e.date) : (e.season||"");
-      const body=document.createElement("div");
-      if(e.topic){ const tp=document.createElement("span"); tp.className="gbtopic"; tp.textContent=e.topic; body.appendChild(tp); }
-      const tx=document.createElement("p"); tx.textContent=e.text; body.appendChild(tx);
-      if(e.table) body.appendChild(rulesTable(e.table));
-      li.append(when, body); ol.appendChild(li);
+      const body=rkEl("div",""); if(e.topic) body.appendChild(rkEl("span","gbtopic",e.topic)); body.appendChild(para(e.text)); if(e.table) body.appendChild(rulesTable(e.table));
+      ol.appendChild(rkEl("li","", rkEl("span","gbwhen",e.date ? fmtDate(e.date) : (e.season||"")), body));
     });
     mount.appendChild(ol);
   }
+  return {post:()=>[...RULES.current.map(ruleText), siteLink("game/rules")].join("\n\n")};
 }
 
 /* A table in rules.json: {"columns": [...], "rows": [[...], ...]}, e.g. a
@@ -7460,8 +9788,7 @@ function rulesTable(t){
 function fmtDate(d){
   const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d));
   if(!m) return String(d);
-  const names=["January","February","March","April","May","June","July","August","September","October","November","December"];
-  return `${+m[3]} ${names[+m[2]-1]} ${m[1]}`;
+  return `${+m[3]} ${STAFF_MONTHS[+m[2]-1]} ${m[1]}`;
 }
 
 /* ---------- the board and staff, read from staff.json ---------- */
@@ -7530,98 +9857,69 @@ function staffTerms(name){
   return out.sort((x,y)=>staffMonth(x.from)-staffMonth(y.from));
 }
 
-/* a name that opens the player's page, on whichever side they have matches */
 /* a name that opens the player's page, on whichever side they have matches;
    a player who has since changed name shows as now, with the name of the time */
 function staffName(nm){
-  const n=canonName(nm), wrap=document.createElement("span");
-  if(!playerMatches(n,"Singles").length && !playerMatches(n,"Doubles").length){
-    wrap.textContent=n;
-  } else {
+  const n=canonName(nm), k=keyOf(nm), wrap=document.createElement("span"), disc=["Singles","Doubles"].find(d=>seasonIndex().lastOf(d).has(k));
+  if(!disc) wrap.textContent=n;
+  else {
     const b=document.createElement("button"); b.className="linkish"; b.textContent=n;
-    b.addEventListener("click",()=>showPlayer(n, playerMatches(n,"Singles").length ? "Singles" : "Doubles"));
+    b.addEventListener("click",()=>showPlayer(n, disc));
     wrap.appendChild(b);
   }
   if(rawKey(n)!==rawKey(nm)){ const a=document.createElement("span"); a.className="dim"; a.textContent=" (as "+nm+")"; wrap.appendChild(a); }
   return wrap;
 }
 
-function staffCss(){
-  if($("staffCss")) return;
-  const st=document.createElement("style"); st.id="staffCss";
-  st.textContent=`
-.sttrack{position:relative;display:block;width:240px;max-width:100%;height:8px;background:var(--rule);border-radius:4px}
-.sttrack span{position:absolute;top:0;bottom:0;min-width:3px;background:var(--slate);border-radius:4px}
-.sttrack span.now{background:var(--ball)}
-.sttrack span.soon{background:transparent;border:1px dashed var(--ball)}
-.stnow{display:inline-block;margin-left:7px;font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.1em;
-  text-transform:uppercase;color:var(--ball)}
-.stnames{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:14px}
-.stscale{display:flex;justify-content:space-between;width:240px;max-width:100%;font-family:"IBM Plex Mono",monospace;
-  font-size:10px;color:var(--slate);font-weight:400;text-transform:none;letter-spacing:0}`;
-  document.head.appendChild(st);
+/* one line a person: their terms in one role, first to serve first, and how
+   long they add up to */
+function staffPeople(g){
+  const by=new Map(); g.terms.forEach(t=>{ const k=keyOf(t.name); if(!by.has(k)) by.set(k,{name:t.name, terms:[]}); by.get(k).terms.push({...t, ...staffSpan(t)}); });
+  return [...by.values()].map(p=>{
+    p.terms.sort((x,y)=>x.a-y.a); const now=staffNow(), run=p.terms.filter(t=>t.started), years=new Set(); let months=0;
+    run.forEach(t=>{ const b=Math.min(t.b,now); months+=b-t.a+1; for(let y=Math.floor(t.a/12);y<=Math.floor(b/12);y++) years.add(y); });
+    const yearly=p.terms.every(staffYearsOnly);
+    return {...p, now:p.terms.some(t=>t.current), months, len:!run.length ? "" : yearly ? `${years.size} season${years.size===1?"":"s"}` : monthsText(months),
+      when:p.terms.map(t=>!t.started ? `from ${staffWhen(t.from)}` : t.from===t.to ? staffWhen(t.from) : `${staffShort(t.from)}\u2013${t.to==="present"?"now":staffShort(t.to)}`).join(", ")};
+  }).sort((x,y)=>x.terms[0].a-y.terms[0].a);
 }
+const staffShort = s => staffWhen(s).replace(/^(\w{3})\w*/, (m,a)=>/^\d/.test(m)?m:a);
 
-function renderBoard(mount){
-  staffCss();
-  if(!STAFF || !STAFF.groups.length){
-    const p=document.createElement("p"); p.className="hint"; p.style.marginTop="0";
-    p.textContent="The board and staff aren't on the site yet.";
-    mount.appendChild(p); return;
-  }
-  const intro=document.createElement("p"); intro.className="hint"; intro.style.marginTop="0";
-  intro.textContent="The people who run Tennis Tipping: the board, the Manager's Thread and the rankings.";
-  mount.appendChild(intro);
-
+function renderBoard(mount, top){
+  gameHead(top,"Board & staff");
+  if(!STAFF || !STAFF.groups.length){ rkNote(mount,"The board and staff aren\u2019t on the site yet."); return {}; }
   /* who holds each role now, and who is about to start */
-  const grid=document.createElement("div"); grid.className="gbgrid2";
-  STAFF.groups.forEach(g=>{
-    const now=g.terms.filter(t=>staffSpan(t).current), soon=g.terms.filter(t=>!staffSpan(t).started);
-    const d=document.createElement("div"); d.className="gbcard";
-    const h4=document.createElement("h4"); h4.textContent=g.group+" now"; d.appendChild(h4);
-    const row=document.createElement("div"); row.className="stnames";
-    now.forEach(t=>row.appendChild(staffName(t.name)));
-    if(!now.length){ const s=document.createElement("span"); s.className="dim"; s.textContent="—"; row.appendChild(s); }
-    d.appendChild(row);
-    if(soon.length){
-      const p=document.createElement("p"); p.className="gbnote";
-      p.append("From "+staffWhen(soon[0].from)+": ");
-      soon.forEach((t,i)=>{ if(i) p.append(", "); p.appendChild(staffName(t.name)); });
-      d.appendChild(p);
-    }
-    grid.appendChild(d);
-  });
-  mount.appendChild(grid);
+  const names=l=>{ const s=rkEl("span",""); l.forEach((t,i)=>{ if(i) s.append(i===l.length-1?" and ":", "); s.append(staffName(t.name)); }); return s; };
+  const dl=rkEl("dl","ssstory gbnow"); STAFF.groups.forEach(g=>{
+    const now=g.terms.filter(t=>staffSpan(t).current), soon=g.terms.filter(t=>!staffSpan(t).started), dd=rkEl("dd","", now.length ? names(now) : "\u2014");
+    if(soon.length) dd.append(rkEl("span","dim",` \u00b7 from ${staffWhen(soon[0].from)}: `), names(soon));
+    dl.append(rkEl("dt","",g.group+" now"), dd); }); mount.appendChild(dl);
 
-  /* the timeline scale: the first term to the end of the latest year in the list */
-  const spans=STAFF.groups.flatMap(g=>g.terms.map(staffSpan)).filter(s=>s.a!=null);
-  const lo=Math.floor(Math.min(...spans.map(s=>s.a))/12)*12;
-  const hi=Math.floor(Math.max(...spans.map(s=>s.b), staffNow())/12)*12+12;
-  const track=t=>{
-    const s=staffSpan(t), tr=document.createElement("span"); tr.className="sttrack";
-    const bar=document.createElement("span");
-    bar.className=!s.started ? "soon" : s.current ? "now" : "";
-    bar.style.left=((s.a-lo)/(hi-lo)*100)+"%";
-    bar.style.width=((s.b-s.a+1)/(hi-lo)*100)+"%";
-    tr.title=`${staffWhen(t.from)} – ${staffWhen(t.to)}`;
-    tr.appendChild(bar); return tr;
-  };
-
-  STAFF.groups.forEach(g=>{
-    const h=document.createElement("h3"); h.className="sec"; h.textContent=g.group; mount.appendChild(h);
-    const rows=g.terms.map(t=>({...t, len:staffLength(t)}));
-    const tbl=tableOf([
-      {k:"name",h:"Name",render:r=>{
-        const w=document.createElement("span"); w.appendChild(staffName(r.name));
-        if(staffSpan(r).current){ const n=document.createElement("span"); n.className="stnow"; n.textContent="now"; w.appendChild(n); }
-        return w; }},
-      {k:"from",h:"From",render:r=>esc(staffWhen(r.from))},
-      {k:"to",h:"To",render:r=>esc(staffWhen(r.to))},
-      {k:"len",h:"Length",cls:"mono"},
-      {k:"bar",h:`${2000+lo/12} – ${2000+hi/12-1}`,render:r=>track(r)}
-    ], rows);
-    mount.appendChild(tbl);
+  /* the timeline, from the first term to the end of the latest year in the list */
+  const spans=STAFF.groups.flatMap(g=>g.terms.map(staffSpan)).filter(s=>s.a!=null), lo=Math.floor(Math.min(...spans.map(s=>s.a))/12)*12, hi=Math.floor(Math.max(...spans.map(s=>s.b), staffNow())/12)*12+12;
+  const pos=m=>(m-lo)/(hi-lo)*100, groups=STAFF.groups.map(g=>({...g, people:staffPeople(g)}));
+  groups.forEach(g=>{
+    mount.appendChild(rkEl("h3","sec",g.group));
+    const box=rkEl("div","stline"), axis=rkEl("div","staxis"); for(let y=lo/12;y<hi/12;y+=4){ const s=rkEl("span","",String(2000+y)); s.style.left=pos(y*12)+"%"; axis.appendChild(s); }
+    box.append(rkEl("div","strow sthead", rkEl("span",""), axis, rkEl("span",""), rkEl("span","")));
+    g.people.forEach(p=>{ const tr=rkEl("div","sttrack"); p.terms.forEach(t=>{ const s=rkEl("span",!t.started?"soon":t.current?"now":""); s.style.left=pos(t.a)+"%"; s.style.width=Math.max(pos(!t.started && t.to==="present" ? hi : Math.min(t.b,hi-1)+1)-pos(t.a), .8)+"%"; s.title=`${staffWhen(t.from)} \u2013 ${staffWhen(t.to)}`; tr.appendChild(s); });
+      const who=rkEl("span","stwho", staffName(p.name)); if(p.now) who.append(rkEl("span","stnow","now"));
+      box.append(rkEl("div","strow", who, tr, rkEl("span","stlen",p.len), rkEl("span","stwhen",p.when))); });
+    mount.appendChild(box);
   });
+  const flat=groups.flatMap(g=>g.terms.map(t=>({role:g.group, name:canonName(t.name), from:staffWhen(t.from), to:staffWhen(t.to), len:staffLength(t)})));
+  return {post:()=>[...groups.map(g=>[bb(g.group), ...g.people.map(p=>`${canonName(p.name)}: ${p.when}${p.len?` (${p.len})`:""}`)].join("\n")), siteLink(gameHash())].join("\n\n"),
+    pic:()=>({title:"Board & staff", file:["board-and-staff"], make:()=>boardPicture(groups, lo, hi)}),
+    csv:()=>downloadCsv([{k:"role",h:"Role"},{k:"name",h:"Name"},{k:"from",h:"From"},{k:"to",h:"To"},{k:"len",h:"Length"}], flat, "board-and-staff.csv")};
+}
+function boardPicture(groups, lo, hi){
+  const wide=PIC.wide-2*PIC.pad, L=300, R=190, RH=46, HH=84, W=wide-L-R, x0=PIC.pad+L, at=m=>x0+(m-lo)/(hi-lo)*W;
+  return picSheet({eyebrow:"Tennis Tipping", title:"Board & staff", sub:"The people who run the game", height:groups.reduce((h,g)=>h+HH+g.people.length*RH+14,0),
+    body:(c,x,y0)=>{ let y=y0; groups.forEach(g=>{
+      picText(c, g.group.toUpperCase(), x, y+40, {font:PIC.head(32,600), max:L+200}); for(let m=lo;m<hi;m+=48) picText(c, String(2000+m/12), at(m), y+66, {font:PIC.mono(19), color:PIC.slate}); picLine(c, x, y+76, x+wide, y+76, PIC.rule2); y+=HH;
+      g.people.forEach(p=>{ picText(c, canonName(p.name), x, y+32, {font:PIC.sans(27), max:L-20, color:p.now?PIC.ball:PIC.line}); c.fillStyle=PIC.rule; c.fillRect(x0,y+18,W-12,10);
+        p.terms.forEach(t=>{ c.fillStyle=t.current?PIC.ball:t.started?PIC.slate:PIC.ball2; c.fillRect(at(t.a), y+18, Math.max(6, at(!t.started && t.to==="present" ? hi : Math.min(t.b,hi-1)+1)-at(t.a)-(!t.started||t.b>=hi-1?12:2)), 10); });
+        picText(c, p.len||`from ${2000+Math.floor(p.terms[0].a/12)}`, x+wide, y+32, {font:PIC.mono(21,400), color:PIC.slate, align:"right"}); y+=RH; }); y+=14; }); }});
 }
 
 /* the roles table on a player's or a manager's page */
@@ -7659,48 +9957,94 @@ function gameCss(){
   text-transform:uppercase;letter-spacing:.03em}
 .gbnote{margin:6px 0 0;font-size:12px;color:var(--slate)}
 .gbchart{position:relative;width:100%}
-.gbchart svg{display:block;max-width:100%;height:auto;overflow:visible}
+.gbchart svg{display:block;max-width:100%;height:auto;overflow:visible;outline:none}
+.gbchart svg:focus-visible{outline:2px solid var(--ball);outline-offset:3px}
 .gbgrid{stroke:var(--rule);stroke-width:1}
 .gbbase{stroke:var(--rule-strong);stroke-width:1}
 .gbax{fill:var(--slate);font-family:"IBM Plex Mono",monospace;font-size:10px}
-.gbval{fill:var(--line);font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:600}
+.gbval{display:none;fill:var(--line);font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:600}
 .gbnone{fill:var(--slate);font-size:16px}
-.gbbar{fill:var(--ball)}
+.gbbar.s0,.gbbar.s2{fill:#5E7684}
+.gbbar.s1{fill:var(--ball2)}
+.gbband{fill:transparent}
+.gbcol.on .gbband{fill:rgba(232,239,234,.07)}
+.gbcol.on .gbbar.s0{fill:var(--ball)}
+.gbcol.on .gbval{display:block}
+.gbcol.on .gbax{fill:var(--ball)}
 .gbhit{fill:transparent;cursor:pointer}
-.gbhit:hover{fill:rgba(232,239,234,.06)}
-.gbtip{position:absolute;pointer-events:none;background:var(--court);border:1px solid var(--rule-strong);
-  color:var(--line);font-size:12px;padding:5px 8px;white-space:nowrap;z-index:5}
-.gbcov{display:inline-flex;align-items:center;gap:10px;min-width:170px}
-.gbcovt{font-family:"IBM Plex Mono",monospace;font-size:12.5px;min-width:72px;text-align:right}
-.gbcovb{display:inline-block;width:90px;height:6px;background:var(--rule);border-radius:3px;overflow:hidden}
-.gbcovb span{display:block;height:100%;background:var(--slate);border-radius:3px}
-.gbcovb span.full{background:var(--ball)}
-.gbbar2{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;margin-bottom:6px}
-.gbbar2 select{width:auto;background:var(--panel);color:var(--line);border:1px solid var(--rule-strong);
-  padding:5px 8px;font-family:"IBM Plex Mono",monospace;font-size:13px}
-.gbch{display:inline-flex;align-items:center;gap:6px;margin:0;cursor:pointer}
-.gbrules{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:18px}
-.gbrules ul{margin:0;padding-left:18px}
-.gbrules li{margin:0 0 6px;line-height:1.45}
+.gbsay{margin:8px 0 0;font-size:13px;line-height:1.45;min-height:19px}
+.gbsay .linkish{color:var(--ball);white-space:nowrap}
+.gbleg{display:flex;flex-wrap:wrap;gap:2px 16px;margin:0 0 4px;font-size:12px;color:var(--slate)}
+.gbleg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;background:var(--ball2)}
+.gbleg i.s2{background:#5E7684}
+.gbjump{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 16px;font-size:13px}
+.gbrules{columns:2 400px;column-gap:18px}
+.gbrule{scroll-margin-top:58px;break-inside:avoid;margin:0 0 18px}
+.gbrule.wide{column-span:all;margin-top:18px}
+@media(max-width:700px){.gbrule.wide th:first-child,.gbrule.wide td:first-child{position:sticky;left:0;background:var(--panel);white-space:normal;width:104px;min-width:104px;padding-left:0}
+.gbrule.wide th,.gbrule.wide td{padding-left:7px;padding-right:7px}}
+.gbrule.gbat{border-color:var(--ball)}
+.gbrule .rh{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin-bottom:8px}
+.gbrule .rh h4{flex:1 1 auto;margin:0}
+.gbrule .rh button{background:none;border:0;padding:3px 0;cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--slate);white-space:nowrap}
+.gbrule .rh button:hover{color:var(--ball)}
+.gbrule p{margin:0 0 9px;line-height:1.5}
+.gbrule ul,.gbrule ol{margin:0;padding-left:20px}
+.gbrule ol{padding-left:24px}
+.gbrule ol li::marker{color:var(--ball);font-family:"IBM Plex Mono",monospace;font-size:12px}
+.gbrule li{margin:0 0 7px;line-height:1.5}
+.gbrule .tablescroll{margin:10px 0 8px}
+.gbrule thead th{position:static;background:transparent}
+.gbwords{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:7px 16px;margin:0;line-height:1.45}
+.gbwords dt{font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--ball)}
+.gbwords dd{margin:0}
 .gbhist{list-style:none;margin:0;padding:0;border-left:2px solid var(--rule-strong)}
 .gbhist li{display:grid;grid-template-columns:150px 1fr;gap:4px 18px;padding:10px 0 10px 16px;border-bottom:1px solid var(--rule)}
 .gbhist p{margin:2px 0 0}
 .gbwhen{font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--slate);padding-top:2px}
 .gbtopic{font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ball)}
-@media (max-width:600px){ .gbhist li{grid-template-columns:1fr} }`;
+.gbmiss{display:grid;grid-template-columns:minmax(0,220px) 64px minmax(0,1fr);gap:4px 16px;padding:7px 0;border-bottom:1px solid var(--rule);line-height:1.4}
+.gbmiss .mono{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--slate);padding-top:1px}
+.gbmiss .linkish{text-align:left}
+.gbfold summary{cursor:pointer;padding:8px 0;width:max-content;max-width:100%}
+.gbfold summary:hover{color:var(--ball)}
+.gbnow{margin:0 0 4px}
+.stnow{display:inline-block;margin-left:7px;font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--ball)}
+.strow{display:grid;grid-template-columns:200px minmax(0,1fr) 104px 230px;gap:4px 18px;align-items:center;padding:7px 0;border-bottom:1px solid var(--rule)}
+.strow.sthead{padding:0 0 4px}
+.staxis{position:relative;height:14px}
+.staxis span{position:absolute;font-family:"IBM Plex Mono",monospace;font-size:10px;color:var(--slate)}
+.sttrack{position:relative;height:9px;background:var(--rule);border-radius:4px}
+.sttrack span{position:absolute;top:0;bottom:0;min-width:4px;background:var(--slate);border-radius:4px;box-sizing:border-box}
+.sttrack span.now{background:var(--ball)}
+.sttrack span.soon{background:transparent;border:1px dashed var(--ball)}
+.stlen{font-family:"IBM Plex Mono",monospace;font-size:12px;white-space:nowrap}
+.stwhen{font-size:12.5px;color:var(--slate);line-height:1.4}
+@media (max-width:760px){
+  .gbhist li{grid-template-columns:1fr}
+  .strow{grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;padding:9px 0}
+  .strow .sttrack,.strow .staxis{grid-column:1/-1;grid-row:2} .strow .stwhen{grid-column:1/-1;grid-row:3}
+  .sthead .staxis{grid-row:1} .sthead span:empty{display:none}
+  .gbmiss{grid-template-columns:minmax(0,1fr) auto} .gbmiss .dim{grid-column:1/-1}
+}`;
   document.head.appendChild(st);
 }
 
 /* ==================================================================
    RECORDS
-   The arguments people actually have in the threads. Three pages:
-   singles, doubles (each player, and each team) and the two together.
+   The arguments people actually have in the threads. Four pages:
+   singles, doubles players, doubles teams, and singles and doubles
+   together, each shown a section at a time.
    Every figure comes from one pass over the matches in playing order,
-   and the result is kept until the data changes.
+   and the result is kept until the data changes. The pass stops where the
+   newest season begins to note how the tables stood, which is what the
+   "new this season" marks and the Highlights compare with.
    ================================================================== */
-const REC_UI = {tab:"Singles", level:"all", open:new Set()};
+/* at: the section or table on show, "" for the Highlights */
+const REC_UI = {tab:"Singles", level:"atp", at:"", focus:false, open:new Set()};
 let REC_CACHE = null;
-function invalidateRecords(){ REC_CACHE=null; }
+function invalidateRecords(){ REC_CACHE=null; H2H_IX=null; M_IX=null; S_IX=null; CAL_MEMO=null; RK_IX={}; GAME_CACHE=null; }
 
 const REC_SLAMS = {"Australian Open":"ao", "Roland Garros":"rg", "Wimbledon":"wim", "U.S. Open":"uso"};
 const REC_MASTERS = new Set(["Indian Wells","Miami","Monte Carlo","Rome","Madrid","Hamburg",
@@ -7717,11 +10061,20 @@ function recMastersName(event, season){
 const recPct  = (w,l) => (w+l) ? Math.round(w/(w+l)*100)+"%" : "";
 const recSpan = (a,b) => (!a && !b) ? "" : (a===b || !b) ? String(a) : `${a}–${b}`;
 const recEv   = m => m ? `${m.event} ${m.season}` : "";
-const recName = (a,b) => String(a.name).toLowerCase().localeCompare(String(b.name).toLowerCase());
+const REC_ORDER = new Intl.Collator();
+const recName = (a,b) => REC_ORDER.compare(String(a.name).toLowerCase(), String(b.name).toLowerCase());
+/* The first n rows, level ones by name. Names are only compared among the rows
+   that can still make the cut. */
+function recTop(rows, cmp, n){
+  n=n||25;
+  let s=rows.slice().sort(cmp);
+  if(s.length>n){ const edge=s[n-1]; s=s.filter((r,i)=>i<n || cmp(r,edge)===0); }
+  return s.sort((a,b)=>cmp(a,b) || recName(a,b)).slice(0,n);
+}
 
 /* Everything the three pages share: which seasons are loaded, what each
    tournament is, and the matches of each discipline in playing order. */
-/* level "all" counts every match; "atp" only tour-level events (everything
+/* Level "all" counts every match; "atp" only tour-level events (everything
    the calendar doesn't mark as a Challenger, team events left out, as on the
    Players tab); "ch" only Challenger events — whatever the calendar marks as
    one, so Futures, ITF and the Challenger and NextGen Finals too. */
@@ -7812,7 +10165,8 @@ function recContext(level){
     : true;
   const order=disc=>orders[disc] || (orders[disc]=inOrder(MATCHES.filter(m=>m.disc===disc && !m.isBye && inLevel(m))));
   const sorted=[...yrs].sort((a,b)=>a-b);
-  return {yrs, years:sorted, maxYr:sorted.length?sorted[sorted.length-1]:null, gap, flagsOf, tierOf, tourLevel, rankOf, order, level:level||"all"};
+  return {yrs, years:sorted, maxYr:sorted.length?sorted[sorted.length-1]:null, gap, flagsOf, tierOf, tourLevel, rankOf, order,
+    whole:msAllLoaded(), level:level||"all"};
 }
 
 /* One pass over a discipline. "solo" counts singles players, "team" doubles
@@ -7836,16 +10190,29 @@ function recBuild(ctx, disc, mode){
     }
     return u;
   };
+  const out=()=>({units:[...U.values()], byKey:U, pairs:[...P.values()], upsets, rankedTitles, mode, disc});
+  const then={}; let at=null;
 
   for(const m of ctx.order(disc)){
     const yr=parseInt(m.season,10);
-    const main=m.stage==="Main", team=isTeamEvent(m.event);
-    const eid=m.event+"|"+m.season;
+    if(yr!==at && ctx.whole){                         // a new season: note how things stood
+      at=yr;
+      if(yr===ctx.maxYr-1) then.s1=recCounts(U);
+      if(yr===ctx.maxYr){
+        then.s0=recCounts(U);
+        then.was=recPlaces(Object.values(recTables(out(), ctx)));
+        if(mode!=="team"){ then.lite=new Map(); U.forEach((u,k)=>then.lite.set(k, {name:u.name, titles:u.titles, w:u.w, gs:u.gs, yef:u.yef, ms:u.ms,
+          events:new Set(u.events), titleIds:new Set(u.titleIds), seasons:new Map([...u.seasons].map(([y,s])=>[y,{titles:s.titles}]))})); }
+      }
+    }
+    const team=isTeamEvent(m.event), eid=m.event+"|"+m.season;
+    /* the round robins at the year-end Finals and the team events are filed as
+       qualifying, but they are main-draw matches, as on the Players tab */
+    const main=m.stage==="Main" || team || ctx.flagsOf(eid).rr;
     const tf=main && titleFinal(m);
     const tier=tf ? ctx.tierOf(m) : "";
     const surf=tf ? surfaceOf(m) : "";
     const slam=REC_SLAMS[m.event];
-    const rr=team || ctx.flagsOf(eid).rr;
     const ws=sides(m.winner), ls=sides(m.loser);
 
     const touch=(pair, won, mates)=>{
@@ -7861,7 +10228,7 @@ function recBuild(ctx, disc, mode){
       if(main){
         if(won){ u.w++; s.w++; } else { u.l++; s.l++; }
         if(slam){ won ? u.gsW++ : u.gsL++; }
-      } else if(!rr){
+      } else {
         won ? u.qw++ : u.ql++;
         if(won && m.round==="QFR") u.qualified++;
       }
@@ -7957,7 +10324,7 @@ function recBuild(ctx, disc, mode){
       }
     }
   }
-  return {units:[...U.values()], byKey:U, pairs:[...P.values()], upsets, rankedTitles, mode, disc};
+  return Object.assign(out(), then);
 }
 
 /* The longest stretch of consecutive entries that pass a test. */
@@ -7981,21 +10348,21 @@ function recData(){
   if(!REC_CACHE || REC_CACHE.key!==key) REC_CACHE={key, levels:{}};
   if(REC_CACHE.levels[level]) return REC_CACHE.levels[level];
   const ctx=recContext(level);
-  const made={};
+  const made={}, pages={};
   const get=(name, disc, mode)=>made[name] || (made[name]=recBuild(ctx, disc, mode));
-  return (REC_CACHE.levels[level]={key, ctx,
+  const R={key, ctx, page:tab=>pages[tab] || (pages[tab]=recPage(R, tab)),
     solo:()=>get("solo","Singles","solo"),
     team:()=>get("team","Doubles","team"),
     member:()=>get("member","Doubles","member"),
-    rank:tour=>made["rank"+tour] || (made["rank"+tour]=tourWeeks(tour).length>1 ? recordRows(tour) : null)});
+    rank:tour=>made["rank"+tour] || (made["rank"+tour]=tourWeeks(tour).length>1 ? recordRows(tour) : null)};
+  return (REC_CACHE.levels[level]=R);
 }
 
 /* ---------------- the tables ---------------- */
 /* Every table for one set of players or teams. Rows are sorted and cut to the
    top 25; the card shows ten and opens to the rest. */
-function recTables(D, ctx, suffix){
+function recTables(D, ctx){
   const mode=D.mode, disc=D.disc, U=D.units;
-  const sfx=suffix||"";
   const who = mode==="team"
     ? {k:"name",h:"Team",render:r=>nameLinks(r.name,"Doubles"),csv:r=>r.name}
     : {k:"name",h:"Player",render:r=>nameLinks(r.name,disc),csv:r=>r.name};
@@ -8004,13 +10371,12 @@ function recTables(D, ctx, suffix){
   const evCol={k:"event",h:"Tournament",render:r=>{
     const b=document.createElement("button"); b.className="linkish"; b.textContent=r.event;
     b.addEventListener("click",()=>showEvent(r.event, r.evSeason||"")); return b;}, csv:r=>r.event};
-  const top=(rows, cmp, n)=>rows.slice().sort((a,b)=>cmp(a,b) || recName(a,b)).slice(0, n||25);
-  const T={};
+  const top=recTop, T={};
   const noun = mode==="team" ? "team" : "player";
 
   /* ---- titles ---- */
   const champs=U.filter(u=>u.titles>0);
-  T.titles={title:"Most titles"+sfx, by:["titles"],
+  T.titles={title:"Most titles", by:["titles"],
     cols:[who, num("titles","Titles"), num("lost","Runner-up")]
       .concat(mode==="member" ? [num("mates","Won with")] : [])
       .concat([mono("first","First"), {k:"latest",h:"Latest"}]),
@@ -8019,24 +10385,24 @@ function recTables(D, ctx, suffix){
       mates:[...u.partners.values()].filter(p=>p.titles>0).length,
       first:u.firstTitle.season, latest:recEv(u.lastTitle)})), (a,b)=>b.titles-a.titles || a.lost-b.lost)};
 
-  T.big={title:"Biggest titles"+sfx, by:["total","gs"],
+  T.big={title:"Most big titles", by:["total","gs"],
     hint:"Grand Slams, the year-end Finals and the Masters events.",
     cols:[who, num("total","Total"), num("gs","Grand Slams"), num("yef","Finals"), num("ms","Masters")],
     rows:top(U.filter(u=>u.gs+u.yef+u.ms>0).map(u=>({name:u.name, total:u.gs+u.yef+u.ms, gs:u.gs, yef:u.yef, ms:u.ms})),
       (a,b)=>b.total-a.total || b.gs-a.gs || b.yef-a.yef)};
 
-  T.slams={title:"Grand Slam titles"+sfx, by:["gs"],
+  T.slams={title:"Grand Slam titles", by:["gs"],
     cols:[who, num("gs","Titles"), num("ao","Australian Open"), num("rg","Roland Garros"),
       num("wim","Wimbledon"), num("uso","U.S. Open")],
     rows:top(U.filter(u=>u.gs>0).map(u=>({name:u.name, gs:u.gs, ao:u.ao, rg:u.rg, wim:u.wim, uso:u.uso})),
       (a,b)=>b.gs-a.gs)};
 
-  T.finals={title:"Most finals"+sfx, by:["finals"],
+  T.finals={title:"Most finals", by:["finals"],
     cols:[who, num("finals","Finals"), num("titles","Won"), num("lost","Lost"), num("rate","Won %")],
     rows:top(U.filter(u=>u.finals>0).map(u=>({name:u.name, finals:u.finals, titles:u.titles,
       lost:u.finals-u.titles, rate:recPct(u.titles, u.finals-u.titles)})), (a,b)=>b.finals-a.finals || b.titles-a.titles)};
 
-  T.noTitle={title:"Most finals without a title"+sfx, by:["finals"],
+  T.noTitle={title:"Most finals without a title", by:["finals"],
     cols:[who, num("finals","Finals"), mono("span","Seasons")],
     rows:top(U.filter(u=>u.finals>0 && !u.titles).map(u=>{
       const ss=[...u.seasons.values()].filter(s=>s.finals).map(s=>s.season).sort();
@@ -8046,21 +10412,20 @@ function recTables(D, ctx, suffix){
   const atOne=[];
   champs.forEach(u=>u.evTitles.forEach(et=>{ if(et.n>1) atOne.push({name:u.name, event:et.event, n:et.n,
     evSeason:et.seasons[et.seasons.length-1], when:et.seasons.join(", ")}); }));
-  T.atOne={title:"Most titles at one tournament"+sfx, by:["n"],
+  T.atOne={title:"Most titles at one tournament", by:["n"],
     cols:[who, evCol, num("n","Titles"), mono("when","Seasons")],
     rows:top(atOne, (a,b)=>b.n-a.n)};
 
-  T.different={title:"Most different tournaments won"+sfx, by:["n"],
+  T.different={title:"Most different tournaments won", by:["n"],
     cols:[who, num("n","Tournaments"), num("titles","Titles")],
     rows:top(champs.map(u=>({name:u.name, n:u.evTitles.size, titles:u.titles})), (a,b)=>b.n-a.n || b.titles-a.titles)};
 
   /* titles from qualifying, or as a lucky loser */
-  const tagNote="Qualifier and lucky-loser tags are on the site for 2007\u20132010 and 2024\u20132026 only.";
   const tagged=(key)=>top(U.filter(u=>u[key].length).map(u=>({name:u.name, n:u[key].length,
     list:u[key].slice(-3).reverse().map(recEv).join(", ")+(u[key].length>3?"\u2026":"")})), (a,b)=>b.n-a.n);
-  T.qTitles={title:"Most titles as a qualifier"+sfx, by:["n"], hint:tagNote,
+  T.qTitles={title:"Most titles as a qualifier", by:["n"], hint:"Champions with a Q beside their name in the draw. The 2006 draws rarely marked qualifiers.",
     cols:[who, num("n","Titles"), {k:"list",h:"Most recent"}], rows:tagged("qTitles")};
-  T.llTitles={title:"Titles as a lucky loser"+sfx, by:["n"], hint:tagNote,
+  T.llTitles={title:"Titles as a lucky loser", by:["n"], hint:"Champions with an LL beside their name in the draw.",
     cols:[who, num("n","Titles"), {k:"list",h:"Most recent"}], rows:tagged("llTitles")};
 
   /* five leaders on each surface, side by side */
@@ -8076,47 +10441,76 @@ function recTables(D, ctx, suffix){
     if(!SURFACES.some(s=>lead[s][i])) break;
     const r={pos:i+1}; SURFACES.forEach(s=>{ r[s]=lead[s][i]||null; }); surfRows.push(r);
   }
-  T.surface={title:"Most titles on each surface"+sfx, norank:true, fixed:true,
+  T.surface={title:"Most titles on each surface", norank:true, fixed:true,
     cols:[{k:"pos",h:"#",cls:"num rk"}].concat(SURFACES.map(cell)), rows:surfRows};
 
-  /* ---- matches ---- */
-  T.wins={title:"Most match wins"+sfx, by:["w"],
-    cols:[who, num("w","Won"), num("l","Lost"), num("rate","Win rate")],
-    rows:top(U.filter(u=>u.w>0).map(u=>({name:u.name, w:u.w, l:u.l, rate:recPct(u.w,u.l)})), (a,b)=>b.w-a.w || a.l-b.l)};
+  /* titles by country, as the site has the champion's: a pair's title counts
+     once for each country in it */
+  if(mode!=="team"){
+    const byC=new Map();
+    champs.forEach(u=>{
+      const c=canonCountry(u.name); if(!c) return;
+      if(!byC.has(c)) byC.set(c,{country:c, ids:new Set(), players:[]});
+      const e=byC.get(c); e.players.push(u); u.titleIds.forEach(x=>e.ids.add(x));
+    });
+    T.countries={title:"Titles by country", by:["titles"],
+      hint: mode==="member" ? "A pair\u2019s title counts once for each country in the pair." : "",
+      cols:[{k:"country",h:"Country",cls:"ctry"}, num("titles","Titles"), num("n","Champions"),
+        {k:"name",h:"Most titles",render:r=>{ const w=nameLinks(r.name,disc);
+          const n=document.createElement("span"); n.className="recn"; n.textContent=r.best; w.appendChild(n); return w; },
+          csv:r=>`${r.name} (${r.best})`}],
+      rows:[...byC.values()].map(e=>{ const p=e.players.slice().sort((x,y)=>y.titles-x.titles || recName(x,y))[0];
+        return {country:e.country, titles:e.ids.size, n:e.players.length, name:p.name, best:p.titles}; })
+        .sort((x,y)=>y.titles-x.titles || x.country.localeCompare(y.country)).slice(0,25)};
+  }
 
-  /* For a pair the question is how often they have played together, so every
-     match counts, qualifying included; for a player it is the main draw. */
-  const all = mode==="team";
-  T.played={title: all ? "Most matches together" : "Most matches played"+sfx, by:["n"],
-    hint: all ? "Every match as a pair, qualifying included." : "",
-    cols:[who, num("n","Played"), num("w","Won"), num("l","Lost"), num("rate","Win rate")]
-      .concat(all ? [mono("span","Seasons")] : []),
-    rows:top(U.map(u=>{
-      const ss=[...u.seasons.keys()].sort(), w=all?u.aw:u.w, l=all?u.al:u.l;
-      return {name:u.name, n:w+l, w, l, rate:recPct(w,l), span:recSpan(ss[0], ss[ss.length-1])}; }).filter(r=>r.n>0),
-      (a,b)=>b.n-a.n || b.w-a.w)};
+  /* ---- partners ---- */
+  if(mode==="member"){
+    const mate=(k,h)=>({k,h,render:r=>{ if(!r[k]) return "\u2014";
+      const w=nameLinks(r[k],"Doubles");
+      const n=document.createElement("span"); n.className="recn"; n.textContent=r[k+"N"]; w.appendChild(n); return w; },
+      csv:r=>r[k] ? `${r[k]} (${r[k+"N"]})` : ""});
+    const best=(ps,k)=>ps.reduce((b,p)=>!b || p[k]>b[k] || (p[k]===b[k] && recName(p,b)<0) ? p : b, null);
+    T.partners={title:"Most partners", by:["partners"],
+      hint:"Different players partnered in at least one match.",
+      cols:[who, num("partners","Partners"), num("matches","Matches"), mate("often","Most often with")],
+      rows:top(U.filter(u=>u.partners.size>1).map(u=>({u, name:u.name, partners:u.partners.size, matches:u.aw+u.al})),
+        (a,b)=>b.partners-a.partners || b.matches-a.matches)
+        .map(({u,...r})=>{ const p=best([...u.partners.values()],"n"); return {...r, often:p.name, oftenN:p.n}; })};
+    T.wonWith={title:"Most titles with different partners", by:["wonWith"],
+      hint:"How many different partners a player has won a title with.",
+      cols:[who, num("wonWith","Partners won with"), num("titles","Titles"), mate("best","Most titles with")],
+      rows:top(champs.map(u=>({u, name:u.name, wonWith:[...u.partners.values()].filter(p=>p.titles>0).length, titles:u.titles})).filter(r=>r.wonWith>1),
+        (a,b)=>b.wonWith-a.wonWith || b.titles-a.titles)
+        .map(({u,...r})=>{ const p=best([...u.partners.values()],"titles"); return {...r, best:p.name, bestN:p.titles}; })};
+  }
+
+  /* ---- matches ---- */
+  T.wins={title:"Most match wins", by:["w"],
+    cols:[who, num("w","Won"), num("l","Lost"), num("n","Played"), num("rate","Win rate")],
+    rows:top(U.filter(u=>u.w>0).map(u=>({name:u.name, w:u.w, l:u.l, n:u.w+u.l, rate:recPct(u.w,u.l)})), (a,b)=>b.w-a.w || a.l-b.l)};
 
   const minRate = mode==="team" ? 40 : 100;
-  T.rate={title:"Best win rate"+sfx, by:["rate"], hint:`At least ${minRate} main-draw matches.`,
+  T.rate={title:"Best win rate", by:["rate"], hint:`At least ${minRate} main-draw matches.`,
     cols:[who, num("rate","Win rate"), num("w","Won"), num("l","Lost")],
     rows:top(U.filter(u=>u.w+u.l>=minRate).map(u=>({name:u.name, p:u.w/(u.w+u.l), rate:recPct(u.w,u.l), w:u.w, l:u.l})),
       (a,b)=>b.p-a.p || b.w-a.w)};
 
-  T.events={title: mode==="team" ? "Longest partnerships" : "Most tournaments played"+sfx,
+  T.events={title: mode==="team" ? "Longest partnerships" : "Most tournaments played",
     by: mode==="team" ? ["seasons"] : ["n"],
-    hint: mode==="team" ? "Seasons in which the pair played at least one match together." : "Qualifying counts as playing the tournament.",
+    hint: mode==="team" ? "Seasons in which the pair played at least one match together. Qualifying counts." : "Qualifying counts as playing the tournament.",
     cols: mode==="team"
-      ? [who, num("seasons","Seasons"), mono("span","From–to"), num("n","Tournaments")]
+      ? [who, num("seasons","Seasons"), mono("span","From–to"), num("n","Tournaments"), num("played","Matches")]
       : [who, num("n","Tournaments"), num("seasons","Seasons"), mono("span","From–to")],
     rows:top(U.map(u=>{ const ss=[...u.seasons.keys()].sort();
-      return {name:u.name, n:u.events.size, seasons:ss.length, span:recSpan(ss[0], ss[ss.length-1])}; }),
+      return {name:u.name, n:u.events.size, played:u.aw+u.al, seasons:ss.length, span:recSpan(ss[0], ss[ss.length-1])}; }),
       mode==="team" ? (a,b)=>b.seasons-a.seasons || b.n-a.n : (a,b)=>b.n-a.n || b.seasons-a.seasons)};
 
-  T.slamWins={title:"Most Grand Slam match wins"+sfx, by:["w"],
+  T.slamWins={title:"Most Grand Slam match wins", by:["w"],
     cols:[who, num("w","Won"), num("l","Lost"), num("gs","Titles")],
     rows:top(U.filter(u=>u.gsW>0).map(u=>({name:u.name, w:u.gsW, l:u.gsL, gs:u.gs})), (a,b)=>b.w-a.w || a.l-b.l)};
 
-  T.qualified={title:"Most times qualified"+sfx, by:["q"],
+  T.qualified={title:"Most times qualified", by:["q"],
     hint:"Came through qualifying into the main draw.",
     cols:[who, num("q","Qualified"), num("qw","Q won"), num("ql","Q lost")],
     rows:top(U.filter(u=>u.qualified>0).map(u=>({name:u.name, q:u.qualified, qw:u.qw, ql:u.ql})),
@@ -8126,18 +10520,18 @@ function recTables(D, ctx, suffix){
   const seasons=[];
   U.forEach(u=>u.seasons.forEach(s=>seasons.push({name:u.name, season:s.season, w:s.w, l:s.l,
     titles:s.titles, lost:s.finals-s.titles, finals:s.finals, rate:recPct(s.w,s.l), p:(s.w+s.l)?s.w/(s.w+s.l):0})));
-  T.seasonTitles={title:"Most titles in a season"+sfx, by:["titles"],
+  T.seasonTitles={title:"Most titles in a season", by:["titles"],
     cols:[who, mono("season","Season"), num("titles","Titles"), num("lost","Runner-up"), num("w","Won"), num("l","Lost")],
     rows:top(seasons.filter(s=>s.titles>0), (a,b)=>b.titles-a.titles || a.lost-b.lost || b.w-a.w)};
-  T.seasonWins={title:"Most wins in a season"+sfx, by:["w"],
+  T.seasonWins={title:"Most wins in a season", by:["w"],
     cols:[who, mono("season","Season"), num("w","Won"), num("l","Lost"), num("rate","Win rate"), num("titles","Titles")],
     rows:top(seasons.filter(s=>s.w>0), (a,b)=>b.w-a.w || a.l-b.l)};
   const minSeason = mode==="team" ? 20 : 40;
-  T.seasonRate={title:"Best win rate in a season"+sfx, by:["rate"], hint:`At least ${minSeason} main-draw matches in the season.`,
+  T.seasonRate={title:"Best win rate in a season", by:["rate"], hint:`At least ${minSeason} main-draw matches in the season.`,
     cols:[who, mono("season","Season"), num("rate","Win rate"), num("w","Won"), num("l","Lost")],
     rows:top(seasons.filter(s=>s.w+s.l>=minSeason), (a,b)=>b.p-a.p || b.w-a.w)};
 
-  T.titleSeasons={title:"Most seasons with a title"+sfx, by:["n"],
+  T.titleSeasons={title:"Most seasons with a title", by:["n"],
     hint:"In a row: the longest run of back-to-back seasons with at least one title.",
     cols:[who, num("n","Seasons"), num("row","In a row"), mono("span","From–to")],
     rows:top(champs.map(u=>{
@@ -8149,14 +10543,14 @@ function recTables(D, ctx, suffix){
 
   /* ---- streaks ---- */
   const runSpan=(f,t)=>recEv(f)===recEv(t) ? recEv(f) : `${recEv(f)} — ${recEv(t)}`;
-  T.runs={title:"Longest winning runs"+sfx, by:["n"],
+  T.runs={title:"Longest winning runs", by:["n"],
     hint:"Matches won in a row, qualifying included. A run still going is marked.",
     cols:[who, num("n","Wins"), {k:"span",h:"From — to"}],
     rows:top(U.filter(u=>u.best && u.best.n>1).map(u=>({name:u.name, n:u.best.n,
       span:runSpan(u.best.from, u.best.to)
         + (u.best.to===u.lastM && u.lastYr===ctx.maxYr ? " · still going" : "")})), (a,b)=>b.n-a.n)};
 
-  T.losing={title:"Longest losing runs"+sfx, by:["n"],
+  T.losing={title:"Longest losing runs", by:["n"],
     hint:"Matches lost in a row, qualifying included. A run still going is marked.",
     cols:[who, num("n","Losses"), {k:"span",h:"From \u2014 to"}],
     rows:top(U.filter(u=>u.worst && u.worst.n>4).map(u=>({name:u.name, n:u.worst.n,
@@ -8165,24 +10559,31 @@ function recTables(D, ctx, suffix){
 
   const seq=(test)=>U.map(u=>{ const b=recRun(ctx, u.entries, test);
     return b && b.n>2 ? {name:u.name, n:b.n, span:runSpan(b.from, b.to)} : null; }).filter(Boolean);
-  T.consTitles={title:"Most titles in a row"+sfx, by:["n"],
+  T.consTitles={title:"Most titles in a row", by:["n"],
     hint:`Consecutive tournaments the ${noun} entered and won.`,
     cols:[who, num("n","Titles"), {k:"span",h:"From — to"}],
     rows:top(seq(e=>e.title), (a,b)=>b.n-a.n)};
-  T.consFinals={title:"Most finals in a row"+sfx, by:["n"],
+  T.consFinals={title:"Most finals in a row", by:["n"],
     hint:`Consecutive tournaments in which the ${noun} reached the final.`,
     cols:[who, num("n","Finals"), {k:"span",h:"From — to"}],
     rows:top(seq(e=>e.final), (a,b)=>b.n-a.n)};
-  T.finalsRun={title:"Most finals won in a row"+sfx, by:["n"],
+  T.finalsRun={title:"Most finals won in a row", by:["n"],
     hint:"Counting finals only, however many tournaments came between them.",
     cols:[who, num("n","Finals won"), {k:"span",h:"From — to"}],
-    rows:top(U.map(u=>{ const b=recRun(ctx, u.entries.filter(e=>e.final), e=>e.title);
+    rows:top(U.filter(u=>u.titles>2).map(u=>{ const b=recRun(ctx, u.entries.filter(e=>e.final), e=>e.title);
       return b && b.n>2 ? {name:u.name, n:b.n, span:runSpan(b.from, b.to)} : null; }).filter(Boolean), (a,b)=>b.n-a.n)};
+
+  /* a table of one or two is a sentence */
+  const few=T.consTitles.rows;
+  if(few.length<3){
+    if(few.length) T.consFinals.hint+=" Titles in a row: "+few.map(r=>`${r.name}, ${r.n} (${r.span})`).join("; ")+".";
+    delete T.consTitles;
+  }
 
   const evRuns=[];
   U.forEach(u=>u.evRun.forEach((er,event)=>{ if(er.best>=8) evRuns.push({name:u.name, event, evSeason:er.bTo,
     n:er.best, span:recSpan(er.bFrom, er.bTo)}); }));
-  T.evRuns={title:"Longest winning runs at one tournament"+sfx, by:["n"],
+  T.evRuns={title:"Longest winning runs at one tournament", by:["n"],
     hint:"Main-draw matches won in a row at the same tournament, across seasons.",
     cols:[who, evCol, num("n","Wins"), mono("span","Seasons")],
     rows:top(evRuns, (a,b)=>b.n-a.n)};
@@ -8205,7 +10606,8 @@ function recTables(D, ctx, suffix){
       hint:"The lowest-ranked players to beat a top-10 player in a main draw.",
       cols:[who, num("wr","Rank"), other("beat","Beat"), num("lr","Their rank"), evCol, mono("season","Season"), rnd],
       rows:D.upsets.slice().sort((a,b)=>b.wr-a.wr || a.lr-b.lr || recName({name:a.w},{name:b.w})).slice(0,25)
-        .map(x=>({name:x.w, wr:x.wr, beat:x.l, lr:x.lr, event:x.m.event, evSeason:x.m.season, season:x.m.season, round:x.m.round}))};
+        .map(x=>({name:x.w, wr:x.wr, beat:x.l, lr:x.lr, event:x.m.event, evSeason:x.m.season, season:x.m.season,
+          round:roundOf(x.m)}))};
     T.lowBig={title:"Lowest-ranked champions at the biggest events", by:["wr"],
       hint:"Grand Slams, the year-end Finals and the Masters events.",
       cols:[who, num("wr","Rank"), evCol, mono("season","Season")],
@@ -8232,8 +10634,7 @@ function recTables(D, ctx, suffix){
     const h2h={k:"rec",h:"Head to head",cls:"mono",render:r=>{
       const b=document.createElement("button"); b.className="linkish"; b.textContent=r.rec;
       b.title="Open the head to head";
-      b.addEventListener("click",()=>{ H2H_UI.a=r.a; H2H_UI.b=r.b; H2H_UI.disc=disc; H2H_UI.sub="pair";
-        renderH2H(); openView("h2h"); setHash(`h2h/${enc(r.a)}/${enc(r.b)}`); });
+      b.addEventListener("click",()=>openH2H(r.a, r.b, disc));
       return b; }, csv:r=>r.rec};
     /* the one in front is named first */
     const row=p=>{ const lead=p.aw>=p.bw;
@@ -8242,6 +10643,7 @@ function recTables(D, ctx, suffix){
         rec:`${Math.max(p.aw,p.bw)}–${Math.min(p.aw,p.bw)}`, finals:p.finals, span:recSpan(p.first,p.last)}; };
     T.rivals={title: mode==="team" ? "Most-played team rivalries" : "Most-played rivalries", by:["n"],
       hint:"Every meeting, qualifying included. The one in front is named first; the score opens the head to head.",
+      picHint:"Every meeting, qualifying included. The one in front is named first.",
       cols:[vs, num("n","Meetings"), h2h, num("finals","In finals"), mono("span","Seasons")],
       rows:top(D.pairs.filter(p=>p.n>1).map(row), (a,b)=>b.n-a.n || b.finals-a.finals)};
     T.oneSided={title:"Most wins without losing to one opponent", by:["hi"], hl:["rec"],
@@ -8256,39 +10658,106 @@ function recCss(){
   if($("recCss")) return;
   const st=document.createElement("style"); st.id="recCss";
   st.textContent=`
-.recjump{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 4px;font-family:"IBM Plex Mono",monospace;
-  font-size:10px;letter-spacing:.1em;text-transform:uppercase}
-.recjump span{color:var(--slate)}
-.recjump button{background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit;
-  color:var(--line);cursor:pointer;border-bottom:1px solid rgba(221,240,75,.35)}
-.recjump button:hover{color:var(--ball);border-bottom-color:var(--ball)}
-h3.sec.recsec{margin:34px 0 14px;padding-top:14px;border-top:2px solid var(--rule-strong);scroll-margin-top:10px}
-.recgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:26px 34px;align-items:start}
-.reccard{min-width:0}
+.rectop{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:10px 24px;margin:0 0 12px}
+.rectop .subnav,.rectop .field{margin:0}
+.recbar{position:sticky;top:0;z-index:5;display:flex;gap:24px;margin:16px 0 14px;background:var(--court);
+  border-bottom:1px solid var(--rule-strong);overflow-x:auto;scrollbar-width:none}
+.recbar::-webkit-scrollbar{display:none}
+.recbar button{flex:none;background:none;border:0;border-bottom:2px solid transparent;padding:12px 0 10px;
+  font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--slate);
+  white-space:nowrap;cursor:pointer}
+.recbar button:hover{color:var(--line)}
+.recbar button[aria-pressed=true]{color:var(--ball);border-bottom-color:var(--ball)}
+.reckey{display:flex;flex-wrap:wrap;gap:3px 20px;margin:0 0 18px;font-size:12px;color:var(--slate)}
+.recgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,480px),1fr));gap:30px 34px;align-items:start}
+.reccard{min-width:0;scroll-margin-top:60px}
 .reccard .rh{display:flex;align-items:baseline;gap:12px;padding-bottom:5px;border-bottom:1px solid var(--rule-strong)}
+.reccard.recat .rh{border-bottom-color:var(--ball)}
 .reccard h4{flex:1;margin:0;font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:17px;
   text-transform:uppercase;letter-spacing:.03em}
 .reccard .rh button{background:none;border:0;padding:0;cursor:pointer;font-family:"IBM Plex Mono",monospace;
   font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--slate);white-space:nowrap}
 .reccard .rh button:hover{color:var(--ball)}
+@media(max-width:600px){
+  .recbar{gap:16px}
+  .reccard .rh{flex-wrap:wrap;gap:4px 18px} .reccard .rh h4{flex:1 1 100%} .reccard .rh button{padding:5px 0}
+  .reccard.cur td,.reccard.cur th{padding-left:0;padding-right:12px}
+  .reccard.cur td:last-child{padding-right:0}
+  .reccard.cur td{vertical-align:top;line-height:1.35;white-space:normal}
+  .reccard.cur th{white-space:normal;vertical-align:bottom}
+  .reccard.cur .wide{display:none}
+  .reccard.cur .linkish{border-bottom:0;text-decoration:underline;text-decoration-color:rgba(221,240,75,.4);text-underline-offset:4px}
+}
 .reccard .rnote{font-size:12px;color:var(--slate);margin:6px 0 0}
 .reccard table{font-size:13px}
 .reccard thead th{position:static;padding:8px 8px 6px;background:transparent}
 .reccard tbody td{padding:6px 8px}
-.reccard td.rk,.reccard th:first-child{width:30px}
+.reccard td.rk,.reccard th.rkh{width:30px}
 .reccard td.rk{color:var(--slate);text-align:right}
 .reccard tr.rec1 td.rv,.reccard tr.rec1 td.rv .linkish{color:var(--ball);font-weight:600}
 .reccard tr.rec1 td.rk{color:var(--ball)}
 .recn{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--slate);margin-left:7px}
+.recmark{display:inline-block;margin-left:7px;font-family:"IBM Plex Mono",monospace;font-size:10px;color:var(--ball2);white-space:nowrap}
+.recnow{width:6px;height:6px;border-radius:50%;background:var(--ball);vertical-align:2px}
+.reckey .recmark{margin:0 6px 0 0}
+.recstats .k button{background:none;border:0;padding:0;font:inherit;letter-spacing:inherit;text-transform:inherit;color:inherit;
+  text-align:left;cursor:pointer;text-decoration:underline;text-decoration-color:rgba(221,240,75,.4);text-underline-offset:4px}
+.recstats .k button:hover{color:var(--ball)}
 `;
   document.head.appendChild(st);
 }
 
-/* A card: the title, a top ten that opens to twenty-five, and a CSV. Rows
-   level on the figure being ranked share a place. */
-function recCard(grid, spec, file){
-  if(!spec || !spec.rows.length) return;
-  const card=document.createElement("div"); card.className="reccard";
+/* the pages, how each is named in a title, and the kinds of event */
+const REC_TABS = [["Singles","Singles","singles"],["Doubles","Doubles players","doubles players"],
+  ["Teams","Doubles teams","doubles teams"],["Both","Singles & doubles","singles & doubles"]];
+const REC_LEVELS = [["atp","ATP events"],["ch","Challengers"],["all","All events"]];
+const recPart = () => `${REC_TABS.find(t=>t[0]===REC_UI.tab)[2]}, ${{atp:"ATP events",ch:"Challengers",all:"all events"}[REC_UI.level]}`;
+const recWide = s => String(s).replace(/(\S)\/(\S)/g,"$1 / $2");           // a pair's name with room to wrap
+const recSlug = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+/* the address of the page as it stands, or of one section or table on it */
+const recHash = at => { const x=at===undefined ? REC_UI.at : at;
+  return !x && REC_UI.tab==="Singles" && REC_UI.level==="atp" ? "records" : `records/${REC_UI.tab}/${REC_UI.level}${x?"/"+x:""}`; };
+
+/* Rows level on the figure being ranked share a place. */
+function recRanks(spec){
+  const by=spec.by||[]; let rank=0;
+  return spec.rows.map((r,i)=>{ const p=spec.rows[i-1]; if(!p || by.some(k=>p[k]!==r[k])) rank=i+1; return rank; });
+}
+/* what makes a row the same row a season later */
+const recRowKey = r => r.country!==undefined ? r.country
+  : [r.b!==undefined ? [r.a,r.b].sort().join("~") : r.name, r.event||"", r.season||"", r.round||""].join("|");
+const recHolder = r => r.country!==undefined ? r.country : r.b!==undefined ? `${r.a} v ${r.b}` : r.name;
+/* the places in a set of tables, and who led each: how they stood when the
+   newest season began */
+function recPlaces(specs){
+  const out=new Map();
+  specs.forEach(s=>{
+    if(!s || s.norank || !s.rows.length) return;
+    const rk=recRanks(s), at=new Map(), lead=[];
+    s.rows.forEach((r,i)=>{ const k=recRowKey(r); if(!at.has(k)) at.set(k,rk[i]); if(rk[i]===1) lead.push(recHolder(r)); });
+    out.set(recSlug(s.title), {at, v:s.rows[0][s.by[0]], lead, full:s.rows.length>=25});
+  });
+  return out;
+}
+
+/* Who is still about: on the newest ranking list, or for a pair, a match
+   together in the past year at any level. */
+function recNow(tab){
+  if(tab==="Teams"){
+    const since=yearAgo(), s=new Set(), from=+since.slice(0,4)-1;
+    MATCHES.forEach(m=>{ if(m.disc==="Doubles" && !m.isBye && parseInt(m.season,10)>=from && whenOf(m.event,m.season)>=since)
+      s.add(teamKeyOf(m.winner)).add(teamKeyOf(m.loser)); });
+    return s;
+  }
+  return new Set((tab==="Both"?["Singles","Doubles"]:[tab]).flatMap(t=>((latestWeek(t)||{}).list||[]).map(r=>keyOf(r.name))));
+}
+
+/* A card: the title, a top ten that opens to twenty-five, and ways to pass it
+   on. The marks beside a name are left out of the CSV, the post and the picture. */
+function recCard(grid, spec, page){
+  const id=recSlug(spec.title), card=document.createElement("div"); card.className="reccard"; card.dataset.id=id;
+  if(REC_UI.at===id) card.classList.add("recat");
+  if(spec.current) card.classList.add("cur");
   const head=document.createElement("div"); head.className="rh";
   const h=document.createElement("h4"); h.textContent=spec.title; head.appendChild(h);
   card.appendChild(head);
@@ -8296,47 +10765,103 @@ function recCard(grid, spec, file){
 
   let rows=spec.rows, cols=spec.cols;
   if(!spec.norank){
-    const by=spec.by||[];
-    let rank=0;
-    rows=rows.map((r,i)=>{
-      const prev=spec.rows[i-1];
-      if(!prev || by.some(k=>prev[k]!==r[k])) rank=i+1;
-      return {...r, _rk:rank};
-    });
+    const rk=recRanks(spec), hl=spec.hl||spec.by||[];
+    rows=rows.map((r,i)=>({...r, _rk:rk[i]}));
     /* only the figure being ranked is picked out on the leader's row */
-    const hl=spec.hl||by;
     cols=[{k:"_rk",h:"#",cls:"num rk"}].concat(cols.map(c=>hl.includes(c.k) ? {...c, cls:(c.cls?c.cls+" ":"")+"rv"} : c));
   }
-  const id=REC_UI.tab+"|"+REC_UI.level+"|"+spec.title;
-  const body=document.createElement("div");
-  const draw=()=>{
-    body.innerHTML="";
-    const open=spec.fixed || REC_UI.open.has(id);
-    const shown=open ? rows : rows.slice(0,10);
-    const t=tableOf(cols, shown);
-    if(!spec.norank) [...t.querySelectorAll("tbody tr")].forEach((tr,i)=>{ if(shown[i]._rk===1) tr.classList.add("rec1"); });
-    body.appendChild(t);
+  const key=recHash(id), was=page.was && page.was.get(id), nameAt=cols.findIndex(c=>c.k==="name" || c.k==="a" || c.k==="country");
+  const mark=(cls,text,tip)=>{ const s=document.createElement("span"); s.className="recmark "+cls; s.textContent=text; s.title=tip;
+    if(!text){ s.setAttribute("role","img"); s.setAttribute("aria-label",tip); } return s; };
+  const marks=(tr,r)=>{
+    const td=tr.children[nameAt]; if(!td || !page.now || spec.current) return;
+    if(r.name && r.b===undefined && r.country===undefined && page.now.has(page.keyOf(r.name))) td.appendChild(mark("recnow","",page.nowSays));
+    const p=was && was.at.get(recRowKey(r));
+    if(p ? p>r._rk : was || r.season===page.season)
+      td.appendChild(p ? mark("recup","\u25b2"+(p-r._rk),`Up ${p-r._rk} place${p-r._rk===1?"":"s"} in ${page.season}`) : mark("recnew","new",`New to this table in ${page.season}`));
   };
+  const body=document.createElement("div");
+  const count=()=>spec.fixed || REC_UI.open.has(key) ? rows.length : Math.min(10, rows.length);
+  const draw=()=>{
+    const shown=rows.slice(0,count()), t=tableOf(cols, shown);
+    if(cols[0].h==="#") t.querySelector("th").classList.add("rkh");
+    [...t.querySelectorAll("tbody tr")].forEach((tr,i)=>{ if(shown[i]._rk===1) tr.classList.add("rec1"); marks(tr, shown[i]); });
+    body.replaceChildren(t);
+  };
+  const btn=(text,tip,go)=>{ const b=document.createElement("button"); b.type="button"; b.textContent=text; if(tip) b.title=tip;
+    b.addEventListener("click",()=>go(b)); head.appendChild(b); return b; };
   if(!spec.fixed && rows.length>10){
-    const more=document.createElement("button");
-    const label=()=>{ more.textContent=REC_UI.open.has(id) ? "Top 10" : `Top ${rows.length}`; };
-    label();
-    more.addEventListener("click",()=>{ REC_UI.open.has(id) ? REC_UI.open.delete(id) : REC_UI.open.add(id); label(); draw(); });
-    head.appendChild(more);
+    const label=()=>REC_UI.open.has(key) ? "Top 10" : (spec.norank?"All ":"Top ")+rows.length;
+    btn(label(), "", b=>{ REC_UI.open.has(key) ? REC_UI.open.delete(key) : REC_UI.open.add(key); b.textContent=label(); draw(); });
   }
-  const csv=document.createElement("button"); csv.textContent="CSV";
-  csv.title="Download this table";
-  csv.addEventListener("click",()=>downloadCsv(cols.map(c=>c.k==="_rk"?{...c,h:"Rank"}:c), rows, file+".csv"));
-  head.appendChild(csv);
-  head.appendChild(mtfButton(()=>{
-    const n=spec.fixed || REC_UI.open.has(id) ? rows.length : Math.min(10, rows.length);
-    const which={ch:", Challengers", atp:", ATP events"}[REC_UI.level]||"";
-    return mtfTable(`${spec.title} (${REC_UI.tab==="Both"?"singles & doubles":REC_UI.tab.toLowerCase()}${which})`, cols, rows.slice(0,n),
-      siteLink("records/"+REC_UI.tab+(REC_UI.level!=="all"?"/"+REC_UI.level:"")));
-  }, "Copy for MTF", ""));
+  btn("Link","Copy a link to this table", b=>{ copyText(siteLink(key)).then(()=>{ b.textContent="Copied"; },()=>{ b.textContent="Couldn\u2019t copy"; })
+    .then(()=>setTimeout(()=>{ b.textContent="Link"; },1800)); });
+  const part=recPart(), eyebrow="Records \u00b7 "+part.charAt(0).toUpperCase()+part.slice(1);
+  head.appendChild(mtfButton(()=>{ const title=`${spec.title} (${part})`, on=rows.slice(0,count());
+    return spec.post ? [bb(title), ...on.map(spec.post), "", siteLink(key)].join("\n") : mtfTable(title, cols, on, siteLink(key)); }, "Copy for MTF", ""));
+  head.appendChild(pictureButton(()=>({title:spec.title, file:[spec.title, part],
+    make:()=>tablePicture(eyebrow, spec.title, spec.picHint||spec.hint, body.querySelector("table"))}), "Picture", "", true));
+  btn("CSV","Download this table",()=>downloadCsv(cols.map(c=>c.k==="_rk"?{...c,h:"Rank"}:c), rows, recSlug(part+" "+spec.title)+".csv"));
   draw();
   card.appendChild(body);
   grid.appendChild(card);
+}
+
+/* Pick accuracy: careers, seasons and single rounds, for singles players or
+   doubles pairs, from the matches the Events filter leaves in. */
+function recPicks(ctx, disc){
+  const picks=pickIndex(), dbl=disc==="Doubles", some=ctx.level!=="all";
+  const need=dbl ? (some?75:100) : (some?100:200), needS=dbl?30:40;
+  const U=new Map(), S=new Map(), one=[];
+  const nameOf=x=>dbl?canonTeam(x):canonName(x);
+  ctx.order(disc).forEach(m=>{
+    const p=picks.get(m); if(!p) return;
+    [[m.winner,true],[m.loser,false]].forEach(([who,won],i)=>{
+      const q=p[i]; if(!q) return; const k=idOf(who,disc);
+      let u=U.get(k); if(!u) U.set(k, u={name:nameOf(who), pk:newPicks()}); addPicks(u.pk,q,won);
+      let s=S.get(k+"|"+m.season); if(!s) S.set(k+"|"+m.season, s={name:u.name, season:m.season, pk:newPicks()}); addPicks(s.pk,q,won);
+      if(q.e>=6) one.push({name:u.name, x:q.x, avg:Math.round(q.e*10)/10, up:Math.round(100*(q.x/q.e-1)), won, both:!!(p[0]&&p[1]),
+        beat:nameOf(won?m.loser:m.winner), theirs:won?m.loserScore:m.winnerScore, event:m.event, evSeason:m.season, season:m.season, round:m.round});
+    });
+  });
+  const who={k:"name",h:dbl?"Team":"Player",render:r=>nameLinks(r.name,disc),csv:r=>r.name};
+  const num=(k,h)=>({k,h,cls:"num"}), mono=(k,h)=>({k,h,cls:"mono"});
+  const pc=(k,h)=>({k,h,cls:"num",render:r=>signed(r[k]),csv:r=>r[k]+"%"});
+  const up={k:"up",h:"vs avg",cls:"num",render:r=>(r.up>0?"+":r.up<0?"\u2212":"")+Math.abs(r.up)+"%",csv:r=>r.up+"%"};
+  const evCol={k:"event",h:"Tournament",render:r=>{
+    const b=document.createElement("button"); b.className="linkish"; b.textContent=r.event;
+    b.addEventListener("click",()=>showEvent(r.event, r.evSeason||"")); return b;}, csv:r=>r.event};
+  const foe=h=>({k:"beat",h,render:r=>nameLinks(r.beat,disc),csv:r=>r.beat});
+  const top=recTop, units=[...U.values()], long=units.filter(u=>u.pk.n>=need);
+  const rounds=[num("x","Score"), num("avg","Round average"), up, evCol, mono("season","Season"), mono("round","Round")];
+  return [
+    {title:"Best pick accuracy", by:["picks"],
+      hint:`Right picks against everyone else in the same rounds, over at least ${need} rounds. It doesn\u2019t matter who won the match.`,
+      cols:[who, pc("picks","Picks vs avg"), num("n","Rounds")],
+      rows:top(long.map(u=>({name:u.name, picks:pickPct(u.pk,need), n:u.pk.n})), (a,b)=>b.picks-a.picks||b.n-a.n)},
+    {title:"Best season for picks", by:["picks"], hint:`At least ${needS} rounds in the season.`,
+      cols:[who, mono("season","Season"), pc("picks","Picks vs avg"), num("n","Rounds")],
+      rows:top([...S.values()].filter(s=>s.pk.n>=needS).map(s=>({name:s.name, season:s.season, picks:pickPct(s.pk,needS), n:s.pk.n})), (a,b)=>b.picks-a.picks||b.n-a.n)},
+    {title:"Best at set scores", by:["sets"],
+      hint:`How often a right pick also had the right set score, against the same rounds. At least ${need>>1} rounds; SRs are on the site from mid-2018.`,
+      cols:[who, pc("sets","Set scores vs avg"), num("n","Rounds")],
+      rows:top(units.filter(u=>u.pk.sn>=need>>1).map(u=>({name:u.name, sets:setsPct(u.pk,need>>1), n:u.pk.sn})), (a,b)=>b.sets-a.sets||b.n-a.n)},
+    {title:"Best rounds", by:["up"], hint:"The scores furthest above their round\u2019s average, where the average was at least six right picks.",
+      cols:[who, ...rounds], rows:top(one, (a,b)=>b.up-a.up||b.x-a.x)},
+    {title:"Best scores that still lost", by:["up"], hint:"The scores furthest above their round\u2019s average without winning.",
+      cols:[who, num("x","Score"), num("avg","Round average"), up, foe("Lost to"), num("theirs","Their score"), evCol, mono("season","Season"), mono("round","Round")],
+      rows:top(one.filter(r=>!r.won), (a,b)=>b.up-a.up||b.x-a.x)},
+    dbl ? null :          // a pair's low total usually means one partner sent nothing
+    {title:"Lowest scores that won", by:["up"], hint:"The scores furthest below their round\u2019s average, where both players sent picks.",
+      cols:[who, num("x","Score"), num("avg","Round average"), up, foe("Beat"), num("theirs","Their score"), evCol, mono("season","Season"), mono("round","Round")],
+      rows:top(one.filter(r=>r.won && r.both), (a,b)=>a.up-b.up||a.x-b.x)},
+    {title:"Most hard-luck losses", by:["n"], hint:"Losses with a score above the round\u2019s average.",
+      cols:[who, num("n","Hard-luck losses"), num("rounds","Rounds"), pc("picks","Picks vs avg")],
+      rows:top(units.filter(u=>u.pk.unlucky).map(u=>({name:u.name, n:u.pk.unlucky, rounds:u.pk.n, picks:pickPct(u.pk,1)})), (a,b)=>b.n-a.n||a.rounds-b.rounds)},
+    {title:"Most lucky wins", by:["n"], hint:"Wins with a score below the round\u2019s average.",
+      cols:[who, num("n","Lucky wins"), num("rounds","Rounds"), pc("picks","Picks vs avg")],
+      rows:top(units.filter(u=>u.pk.lucky).map(u=>({name:u.name, n:u.pk.lucky, rounds:u.pk.n, picks:pickPct(u.pk,1)})), (a,b)=>b.n-a.n||a.rounds-b.rounds)}
+  ];
 }
 
 /* The leader of a table as a headline figure, with a note of any tie. */
@@ -8345,7 +10870,237 @@ function recStat(label, spec, valueKey, noteOf){
   const r=spec.rows[0];
   const tied=spec.rows.filter(x=>x[valueKey]===r[valueKey]).length-1;
   const note=(noteOf ? noteOf(r) : r.name) + (tied>0 ? ` and ${tied} other${tied===1?"":"s"}` : "");
-  return [label, String(r[valueKey]), note];
+  return [label, String(r[valueKey]), note, recSlug(spec.title)];
+}
+
+/* weeks at no. 1 and in the top ten, up to the start of a season if one is given */
+function recWeekCounts(tour, before){
+  const ws=tourWeeks(tour), span=weekSpans(ws), one=new Map(), ten=new Map();
+  ws.forEach((w,i)=>{
+    if(before && !(parseInt(w.season,10)<before)) return;
+    const seen=new Set();
+    (w.list||[]).forEach(r=>{ if(r.rank>10) return; const k=keyOf(r.name); if(seen.has(k)) return; seen.add(k);
+      ten.set(k,(ten.get(k)||0)+span[i]); if(r.rank===1) one.set(k,(one.get(k)||0)+span[i]); });
+  });
+  return {one, ten};
+}
+function recWeeks(R, tour){
+  const ctx=R.ctx;
+  if(ctx.level==="ch") return null;                  // the lists count every event, so they say nothing about Challengers alone
+  const rr=R.rank(tour);
+  if(!rr || !rr.one.length) return null;
+  const who={k:"name",h:"Player",render:r=>nameLinks(r.name,tour),csv:r=>r.name};
+  const num=(k,h)=>({k,h,cls:"num"});
+  const est=tourWeeks(tour).some(w=>w.est) ? " Weeks from 2007 to 2010 (and February 2006) come from the estimated rankings." : "";
+  const one={title:"Most weeks at no. 1", by:["weeks"],
+    hint:"Calendar weeks. More on the "+tour+" Rankings tab."+est,
+    cols:[who, num("weeks","Weeks"), num("reigns","Reigns"), num("longest","Longest reign"), num("yearEnd","Year-end no. 1")],
+    rows:rr.one.slice(0,25).map(r=>({...r, country:undefined, name:r.player}))};
+  const ten={title:"Most weeks in the top 10", by:["weeks"],
+    hint:"Longest run: unbroken weeks in the top 10.",
+    cols:[who, num("weeks","Weeks"), num("streak","Longest run"), num("atNo1","At no. 1")],
+    rows:rr.ten.slice(0,25).map(r=>({...r, country:undefined, name:r.player}))};
+  const out={specs:[one,ten], was:null, reach:[]};
+  if(ctx.whole){
+    const now=recWeekCounts(tour), w0=recWeekCounts(tour,ctx.maxYr), w1=recWeekCounts(tour,ctx.maxYr-1);
+    const rows=m=>[...m].map(([k,weeks])=>({name:canonName(k), weeks})).sort((a,b)=>b.weeks-a.weeks || recName(a,b)).slice(0,25);
+    out.was=recPlaces([{...one, rows:rows(w0.one)},{...ten, rows:rows(w0.ten)}]);
+    [["one",one],["ten",ten]].forEach(([k,spec])=>out.reach.push({title:spec.title,
+      list:[...now[k]].map(([key,v])=>({key, name:canonName(key), v, s0:w0[k].get(key)||0, s1:w1[k].get(key)||0}))}));
+  }
+  return out;
+}
+
+/* The career totals that Within reach looks at. */
+const REC_COUNTS = [
+  ["Most titles",u=>u.titles], ["Most big titles",u=>u.gs+u.yef+u.ms], ["Most Grand Slam titles",u=>u.gs],
+  ["Most finals",u=>u.finals], ["Most different tournaments won",u=>u.evTitles.size],
+  ["Most match wins",u=>u.w], ["Most Grand Slam match wins",u=>u.gsW], ["Most tournaments played",u=>u.events.size],
+  ["Most times qualified",u=>u.qualified], ["Most wins over the no. 1",u=>u.no1W], ["Most wins over the top 10",u=>u.t10w]];
+const recCounts = U => { const m=new Map(); U.forEach((u,k)=>m.set(k, REC_COUNTS.map(c=>c[1](u)))); return m; };
+
+/* Who could climb soon: players still about whose gap to a place in the top
+   ten is no more than they added in the newest season or the one before. */
+function recReach(lists, page){
+  const out=[];
+  lists.forEach(({title,list},no)=>{
+    const all=list.filter(x=>x.v>0).sort((a,b)=>b.v-a.v || recName(a,b)), at=v=>1+all.findIndex(y=>y.v===v);
+    all.forEach(x=>{
+      if(!page.now.has(x.key)) return;
+      const pace=Math.max(x.v-x.s0, x.s0-x.s1), aim=pace>0 && all.find(y=>y.v-x.v<=pace);     // the highest place in range
+      if(!aim || aim.v===x.v) return;
+      const place=at(aim.v); if(place>10) return;
+      const level=all.filter(y=>y.v===aim.v), gap=aim.v-x.v;
+      out.push({name:x.name, title, id:recSlug(title), has:x.v, at:at(x.v), place, goal:aim.v,
+        holder:level[0].name+(level.length>1?` and ${level.length-1} other${level.length===2?"":"s"}`:""), gap, no, need:gap/pace});
+    });
+  });
+  /* the best places first, then the records in the page's own order, and no
+     record more than three times */
+  const n=new Map();
+  return out.sort((a,b)=>a.place-b.place || a.no-b.no || a.need-b.need || a.gap-b.gap || recName(a,b))
+    .filter(r=>{ const k=n.get(r.id)||0; n.set(r.id,k+1); return k<3; });
+}
+
+/* the two cards that make the page current */
+function recCurrent(page){
+  const open=(id,text)=>{ const b=document.createElement("button"); b.className="linkish"; b.textContent=text;
+    b.addEventListener("click",()=>recGo({at:id, focus:true})); return b; };
+  const link=(name)=>nameLinks(name, page.disc);
+  const holder=r=>{ if(r.b===undefined) return r.country!==undefined ? document.createTextNode(r.country) : link(r.name);
+    const w=document.createElement("span"); w.append(link(r.a), " v ", link(r.b)); return w; };
+  const what={k:"title",h:"Record",render:r=>open(r.id,r.title),csv:r=>r.title};
+  const num=(k,h)=>({k,h,cls:"num"});
+  const y=page.season, set=[];
+  page.sections.forEach(sec=>{ if(sec.late) return; sec.get().forEach(s=>{
+    const id=recSlug(s.title), was=page.was.get(id); if(!was || s.norank || !s.rows.length) return;
+    const k=s.by[0], v=s.rows[0][k], rk=recRanks(s), lead=s.rows.filter((r,i)=>rk[i]===1), a=parseFloat(v), b=parseFloat(was.v);
+    const fresh=a>b ? lead : a===b ? lead.filter(r=>!was.lead.includes(recHolder(r))) : [];
+    if(!fresh.length || a<2) return;                       // sharing a record of one isn't news
+    const own=a>b && was.lead.includes(recHolder(fresh[0]));
+    set.push({row:fresh[0], title:s.title, id, more:fresh.length-1, v, name:recHolder(fresh[0]),
+      before:own ? String(was.v) : a===b ? `level with ${was.lead[0]}` : `${was.lead[0]}${was.lead.length>1?` and ${was.lead.length-1} other${was.lead.length===2?"":"s"}`:""}, ${was.v}`});
+  }); });
+  const others=r=>r.name+(r.more?` and ${r.more} other${r.more===1?"":"s"}`:"");
+  const records={title:`Records set in ${y}`, norank:true, post:r=>`${r.title}: ${others(r)}, ${r.v} (${/^level/.test(r.before)?r.before:"before: "+r.before})`,
+    hint:`Broken, matched or extended since the end of ${y-1}. Choose a record to open its table.`, picHint:`Broken, matched or extended since the end of ${y-1}.`,
+    current:true, cols:[what, {k:"holder",h:"Holder",render:r=>{ const w=document.createElement("span"); w.append(holder(r.row)); if(r.more) w.append(` and ${r.more} other${r.more===1?"":"s"}`); return w; },
+      csv:others}, num("v","Now"), {k:"before",h:"Before",render:r=>esc(recWide(r.before)),csv:r=>r.before}], rows:set};
+  const reach={title:"Within reach", norank:true, current:true,
+    post:r=>`${r.name}: ${r.title.charAt(0).toLowerCase()+r.title.slice(1)}, ${r.gap} short of ${ordinal(r.place)} (${r.has}, ${r.holder} ${r.goal})`, hint:page.reachSays,
+    cols:[{k:"name",h:page.team?"Team":"Player",render:r=>link(r.name),csv:r=>r.name}, what, num("gap","Short by"),
+      {k:"goal",h:"Of",render:r=>esc(recWide(`${ordinal(r.place)}: ${r.holder}, ${r.goal}`)),csv:r=>`${ordinal(r.place)}: ${r.holder}, ${r.goal}`},
+      {k:"has",h:"Now",cls:"num wide",render:r=>`${r.has} (${ordinal(r.at)})`,csv:r=>`${r.has} (${ordinal(r.at)})`}],
+    rows:recReach(page.reach, page).slice(0,25)};
+  return [reach, records];
+}
+
+/* Singles and doubles together. S and M hold each player's two records, as
+   they stand or as they stood when the newest season began. */
+function recBoth(S, M){
+  const who={k:"name",h:"Player",render:r=>nameLinks(r.name,"Singles"),csv:r=>r.name};
+  const num=(k,h)=>({k,h,cls:"num"}), mono=(k,h)=>({k,h,cls:"mono"});
+  const zero={titles:0, w:0, gs:0, yef:0, ms:0}, none=new Map();
+  const all=[...new Set([...S.keys(), ...M.keys()])].map(k=>{
+    const s=S.get(k), m=M.get(k);
+    const ss=[...new Set([...(s?s.seasons:none).keys(), ...(m?m.seasons:none).keys()])].sort();
+    return {name:(s||m).name, s:s||zero, m:m||zero, events:new Set([...(s?s.events:[]), ...(m?m.events:[])]).size,
+      seasons:ss.length, span:recSpan(ss[0], ss[ss.length-1]),
+      /* the double: singles and doubles titles at the same tournament */
+      dbl:s && m ? [...s.titleIds].filter(id=>m.titleIds.has(id)) : [], sS:s?s.seasons:none, mS:m?m.seasons:none};
+  });
+  const T={};
+  T.titles={title:"Most titles, singles and doubles", by:["total"],
+    cols:[who, num("total","Total"), num("sv","Singles"), num("dv","Doubles")],
+    rows:recTop(all.filter(p=>p.s.titles+p.m.titles>0).map(p=>({name:p.name, total:p.s.titles+p.m.titles, sv:p.s.titles, dv:p.m.titles})),
+      (x,y)=>y.total-x.total || y.sv-x.sv)};
+  T.big={title:"Most big titles, singles and doubles", by:["total"], hint:"Grand Slams, the year-end Finals and the Masters events.",
+    cols:[who, num("total","Total"), num("sv","Singles"), num("dv","Doubles"), num("gs","Grand Slams")],
+    rows:recTop(all.map(p=>({name:p.name, sv:p.s.gs+p.s.yef+p.s.ms, dv:p.m.gs+p.m.yef+p.m.ms, gs:p.s.gs+p.m.gs}))
+      .map(r=>({...r, total:r.sv+r.dv})).filter(r=>r.total>0), (x,y)=>y.total-x.total || y.gs-x.gs)};
+  T.doubles={title:"The double", by:["n"], hint:"Singles and doubles titles at the same tournament in the same season.",
+    cols:[who, num("n","Times"), {k:"latest",h:"Latest"}],
+    rows:recTop(all.filter(p=>p.dbl.length).map(p=>({name:p.name, n:p.dbl.length, latest:p.dbl[p.dbl.length-1].replace("|"," ")})), (x,y)=>y.n-x.n)};
+  T.wins={title:"Most match wins, singles and doubles", by:["total"],
+    cols:[who, num("total","Total"), num("sv","Singles"), num("dv","Doubles")],
+    rows:recTop(all.filter(p=>p.s.w+p.m.w>0).map(p=>({name:p.name, total:p.s.w+p.m.w, sv:p.s.w, dv:p.m.w})), (x,y)=>y.total-x.total)};
+  const careers=all.map(p=>({name:p.name, n:p.events, seasons:p.seasons, span:p.span}));
+  T.events={title:"Most tournaments played", by:["n"], hint:"Singles or doubles, qualifying included.",
+    cols:[who, num("n","Tournaments"), num("seasons","Seasons"), mono("span","From\u2013to")],
+    rows:recTop(careers, (x,y)=>y.n-x.n || y.seasons-x.seasons)};
+  T.longest={title:"Most seasons played", by:["seasons"],
+    cols:[who, num("seasons","Seasons"), mono("span","From\u2013to"), num("n","Tournaments")],
+    rows:recTop(careers, (x,y)=>y.seasons-x.seasons || y.n-x.n)};
+  const sr=[];
+  all.forEach(p=>new Set([...p.sS.keys(), ...p.mS.keys()]).forEach(se=>{
+    const sv=(p.sS.get(se)||{}).titles||0, dv=(p.mS.get(se)||{}).titles||0;
+    if(sv+dv>0) sr.push({name:p.name, season:se, total:sv+dv, sv, dv}); }));
+  T.season={title:"Most titles in a season, singles and doubles", by:["total"],
+    cols:[who, mono("season","Season"), num("total","Total"), num("sv","Singles"), num("dv","Doubles")],
+    rows:recTop(sr, (x,y)=>y.total-x.total || y.sv-x.sv)};
+  return T;
+}
+
+/* Everything one tab holds, worked out once: its sections, its headline
+   figures, how the tables stood when the newest season began, and who is
+   still about. "late" sections take longest, so they wait to be opened. */
+function recPage(R, tab){
+  const ctx=R.ctx, team=tab==="Teams", disc=tab==="Singles"||tab==="Both"?"Singles":"Doubles";
+  const page={tab, disc, team, season:ctx.maxYr, was:new Map(), reach:[], now:null, sections:[], tiles:[],
+    keyOf:team?teamKeyOf:keyOf, nowSays:team?"Played together in the past year":tab==="Both"?"Ranked now, in singles or doubles":"Ranked now"};
+  const add=(id,label,specs,late)=>{ let list=null; const get=()=>list||(list=(late?specs():specs).filter(s=>s && s.rows.length));
+    if(late || get().length) page.sections.push({id,label,get,late:!!late}); };
+  const past=m=>{ if(m) m.forEach((v,k)=>page.was.set(k,v)); };
+  if(tab==="Both"){
+    const S=R.solo(), M=R.member(), T=recBoth(S.byKey, M.byKey);
+    const rs=ctx.level==="ch" ? null : R.rank("Singles"), rd=ctx.level==="ch" ? null : R.rank("Doubles");
+    let both=null;
+    if(rs && rd){
+      const dm=new Map(rd.one.map(r=>[r.key, r])), num=(k,h)=>({k,h,cls:"num"});
+      both={title:"No. 1 in singles and in doubles", by:["total"], hint:"Players who have held both no. 1 rankings, in calendar weeks.",
+        cols:[{k:"name",h:"Player",render:r=>nameLinks(r.name,"Singles"),csv:r=>r.name}, num("total","Weeks"), num("sv","Singles"), num("dv","Doubles")],
+        rows:rs.one.filter(r=>dm.has(r.key)).map(r=>({name:r.player, sv:r.weeks, dv:dm.get(r.key).weeks,
+          total:r.weeks+dm.get(r.key).weeks})).sort((x,y)=>y.total-x.total || recName(x,y)).slice(0,25)};
+    }
+    if(ctx.whole && S.lite && M.lite){
+      past(recPlaces(Object.values(recBoth(S.lite, M.lite))));
+      const val=(m,i)=>k=>{ const v=m&&m.get(k); return v ? v[i] : 0; }, names=new Map([...S.byKey, ...M.byKey].map(([k,u])=>[k,u.name]));
+      const sNow=recCounts(S.byKey), mNow=recCounts(M.byKey);
+      [[0,T.titles],[1,T.big],[5,T.wins]].forEach(([i,spec])=>{
+        const at=(a,b)=>{ const f=val(a,i), g=val(b,i); return k=>f(k)+g(k); }, v=at(sNow,mNow), s0=at(S.s0,M.s0), s1=at(S.s1,M.s1);
+        page.reach.push({title:spec.title, list:[...names].map(([key,name])=>({key, name, v:v(key), s0:s0(key), s1:s1(key)}))}); });
+    }
+    page.tiles=[recStat("Most titles", T.titles, "total"), recStat("The double", T.doubles, "n"), recStat("Most match wins", T.wins, "total"),
+      recStat("Most tournaments", T.events, "n"), recStat("Most seasons", T.longest, "seasons")];
+    add("titles","Titles",[T.titles, T.big, T.doubles, T.season]);
+    add("matches","Matches",[T.wins, T.events, T.longest]);
+    add("rankings","Rankings",[both]);
+  }
+  else {
+    const D=tab==="Singles" ? R.solo() : team ? R.team() : R.member(), T=recTables(D, ctx), wk=team ? null : recWeeks(R, disc);
+    past(D.was); if(wk) past(wk.was);
+    if(ctx.whole && D.s0){
+      const now=recCounts(D.byKey);
+      REC_COUNTS.forEach(([title],i)=>{
+        if(!Object.values(T).some(s=>s && s.title===title)) return;
+        page.reach.push({title, list:D.units.map(u=>({key:u.key, name:u.name, v:now.get(u.key)[i],
+          s0:(D.s0.get(u.key)||[])[i]||0, s1:((D.s1||D.s0).get(u.key)||[])[i]||0}))}); });
+      if(wk) page.reach.push(...wk.reach);
+    }
+    page.tiles=[recStat("Most titles", T.titles, "titles"), recStat("Most Grand Slams", T.slams, "gs"), recStat("Most match wins", T.wins, "w"),
+      tab==="Doubles" ? recStat("Most partners", T.partners, "partners") : recStat("Longest winning run", T.runs, "n"),
+      recStat("Most titles in a season", T.seasonTitles, "titles", r=>`${r.name}, ${r.season}`),
+      team ? recStat("Most seasons together", T.events, "seasons") : wk ? recStat("Most weeks at no. 1", wk.specs[0], "weeks") : null];
+    add("titles","Titles",[T.titles, T.finals, T.big, T.slams, T.atOne, T.different, T.surface, T.countries, T.qTitles, T.llTitles, T.noTitle]);
+    add("partners","Partners",[T.wonWith, T.partners]);
+    add("matches","Matches",[T.wins, T.rate, T.slamWins, T.events, T.qualified]);
+    if(tab!=="Doubles") add("picks","Pick accuracy",()=>recPicks(ctx, disc),true);
+    add("seasons","Seasons",[T.seasonTitles, T.seasonWins, T.seasonRate, T.titleSeasons]);
+    add("streaks","Streaks",[T.runs, T.consTitles, T.consFinals, T.finalsRun, T.evRuns, T.losing]);
+    add("rivalries","Rivalries",[T.rivals, T.oneSided]);
+    if(wk) add("rankings","Rankings",wk.specs);
+    add("upsets","Upsets",[T.no1Wins, T.top10Wins, T.upsets, T.lowBig, T.lowChamps]);
+  }
+  page.tiles=page.tiles.filter(Boolean);
+  let current=[];
+  if(ctx.whole){
+    page.now=recNow(tab);
+    page.reachSays=`${team?"Teams that played together in the past year":"Ranked players"} closing in on a place in a top 10: the gap is no more than they added in ${ctx.maxYr} or ${ctx.maxYr-1}.`;
+    current=recCurrent(page).filter(s=>s.rows.length);
+  }
+  page.sections.unshift({id:"", label:"Highlights", get:()=>current});
+  return page;
+}
+
+/* Move to another tab, level, section or table. The bar stays where it was
+   if the page had been scrolled past it. */
+function recGo(to){
+  const bar=document.querySelector("#recordsMount .recbar"), stuck=bar && bar.getBoundingClientRect().top<=1;
+  Object.assign(REC_UI, to);
+  setHash(recHash()); renderRecords();
+  const now=document.querySelector("#recordsMount .recbar");
+  if(REC_UI.focus) return;
+  if(stuck && now){ now.style.position="static"; const y=now.getBoundingClientRect().top+scrollY; now.style.position=""; scrollTo(0,y); }
 }
 
 function renderRecords(){
@@ -8353,25 +11108,31 @@ function renderRecords(){
   const mount=$("recordsMount"); if(!mount) return;
   mount.innerHTML="";
   if(!MATCHES.length){
-    mount.innerHTML=`<div class="empty"><strong>No matches loaded</strong></div>`;
+    mount.innerHTML=`<div class="empty"><strong>${LOADING?"Loading\u2026":"No matches loaded"}</strong></div>`;
     return;
   }
   recCss();
-  const R=recData(), ctx=R.ctx;
+  const R=recData(), ctx=R.ctx, page=R.page(REC_UI.tab), lv=REC_UI.level;
 
-  const nav=document.createElement("div"); nav.className="subnav"; nav.style.marginTop="0";
-  [["Singles","Singles"],["Doubles","Doubles"],["Both","Singles & doubles"]].forEach(([k,label])=>{
-    const b=document.createElement("button"); b.textContent=label;
+  /* the section asked for, or the one holding the table asked for */
+  let sec=page.sections.find(s=>s.id===REC_UI.at), table=false;
+  if(!sec){
+    const holds=s=>s.get().some(t=>recSlug(t.title)===REC_UI.at);
+    sec=page.sections.find(s=>!s.late && holds(s)) || page.sections.find(s=>s.late && holds(s));
+    if(sec) table=true; else { sec=page.sections[0]; if(ctx.whole) REC_UI.at=""; }
+  }
+
+  const topRow=document.createElement("div"); topRow.className="rectop";
+  const nav=document.createElement("div"); nav.className="subnav";
+  REC_TABS.forEach(([k,label])=>{
+    const b=document.createElement("button"); b.type="button"; b.textContent=label;
     b.setAttribute("aria-pressed", String(REC_UI.tab===k));
-    b.addEventListener("click",()=>{ REC_UI.tab=k; setHash("records/"+k+(REC_UI.level!=="all"?"/"+REC_UI.level:"")); renderRecords(); });
+    /* the same section, or the same table, where the other tab has one */
+    b.addEventListener("click",()=>recGo({tab:k, focus:false, at:REC_UI.at && table ? sec.id : REC_UI.at}));
     nav.appendChild(b);
   });
-  mount.appendChild(nav);
-  const chView = REC_UI.level==="ch", atpView = REC_UI.level==="atp";
-  const lv=document.createElement("div"); lv.className="controls"; lv.style.margin="0 0 12px";
-  lv.appendChild(field("Events", selectOf([["all","All matches"],["atp","ATP (tour level)"],["ch","Challengers (Futures included)"]], REC_UI.level,
-    v=>{ REC_UI.level=v; setHash("records/"+REC_UI.tab+(v!=="all"?"/"+v:"")); renderRecords(); })));
-  mount.appendChild(lv);
+  topRow.append(nav, field("Events", selectOf(REC_LEVELS, lv, v=>recGo({level:v, focus:false, at:table ? sec.id : REC_UI.at}))));
+  mount.appendChild(topRow);
 
   /* which seasons the records cover, as ranges */
   const ranges=[]; let a=null, prev=null;
@@ -8381,228 +11142,69 @@ function renderRecords(){
     a=y; prev=y;
   });
   if(a!==null) ranges.push(recSpan(a,prev));
-  const lede=document.createElement("p"); lede.className="lede";
-  lede.textContent=`Records from the seasons with results on the site: ${ranges.join(" and ")}. `
-    + (atpView
-      ? "Tour-level events only: Grand Slams, Masters, the year-end Finals and the rest of the ATP calendar. "
-        + "Challengers, Futures, the team events (Hopman Cup, WTC Dusseldorf, ATP Cup) and the Australian Open Mixed exhibition are left out. "
-        + "Wins and losses are main-draw matches; winning runs count every tour-level match, qualifying included."
-      : chView
-      ? "Challenger events only: Challengers, Futures and ITF events, and the Challenger and NextGen Finals. "
-        + "Wins and losses are main-draw matches; winning runs count every Challenger match, qualifying included."
-      : "Wins and losses are main-draw matches, as on the Players tab; winning runs count every match. "
-        + "The Hopman Cup, WTC Dusseldorf and ATP Cup are team titles, so they are not counted as singles or doubles titles here, "
-        + "and the Australian Open Mixed was an exhibition, so it has no titles.");
+  const lede=document.createElement("p"); lede.className="lede"; lede.style.margin="0";
+  lede.textContent=`${{atp:"ATP events",ch:"Challengers",all:"Every event"}[lv]}, ${ranges.join(" and ")}. `
+    + `Wins and losses are main-draw matches, as on the ${REC_UI.tab==="Singles"?"Players":REC_UI.tab==="Both"?"Players and Teams":"Teams"} tab${REC_UI.tab==="Both"?"s":""}.`;
   mount.appendChild(lede);
+  const more=document.createElement("details"); more.className="tnote"; more.style.marginTop="6px";
+  const old=ctx.years.length && ctx.years[0]<DETAIL_FROM ? detailNote([String(ctx.years[0])]) : null;
+  more.innerHTML=`<summary>What counts</summary><p class="hint">${esc({
+    atp:"Grand Slams, Masters, the year-end Finals and the rest of the ATP calendar. Challengers, Futures, the team events (Hopman Cup, WTC Dusseldorf, ATP Cup) and the Australian Open Mixed exhibition are left out.",
+    ch:"Challengers, Futures and ITF events, and the Challenger and NextGen Finals.",
+    all:"Everything on the site. The Hopman Cup, WTC Dusseldorf and ATP Cup are team titles, and the Australian Open Mixed was an exhibition, so their matches count here but not as titles."}[lv])}
+    ${esc("The round robins at the year-end Finals"+(lv==="all"?" and the team events":"")+" are main-draw matches. Winning runs also count qualifying."
+      +(lv==="atp"&&REC_UI.tab!=="Teams"?" The ranking lists behind the weeks at no. 1 count every event.":""))}</p>`;
+  if(old) more.appendChild(old);
+  mount.appendChild(more);
 
-  const jump=document.createElement("div"); jump.className="recjump";
-  const jl=document.createElement("span"); jl.textContent="Jump to"; jump.appendChild(jl);
-  const statgrid=document.createElement("div"); statgrid.className="statgrid"; statgrid.style.marginTop="16px";
-  mount.appendChild(jump);
-  mount.appendChild(statgrid);
-  const stats=list=>list.filter(Boolean).forEach(([k,v,note])=>{
-    const c=document.createElement("div"); c.className="stat";
-    c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span><span class="note">${esc(note||"")}</span>`;
-    statgrid.appendChild(c);
+  const bar=document.createElement("div"); bar.className="recbar"; bar.setAttribute("role","group"); bar.setAttribute("aria-label","Record sections");
+  let on1=null;
+  page.sections.forEach(s=>{
+    const b=document.createElement("button"); b.type="button"; b.textContent=s.label; b.setAttribute("aria-pressed", String(s===sec));
+    if(s===sec) on1=b;
+    b.addEventListener("click",()=>recGo({at:s.id, focus:false}));
+    bar.appendChild(b);
   });
-  const slug=s=>s.toLowerCase().replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
-  const section=(title, specs)=>{
-    specs=specs.filter(s=>s && s.rows.length);
-    if(!specs.length) return;
-    const h=document.createElement("h3"); h.className="sec recsec"; h.textContent=title;
-    mount.appendChild(h);
-    const jb=document.createElement("button"); jb.textContent=title;
-    jb.addEventListener("click",()=>h.scrollIntoView({behavior:"smooth", block:"start"}));
-    jump.appendChild(jb);
-    const grid=document.createElement("div"); grid.className="recgrid";
-    specs.forEach(s=>recCard(grid, s, slug(REC_UI.tab+(chView?" challenger":atpView?" atp":"")+" "+s.title)));
-    mount.appendChild(grid);
-  };
+  mount.appendChild(bar);
+  if(on1) bar.scrollLeft=on1.offsetLeft-bar.offsetLeft-(bar.clientWidth-on1.offsetWidth)/2;
 
-  /* weeks at no. 1 and in the top ten, from the ranking lists */
-  const rankSpecs=(tour)=>{
-    if(chView || atpView) return [];   // the ranking lists cover every event, so they show under All matches only
-    const rr=R.rank(tour);
-    if(!rr || !rr.one.length) return [];
-    const who={k:"name",h:"Player",render:r=>nameLinks(r.name,tour),csv:r=>r.name};
-    const num=(k,h)=>({k,h,cls:"num"});
-    const est=tourWeeks(tour).some(w=>w.est) ? " Weeks from 2007 to 2010 (and February 2006) come from the estimated rankings." : "";
-    return [
-      {title:`Most weeks at no. 1`, by:["weeks"],
-        hint:"Calendar weeks. More on the "+tour+" Rankings tab."+est,
-        cols:[who, num("weeks","Weeks"), num("reigns","Reigns"), num("longest","Longest reign"), num("yearEnd","Year-end no. 1")],
-        rows:rr.one.slice(0,25).map(r=>({...r, name:r.player}))},
-      {title:`Most weeks in the top 10`, by:["weeks"],
-        hint:"Longest run: unbroken weeks in the top 10.",
-        cols:[who, num("weeks","Weeks"), num("streak","Longest run"), num("atNo1","At no. 1")],
-        rows:rr.ten.slice(0,25).map(r=>({...r, name:r.player}))}
-    ];
-  };
-
-  if(REC_UI.tab==="Singles"){
-    const D=R.solo(), T=recTables(D, ctx, "");
-    const rk=rankSpecs("Singles");
-    /* titles by country: the champion's country as the site has it */
-    const byC=new Map();
-    D.units.forEach(u=>{
-      if(!u.titles) return;
-      const c=canonCountry(u.name)||"—";
-      if(!byC.has(c)) byC.set(c,{country:c, titles:0, players:[]});
-      const e=byC.get(c); e.titles+=u.titles; e.players.push(u);
+  const top=sec===page.sections[0], specs=sec.get();
+  if(top && page.tiles.length){
+    const g=document.createElement("div"); g.className="statgrid recstats";
+    page.tiles.forEach(([k,v,note,id])=>{
+      const c=document.createElement("div"); c.className="stat";
+      c.innerHTML=`<span class="k"><button type="button">${esc(k)}</button></span><span class="v">${esc(v)}</span><span class="note">${esc(recWide(note||""))}</span>`;
+      c.querySelector("button").addEventListener("click",()=>recGo({at:id, focus:true}));
+      g.appendChild(c);
     });
-    const countries={title:"Titles by country", by:["titles"],
-      cols:[{k:"country",h:"Country",cls:"ctry"}, {k:"titles",h:"Titles",cls:"num"},
-        {k:"n",h:"Champions",cls:"num"},
-        {k:"name",h:"Most titles",render:r=>{ const w=nameLinks(r.name,"Singles");
-          const n=document.createElement("span"); n.className="recn"; n.textContent=r.best; w.appendChild(n); return w; },
-          csv:r=>`${r.name} (${r.best})`}],
-      rows:[...byC.values()].filter(e=>e.country!=="—").map(e=>{
-        const top=e.players.slice().sort((x,y)=>y.titles-x.titles || recName(x,y))[0];
-        return {country:e.country, titles:e.titles, n:e.players.length, name:top.name, best:top.titles}; })
-        .sort((x,y)=>y.titles-x.titles || x.country.localeCompare(y.country)).slice(0,25)};
-
-    stats([
-      recStat("Most titles", T.titles, "titles"),
-      recStat("Most Grand Slams", T.slams, "gs"),
-      recStat("Most match wins", T.wins, "w"),
-      recStat("Longest winning run", T.runs, "n"),
-      recStat("Most titles in a season", T.seasonTitles, "titles", r=>`${r.name}, ${r.season}`),
-      rk.length ? recStat("Most weeks at no. 1", rk[0], "weeks") : null
-    ]);
-    section("Titles", [T.titles, T.big, T.slams, T.finals, T.atOne, T.different, T.surface, countries, T.qTitles, T.llTitles, T.noTitle]);
-    section("Matches", [T.wins, T.played, T.rate, T.slamWins, T.events, T.qualified]);
-    section("Seasons", [T.seasonTitles, T.seasonWins, T.seasonRate, T.titleSeasons]);
-    section("Streaks", [T.runs, T.consTitles, T.consFinals, T.finalsRun, T.evRuns, T.losing]);
-    section("Rivalries", [T.rivals, T.oneSided]);
-    section("Rankings", rk);
-    section("Upsets", [T.no1Wins, T.top10Wins, T.upsets, T.lowBig, T.lowChamps]);
+    mount.appendChild(g);
   }
-  else if(REC_UI.tab==="Doubles"){
-    const M=R.member(), TM=recTables(M, ctx, " — players");
-    const TT=recTables(R.team(), ctx, " — teams");
-    const rk=rankSpecs("Doubles");
-    const who={k:"name",h:"Player",render:r=>nameLinks(r.name,"Doubles"),csv:r=>r.name};
-    const num=(k,h)=>({k,h,cls:"num"});
-    const mate=(k,h)=>({k,h,render:r=>{ if(!r[k]) return "—";
-      const w=nameLinks(r[k],"Doubles");
-      const n=document.createElement("span"); n.className="recn"; n.textContent=r[k+"N"]; w.appendChild(n); return w; },
-      csv:r=>r[k] ? `${r[k]} (${r[k+"N"]})` : ""});
-    const pr=M.units.map(u=>{
-      const ps=[...u.partners.values()];
-      const often=ps.slice().sort((x,y)=>y.n-x.n || recName(x,y))[0];
-      const won=ps.filter(p=>p.titles>0);
-      const best=won.slice().sort((x,y)=>y.titles-x.titles || recName(x,y))[0];
-      return {name:u.name, partners:ps.length, matches:u.aw+u.al,
-        often:often?often.name:"", oftenN:often?often.n:"",
-        wonWith:won.length, titles:u.titles, best:best?best.name:"", bestN:best?best.titles:""};
-    });
-    const partners={title:"Most partners", by:["partners"],
-      hint:"Different players partnered in at least one match.",
-      cols:[who, num("partners","Partners"), num("matches","Matches"), mate("often","Most often with")],
-      rows:pr.filter(r=>r.partners>1).sort((x,y)=>y.partners-x.partners || y.matches-x.matches || recName(x,y)).slice(0,25)};
-    const wonWith={title:"Most titles with different partners", by:["wonWith"],
-      hint:"How many different partners a player has won a title with.",
-      cols:[who, num("wonWith","Partners won with"), num("titles","Titles"), mate("best","Most titles with")],
-      rows:pr.filter(r=>r.wonWith>1).sort((x,y)=>y.wonWith-x.wonWith || y.titles-x.titles || recName(x,y)).slice(0,25)};
-
-    stats([
-      recStat("Most titles, player", TM.titles, "titles"),
-      recStat("Most titles, team", TT.titles, "titles"),
-      recStat("Most partners", partners, "partners"),
-      recStat("Most matches together", TT.played, "n"),
-      recStat("Longest winning run, team", TT.runs, "n"),
-      rk.length ? recStat("Most weeks at no. 1", rk[0], "weeks") : null
-    ]);
-    section("Titles", [TM.titles, TT.titles, TM.big, TT.big, TM.slams, TM.finals, TM.atOne, TT.atOne, TM.surface, TT.qTitles, TT.llTitles, TM.noTitle]);
-    section("Partners", [wonWith, partners, TT.played, TT.events]);
-    section("Matches", [TM.wins, TT.wins, TM.rate, TT.rate, TM.slamWins, TM.events]);
-    section("Seasons", [TM.seasonTitles, TT.seasonTitles, TM.seasonWins, TT.seasonWins, TM.titleSeasons]);
-    section("Streaks", [TM.runs, TT.runs, TM.consTitles, TT.consTitles, TM.consFinals, TM.evRuns, TM.losing, TT.losing]);
-    section("Rivalries", [TT.rivals, TT.oneSided]);
-    section("Rankings", rk);
+  if(!ctx.whole && top){
+    const p=document.createElement("p"); p.className="hint"; p.textContent="What\u2019s new and who is close to a record appear once every season has loaded.";
+    mount.appendChild(p);
   }
-  else {
-    const S=R.solo(), M=R.member();
-    const who={k:"name",h:"Player",render:r=>nameLinks(r.name,"Singles"),csv:r=>r.name};
-    const num=(k,h)=>({k,h,cls:"num"});
-    const mono=(k,h)=>({k,h,cls:"mono"});
-    const keys=new Set([...S.byKey.keys(), ...M.byKey.keys()]);
-    const zero={titles:0, w:0, l:0, gs:0, yef:0, ms:0};
-    const all=[...keys].map(k=>{
-      const s=S.byKey.get(k), m=M.byKey.get(k);
-      const ev=new Set([...(s?s.events:[]), ...(m?m.events:[])]);
-      const ss=[...new Set([...(s?s.seasons.keys():[]), ...(m?m.seasons.keys():[])])].sort();
-      /* the double: singles and doubles titles at the same tournament */
-      const dbl=s && m ? [...s.titleIds].filter(id=>m.titleIds.has(id)) : [];
-      return {key:k, name:(s||m).name, s:s||zero, m:m||zero, events:ev.size, seasons:ss.length,
-        span:recSpan(ss[0], ss[ss.length-1]), dbl,
-        sSeasons:s?s.seasons:new Map(), mSeasons:m?m.seasons:new Map()};
-    });
-    const top=(rows, cmp)=>rows.slice().sort((x,y)=>cmp(x,y) || recName(x,y)).slice(0,25);
-
-    const titles={title:"Most titles, singles and doubles", by:["total"],
-      cols:[who, num("total","Total"), num("sv","Singles"), num("dv","Doubles")],
-      rows:top(all.filter(p=>p.s.titles+p.m.titles>0).map(p=>({name:p.name, total:p.s.titles+p.m.titles,
-        sv:p.s.titles, dv:p.m.titles})), (x,y)=>y.total-x.total || y.sv-x.sv)};
-    const big={title:"Biggest titles, singles and doubles", by:["total"],
-      hint:"Grand Slams, the year-end Finals and the Masters events.",
-      cols:[who, num("total","Total"), num("sv","Singles"), num("dv","Doubles"), num("gs","Grand Slams")],
-      rows:top(all.map(p=>({name:p.name, sv:p.s.gs+p.s.yef+p.s.ms, dv:p.m.gs+p.m.yef+p.m.ms, gs:p.s.gs+p.m.gs}))
-        .map(r=>({...r, total:r.sv+r.dv})).filter(r=>r.total>0), (x,y)=>y.total-x.total || y.gs-x.gs)};
-    const doubles={title:"The double", by:["n"],
-      hint:"Singles and doubles titles at the same tournament in the same season.",
-      cols:[who, num("n","Times"), {k:"latest",h:"Latest"}],
-      rows:top(all.filter(p=>p.dbl.length).map(p=>({name:p.name, n:p.dbl.length,
-        latest:p.dbl[p.dbl.length-1].replace("|"," ")})), (x,y)=>y.n-x.n)};
-    const wins={title:"Most match wins, singles and doubles", by:["total"],
-      cols:[who, num("total","Total"), num("sv","Singles"), num("dv","Doubles")],
-      rows:top(all.filter(p=>p.s.w+p.m.w>0).map(p=>({name:p.name, total:p.s.w+p.m.w, sv:p.s.w, dv:p.m.w})),
-        (x,y)=>y.total-x.total)};
-    const events={title:"Most tournaments played", by:["n"],
-      hint:"Singles or doubles, qualifying included.",
-      cols:[who, num("n","Tournaments"), num("seasons","Seasons"), mono("span","From–to")],
-      rows:top(all.map(p=>({name:p.name, n:p.events, seasons:p.seasons, span:p.span})), (x,y)=>y.n-x.n || y.seasons-x.seasons)};
-    const seasonRows=[];
-    all.forEach(p=>{
-      new Set([...p.sSeasons.keys(), ...p.mSeasons.keys()]).forEach(se=>{
-        const sv=(p.sSeasons.get(se)||{}).titles||0, dv=(p.mSeasons.get(se)||{}).titles||0;
-        if(sv+dv>0) seasonRows.push({name:p.name, season:se, total:sv+dv, sv, dv});
-      });
-    });
-    const season={title:"Most titles in a season, singles and doubles", by:["total"],
-      cols:[who, mono("season","Season"), num("total","Total"), num("sv","Singles"), num("dv","Doubles")],
-      rows:top(seasonRows, (x,y)=>y.total-x.total || y.sv-x.sv)};
-    const longest={title:"Most seasons played", by:["seasons"],
-      cols:[who, num("seasons","Seasons"), mono("span","From–to"), num("n","Tournaments")],
-      rows:top(all.map(p=>({name:p.name, n:p.events, seasons:p.seasons, span:p.span})), (x,y)=>y.seasons-x.seasons || y.n-x.n)};
-
-    /* no. 1 on both tours */
-    const rs=(chView||atpView) ? null : R.rank("Singles"), rd=(chView||atpView) ? null : R.rank("Doubles");
-    let both=null;
-    if(rs && rd){
-      const dm=new Map(rd.one.map(r=>[r.key, r]));
-      both={title:"No. 1 in singles and in doubles", by:["total"],
-        hint:"Players who have held both no. 1 rankings, in calendar weeks.",
-        cols:[who, num("total","Weeks"), num("sv","Singles"), num("dv","Doubles")],
-        rows:rs.one.filter(r=>dm.has(r.key)).map(r=>({name:r.player, sv:r.weeks, dv:dm.get(r.key).weeks,
-          total:r.weeks+dm.get(r.key).weeks})).sort((x,y)=>y.total-x.total || recName(x,y)).slice(0,25)};
-    }
-
-    stats([
-      recStat("Most titles", titles, "total"),
-      recStat("The double", doubles, "n"),
-      recStat("Most match wins", wins, "total"),
-      recStat("Most tournaments", events, "n"),
-      recStat("Most seasons", longest, "seasons")
-    ]);
-    section("Titles", [titles, big, doubles, season]);
-    section("Matches", [wins, events, longest]);
-    section("Rankings", [both]);
+  if(page.now && specs.length && !top){
+    const key=document.createElement("p"); key.className="reckey";
+    key.innerHTML=`<span><span class="recmark recnow"></span>${esc(page.nowSays.toLowerCase().replace(/^./,c=>c.toUpperCase()))}</span>`
+      + `<span><span class="recmark">\u25b2</span>Places gained in ${page.season}</span><span><span class="recmark">new</span>New to the table in ${page.season}</span>`;
+    mount.appendChild(key);
   }
+  const grid=document.createElement("div"); grid.className="recgrid";
+  specs.forEach(s=>recCard(grid, s, page));
+  mount.appendChild(grid);
 
-  const note=detailNote(MATCHES.map(m=>m.season));
-  if(note){ note.style.marginTop="28px"; mount.appendChild(note); }
+  /* a link to one table goes to it, and again once every season is in */
+  if(table && REC_UI.focus){
+    const card=[...grid.children].find(c=>c.dataset.id===REC_UI.at);
+    const go=()=>{ if(card && card.isConnected && REC_UI.focus){ card.scrollIntoView({block:"start"}); if(ctx.whole) REC_UI.focus=false; } };
+    setTimeout(go,0);
+  } else if(ctx.whole) REC_UI.focus=false;
+  if(EDIT || location.hash.slice(1).split("/")[0]!=="records") return;
+  const h="#"+recHash();
+  if(ctx.whole && location.hash!==h) history.replaceState(history.state, "", h);      // no extra step for the back button
 }
+/* somebody who has started scrolling isn't pulled back to the table */
+["wheel","touchmove"].forEach(e=>addEventListener(e,()=>{ REC_UI.focus=false; },{passive:true}));
 
 /* ==================================================================
    MANAGER PAGE
@@ -8631,6 +11233,14 @@ function renderManagerPage(){
   const h=document.createElement("h3"); h.className="sec"; h.style.margin="0 0 10px";
   h.textContent=mgrName(name);
   mount.appendChild(h);
+  /* the same person as a player */
+  const plays=["Singles","Doubles"].find(d=>playerMatches(name,d).length);
+  if(plays){
+    const q=document.createElement("p"); q.className="hint"; q.style.margin="0 0 10px";
+    const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent="player page";
+    b.addEventListener("click",()=>showPlayer(name,plays));
+    q.append("Also plays: see the ", b, "."); mount.appendChild(q);
+  }
   const was=[...new Set(runs.map(c=>c.manager))].filter(m=>rawKey(m)!==rawKey(mgrName(name)));
   if(was.length){
     const p=document.createElement("p"); p.className="hint"; p.style.margin="0 0 10px";
@@ -8638,7 +11248,7 @@ function renderManagerPage(){
     mount.appendChild(p);
   }
   if(!runs.length){
-    mount.innerHTML+=`<div class="empty"><strong>No tournaments</strong></div>`;
+    mount.insertAdjacentHTML("beforeend", `<div class="empty"><strong>No tournaments</strong></div>`);
     return;
   }
 
@@ -8647,11 +11257,15 @@ function renderManagerPage(){
   const seasons=[...new Set(runs.map(c=>c.season))].sort();
   const tracked=runs.filter(c=>eventMatchCount(c.event,c.season)).length;
   const grid=document.createElement("div"); grid.className="statgrid";
-  [["Tournaments", String(runs.length), `${tracked} with results${next&&next<all.length?`, ${next} more to come`:""}`],
-   ["Seasons", String(seasons.length), `${seasons[0]}\u2013${seasons[seasons.length-1]}`],
-   ["Per season", String(Math.round(runs.length/seasons.length*10)/10), ""],
-   ["Challengers", String(runs.filter(c=>c.challenger).length), ""],
-   ["128 draws", String(runs.filter(c=>(c.draw||[])[0]>=128).length), ""]
+  const kind=k=>runs.filter(c=>runKind(c)===k), most=ranMost(runs);
+  const names=list=>{ const by=new Map(); list.forEach(c=>{ const id=tourneyId(c); by.set(id,(by.get(id)||0)+1); });
+    return [...by].sort((x,y)=>y[1]-x[1]||x[0].localeCompare(y[0])).map(([e,n])=>n>1?`${e} ${n}`:e).join(", "); };
+  [["Tournaments", String(runs.length), `${tracked===runs.length?"all":tracked} with results${next&&next<all.length?`, ${next} more to come`:""}`],
+   ["Seasons", String(seasons.length), `${seasons.length>1?seasons[0]+"\u2013":""}${seasons[seasons.length-1]}, ${Math.round(runs.length/seasons.length*10)/10} a season`],
+   ["Grand Slams", String(kind("slam").length), names(kind("slam"))],
+   ["Masters", String(kind("masters").length), names(kind("masters"))],
+   ["Challengers", String(kind("ch").length), ""],
+   ...(most && most.n>1 ? [["Ran most", most.id, `${most.n} times`]] : [])
   ].forEach(([k,v,note])=>{
     const c=document.createElement("div"); c.className="stat";
     c.innerHTML=`<span class="k">${esc(k)}</span><span class="v">${esc(v)}</span>
@@ -8665,12 +11279,14 @@ function renderManagerPage(){
 
   /* by season, so a long steady run reads differently from one heavy year */
   const perSeason=seasons.slice().reverse().map(s=>({
-    season:s, events:runs.filter(c=>c.season===s).length,
-    challengers:runs.filter(c=>c.season===s && c.challenger).length}));
+    season:s, runs:runs.filter(c=>c.season===s)})).map(({season,runs})=>{
+      const o={season, events:runs.length, slam:0, masters:0, atp:0, ch:0, team:0}; runs.forEach(c=>o[runKind(c)]++); return o; });
   const sh=document.createElement("h3"); sh.className="sec"; sh.textContent="By season";
   mount.appendChild(sh);
   mount.appendChild(tableOf([{k:"season",h:"Season",cls:"mono"},
-    {k:"events",h:"Tournaments",cls:"num"},{k:"challengers",h:"Challengers",cls:"num"}], perSeason));
+    {k:"events",h:"Tournaments",cls:"num"},{k:"slam",h:"Slams",cls:"num"},{k:"masters",h:"Masters",cls:"num"},
+    {k:"atp",h:"Other ATP",cls:"num"},{k:"ch",h:"Challengers",cls:"num"},
+    ...(perSeason.some(r=>r.team)?[{k:"team",h:"Team / exhibition",cls:"num"}]:[])], perSeason));
 
   const bySurf=new Map();
   runs.forEach(c=>{
@@ -8686,15 +11302,23 @@ function renderManagerPage(){
   const th=document.createElement("h3"); th.className="sec";
   th.textContent=`Tournaments \u2014 ${all.length}`;
   mount.appendChild(th);
+  const won=new Map();
+  MATCHES.forEach(m=>{ if(m.round!=="F" || m.stage!=="Main" || m.isBye || isTeamEvent(m.event)) return;
+    const k=m.event+"|"+m.season; if(!won.has(k)) won.set(k,{}); if(!won.get(k)[m.disc]) won.get(k)[m.disc]=sideOf(m,"winner"); });
   mount.appendChild(tableOf([
     {k:"name",h:"Tournament",render:r=>{
       const b=document.createElement("button"); b.className="linkish"; b.textContent=r.name;
       b.addEventListener("click",()=>showEvent(r.event,r.season)); return b;}, csv:r=>r.name},
     {k:"season",h:"Season",cls:"mono"},{k:"date",h:"Week",cls:"mono"},
+    {k:"s",h:"Singles winner",render:r=>r.s?nameLinks(r.s,"Singles"):r.wait},
+    {k:"d",h:"Doubles winner",render:r=>r.d?nameLinks(r.d,"Doubles"):r.cup||r.wait},
     {k:"country",h:"",cls:"ctry"},
     {k:"surfaceName",h:"Surface"},
     {k:"drawStr",h:"Draw",cls:"mono"}],
     all.map(c=>({name:c.name, event:c.event, season:c.season, date:c.date,
+      s:(won.get(c.event+"|"+c.season)||{}).Singles, d:(won.get(c.event+"|"+c.season)||{}).Doubles,
+      cup:esc(teamTitles().filter(t=>t.event===c.event && t.season===c.season).map(teamTitleText).join("")),
+      wait:`<span class="dim">${toCome(c)?"to come":"\u2014"}</span>`,
       country:c.country, surfaceName:SURFACE_NAME[c.surface]||"",
       drawStr:(c.draw||[]).join("/")}))));
 }
@@ -8712,22 +11336,6 @@ function eventType(m){
   if(allOnly(m.event)) return "team";
   const c=calFor(m.event, m.season);
   return c && c.challenger ? "ch" : "atp";
-}
-/* The Event list only offers events of the type picked. */
-function fillMatchEvents(){
-  const t=val("mType");
-  fill("mEvent", uniq((t ? MATCHES.filter(m=>eventType(m)===t) : MATCHES).map(m=>m.event)).sort());
-}
-function matchRows(){
-  const q=val("mQ").trim().toLowerCase();
-  const d=val("mDisc"), s=val("mStage"), e=val("mEvent"), r=val("mRound"), t=val("mType");
-  return MATCHES.filter(m => (EDIT || !m.isBye) && (!t||eventType(m)===t) &&
-    (!d||m.disc===d)&&(!s||m.stage===s)&&(!e||m.event===e)&&(!r||m.round===r)&&
-    (!q||hay(m.event,m.season,m.disc,m.stage,m.round,canonName(m.winner),canonName(m.loser),
-            m.winnerCountry,m.loserCountry,m.winnerSeed,m.loserSeed).includes(q)))
-    .map(m=>({...m,
-      when: whenOf(m.event, m.season) + "|" + m.event +
-            "|" + String(99-roundRank(m.round)).padStart(2,"0")}));
 }
 /* The From and To pickers. Both open at the ends of the archive (all time);
    picked the wrong way round, they're read the right way round. */
@@ -8772,27 +11380,569 @@ function titleRows(){
 }
 
 /* ==================================================================
+   PLAYERS AND TEAMS: FILTERS, LINKS AND SHARING
+   Both tabs work alike: the filters and the sort go into the address, so a
+   view can be posted; what is on show can be copied for the forum or made
+   into a picture; and on a phone the filters fold away.
+   ================================================================== */
+const TABS = {
+  players:{t:()=>tPlayers, cols:()=>playerCols(), x:"p", ids:{q:"pQ", events:"pLevel", from:"pFrom", to:"pTo",
+    country:"pCtry", now:"pNow", surface:"pSurf", min:"pMin"}},
+  teams:{t:()=>tTeams, cols:()=>teamCols(), x:"t", ids:{show:"tView", q:"tQ", events:"tLevel", from:"tFrom", to:"tTo",
+    now:"tNow", surface:"tSurf", min:"tMin"}}
+};
+const TAB_START = {events:"atp", show:"teams"};          // everything else starts empty
+const tabValue = (name, k) => { const v=val(TABS[name].ids[k]); return v===(TAB_START[k]||"") ? "" : v; };
+const sortDir = c => c && c.desc ? -1 : 1;               // which way a first click sorts
+
+/* A link can name seasons that haven't loaded yet, so what it asked for is
+   kept, and set again, until everything is in or somebody touches a filter. */
+const WANT = {};
+function wantTable(name, query){
+  const w={};
+  query.split("&").forEach(p=>{ const i=p.indexOf("="); if(i<1) return;
+    try{ w[p.slice(0,i)]=decodeURIComponent(p.slice(i+1).replace(/\+/g," ")); }catch(e){} });
+  if(w.season) w.from=w.to=w.season;
+  WANT[name]=w; applyWant(name);
+}
+function applyWant(name){
+  const T=TABS[name], w=WANT[name]; if(!w) return;
+  const set=k=>{ const el=$(T.ids[k]); if(!el) return; const v=w[k]||TAB_START[k]||"";
+    el.value = el.tagName!=="SELECT" || [...el.options].some(o=>o.value===v) ? v : (TAB_START[k]||""); };
+  if(T.ids.show){ set("show"); nowOptions(); }
+  Object.keys(T.ids).forEach(k=>{ if(k!=="show") set(k); });
+  const c=T.cols().find(c=>c.k===w.sort) || T.cols().find(c=>c.k==="w");
+  T.t().sortBy(c.k, sortDir(c)*(w.sort===c.k && w.order==="reverse" ? -1 : 1));
+  levelNotes();
+  if(msAllLoaded()) delete WANT[name];
+}
+function tableHash(name){
+  const T=TABS[name], st=T.t().state, out=[], add=(k,v)=>{ if(v) out.push(k+"="+encodeURIComponent(v)); };
+  const from=tabValue(name,"from"), to=tabValue(name,"to"), one=from && from===to;
+  if(one) add("season",from);
+  Object.keys(T.ids).forEach(k=>{ if(!(one && (k==="from"||k==="to"))) add(k, k==="q" ? tabValue(name,k).trim() : tabValue(name,k)); });
+  const c=T.cols().find(c=>c.k===st.key);
+  if(c && (c.k!=="w" || st.dir!==-1)){ add("sort",c.k); if(st.dir!==sortDir(c)) add("order","reverse"); }
+  return name+(out.length ? "/"+out.join("&") : "");
+}
+
+/* Percentages reward a handful of matches, so sorting by one leaves out the
+   short records: 10 matches a season for a player, up to 50, and half that for
+   a pair. Fewer where hardly anyone would be left. A number picked in the
+   filter always counts, whatever the sort. */
+const PCT_SORTS = new Set(["pct","bestSurface"]);
+const MIN_NOW = {};
+function screenRows(name, rows, st){
+  const T=TABS[name], pick=val(T.ids.min), n=x=>rows.filter(r=>r.w+r.l>=x);
+  MIN_NOW[name]=null;
+  if(pick){ const m=+pick; if(m<=1) return rows; MIN_NOW[name]={m, auto:false}; return n(m); }
+  if(!PCT_SORTS.has(st.key)) return rows;
+  const span=yearSpan(T.ids.from,T.ids.to)||["",""], all=[...$(T.ids.from).options].map(o=>o.value).filter(Boolean);
+  const years=+(span[1]||all[all.length-1]||0) - +(span[0]||all[0]||0) + 1;
+  const pair=name==="teams" && teamView()==="teams";
+  let m=Math.min(pair?25:50, (pair?5:10)*Math.max(1,years));
+  while(m>2 && n(m).length<10) m=Math.ceil(m/2);
+  const kept=n(m);
+  if(kept.length<rows.length) MIN_NOW[name]={m, auto:true, hid:rows.length-kept.length};
+  return kept;
+}
+
+/* the filters in words, biggest first */
+function tableWords(name){
+  const T=TABS[name], v=k=>tabValue(name,k), span=yearSpan(T.ids.from,T.ids.to), min=MIN_NOW[name];
+  const pl=name==="players" || teamView()==="players", now=v("now"), q=v("q").trim();
+  return [
+    !span ? "all seasons" : span[0]===span[1] ? span[0] : span[0]&&span[1] ? `${span[0]}\u2013${span[1]}` : span[0] ? `since ${span[0]}` : `up to ${span[1]}`,
+    (EVENT_LEVELS.find(l=>l[0]===(val(T.ids.events)||"atp"))||["",""])[1],
+    v("surface") ? SURFACE_NAME[v("surface")].toLowerCase() : "",
+    T.ids.country && v("country") ? v("country") : "",
+    now==="1" ? (pl?"ranked now":"played together in the past year") : now==="0" ? (pl?"not ranked now":"not together in the past year") : "",
+    q ? `\u201c${q}\u201d` : "",
+    min ? `at least ${min.m} matches` : ""].filter(Boolean);
+}
+const SORT_SAYS = {w:"Most wins", l:"Most losses", pct:"Best win rate", titles:"Most titles", slams:"Most Grand Slam titles",
+  masters:"Most Masters titles", finals:"Most finals lost", sfs:"Most semifinals lost", picks:"Best picks against the average",
+  sets:"Best set scores against the average", played:"Most tournaments", top10:"Most wins against the top 10", asQ:"Most wins as a qualifier",
+  asLL:"Most wins as a lucky loser", qual:"Most qualifying wins", qualified:"Most times qualified", streak:"Longest winning runs",
+  surf_H:"Most wins on hard courts", surf_CL:"Most wins on clay", surf_G:"Most wins on grass", surf_IH:"Most wins on indoor hard",
+  bestSurface:"Best win rate on one surface", partners:"Most partners", rankNow:"Highest ranked now", high:"Highest career ranking",
+  lastTitle:"Latest titles", lastOn:"Last played", active:"First to play"};
+function tableHead(name){
+  const T=TABS[name], st=T.t().state, c=T.cols().find(c=>c.k===st.key)||{}, usual=st.dir===sortDir(c);
+  const who=name==="players" ? "Singles players" : teamView()==="players" ? "Doubles players" : "Doubles teams";
+  return {who, title:usual && SORT_SAYS[c.k] ? SORT_SAYS[c.k] : c.k==="player"||c.k==="team"||c.k==="country" ? "By "+c.h.toLowerCase() : `${c.h}, from the bottom`,
+    words:tableWords(name)};
+}
+/* the top of the table with the columns that say it best: the record, the
+   titles, and whatever it is sorted by */
+function tableTop(name, n){
+  const T=TABS[name], cols=T.cols(), key=T.t().state.key, by=cols.find(c=>c.k===key), first=cols.find(c=>c.k==="player"||c.k==="team");
+  const plain=c=>({...c, render:r=>esc(c.csv ? c.csv(r) : r[c.k]===""||r[c.k]==null ? "\u2014" : r[c.k])});
+  const out=[{k:"_rk",h:"#",cls:"rk",csv:r=>r._rk}, {...first, render:r=>esc(first.csv(r))},
+    {k:"rec",h:"W\u2013L",cls:"num",render:r=>`${r.w}\u2013${r.l}`,csv:r=>`${r.w}\u2013${r.l}`},
+    plain(cols.find(c=>c.k==="pct")), ...(cols.some(c=>c.k==="titles") ? [plain(cols.find(c=>c.k==="titles"))] : [])];
+  if(by && !["w","l","pct","titles",first.k].includes(key)) out.push({...plain(by), cls:((by.cls||"")+" rv").trim(),
+    ...(key==="picks"||key==="sets" ? {render:r=>signed(r[key]), csv:r=>signed(r[key])} : key==="rankNow"||key==="high" ? {render:r=>r[key]===""?"\u2014":"#"+r[key], csv:r=>r[key]===""?"\u2014":"#"+r[key]} : {})});
+  else out.forEach(c=>{ if(c.k===key || (c.k==="rec" && (key==="w"||key==="l"))) c.cls=((c.cls||"num")+" rv").trim(); });
+  return {cols:out, rows:T.t().all().slice(0,n).map((r,i)=>({...r, _rk:i+1}))};
+}
+function tablePost(name){
+  const h=tableHead(name), t=tableTop(name,25);
+  return mtfTable(`${h.who}: ${h.title.charAt(0).toLowerCase()+h.title.slice(1)} (${h.words.join(", ")})`, t.cols, t.rows, siteLink(tableHash(name)));
+}
+function tabPicture(name){
+  const h=tableHead(name), t=tableTop(name,10), wrap=tableOf(t.cols, t.rows), first=wrap.querySelector("tbody tr");
+  if(first) first.classList.add("rec1");
+  const note=h.words.join(" \u00b7 ");
+  return tablePicture(h.who, h.title, note.charAt(0).toUpperCase()+note.slice(1), wrap.querySelector("table"));
+}
+
+/* after every redraw: the line above the table, the count on the Filters
+   button and the address */
+function afterTable(name, st){
+  const T=TABS[name], stat=$(T.x+"Stat"), n=T.t().all().length, min=MIN_NOW[name];
+  if(stat){
+    const pl=name==="players"||teamView()==="players", one=n===1;
+    stat.textContent = MATCHES.length ? `${n.toLocaleString()} ${pl?(one?"player":"players"):(one?"team":"teams")} \u00b7 ${tableWords(name).join(" \u00b7 ")}` : "";
+    if(min && min.auto){
+      const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=`show the other ${min.hid.toLocaleString()} too`;
+      b.addEventListener("click",()=>{ $(T.ids.min).value="1"; delete WANT[name]; T.t().render(); });
+      stat.append(", as it is sorted by a percentage (", b, ")");
+    }
+  }
+  const fold=$(T.x+"Fold");
+  if(fold){ const set=Object.keys(T.ids).filter(k=>k!=="q"&&k!=="show"&&tabValue(name,k)).length; fold.textContent=`Filters${set?` (${set})`:""}`; }
+  if(EDIT || WANT[name] || !viewOn("v-"+name) || location.hash.slice(1).split("/")[0]!==name) return;
+  const h="#"+tableHash(name);
+  if(location.hash!==h) history.replaceState(history.state, "", h);          // no extra step for the back button
+}
+function wireTable(name){
+  const T=TABS[name], tools=$(T.x+"Tools"), fold=$(T.x+"Fold"), box=$(T.x+"Controls");
+  tabCss();
+  Object.values(T.ids).forEach(id=>["input","change"].forEach(e=>on(id,e,()=>{ delete WANT[name]; })));
+  if(fold && box) fold.addEventListener("click",()=>{ const o=box.classList.toggle("open"); fold.setAttribute("aria-expanded",String(o)); });
+  if(!tools) return;
+  const link=document.createElement("button"); link.type="button"; link.className="btn sm"; link.textContent="Copy link";
+  link.title="Copy a link to this table with these filters";
+  link.addEventListener("click",()=>copyText(siteLink(tableHash(name))).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; })
+    .then(()=>setTimeout(()=>{ link.textContent="Copy link"; },1800)));
+  tools.prepend(link, mtfButton(()=>tablePost(name)), pictureButton(()=>{ const h=tableHead(name);
+    return {title:`${h.who}: ${h.title}`, file:[h.who, h.title, ...h.words.slice(0,3)], make:()=>tabPicture(name)}; }, "", undefined, true));
+}
+function tabCss(){
+  if($("tabCss")) return;
+  const st=document.createElement("style"); st.id="tabCss";
+  st.textContent=`
+.foldbtn{display:none}
+.tbar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 18px;margin:12px 0 6px}
+.tstat{margin:0;font-size:13px;color:var(--slate);flex:1 1 320px}
+.ttools{display:flex;gap:8px}
+.ttools .btn{white-space:nowrap}
+.tnote{margin:0 0 6px;font-size:12px;color:var(--slate)}
+.tnote summary{cursor:pointer;width:max-content}
+.tnote summary:hover{color:var(--ball)}
+.tnote .hint{margin:4px 0 8px}
+@media(max-width:700px){
+  .controls.fold{gap:10px}
+  .controls.fold:not(.open) .field:not(.keep){display:none}
+  .controls.fold .grow{min-width:120px}
+  .controls.fold .foldbtn{display:inline-block}
+  .controls.fold.open .field:not(.keep){width:calc(50% - 5px) !important}
+  .controls.fold.open .field:not(.keep) select{width:100%}
+  .ttools{overflow-x:auto;max-width:100%}
+  .tstat{flex-basis:100%}
+  #v-players .tablescroll th:first-child,#v-players .tablescroll td:first-child,
+  #v-teams .tablescroll th:first-child,#v-teams .tablescroll td:first-child{position:sticky;left:0;z-index:1;background:var(--court)}
+  #v-players .tablescroll th:first-child,#v-teams .tablescroll th:first-child{z-index:3}
+  #v-teams .tablescroll td:first-child{white-space:normal;min-width:130px;max-width:150px;line-height:1.45}
+}
+`;
+  document.head.appendChild(st);
+}
+
+/* ==================================================================
+   MATCHES
+   Every match, newest first, under the tournament it was played at. The
+   search reads names (old ones too, in any order, with or without accents),
+   seasons, tournaments, countries and words like "final" or "clay"; the
+   filters do the rest. Both go into the address, so a view can be posted.
+   ================================================================== */
+const MF_START = {q:"", from:"", to:"", game:"", events:"", event:"", round:"", surface:"", result:"", sort:"new"};
+const MF = {...MF_START};
+const M_PAGE = 100;
+let M_SHOW = M_PAGE, M_IX = null, M_ALL = [], M_WAIT = 0;
+
+const MF_WORDS = {
+  game:[["","Both"],["Singles","Singles"],["Doubles","Doubles"]],
+  events:[["","All events"],["atp","ATP"],["ch","Challengers"],["team","Team/exhibition","team events and exhibitions"]],
+  round:[["","All rounds"],["main","Main draw"],["qual","Qualifying"],["F","Finals"],["SF","Semifinals"],["QF","Quarterfinals"],["R16","R16"],["R32","R32"],
+    ["R64","R64"],["R128","R128"],["RR","Round robins"],["QFR","Final qualifying round"],["QR3","QR3"],["QR2","QR2"],["QR1","QR1"]],
+  result:[["","Any result"],["upset","Upsets","upsets, where the lower ranked player won"],["top10","Beat a top 10","wins over the top 10"],["no1","Beat the no. 1","wins over the no. 1"],["level","Level on picks","level on right picks"]],
+  sort:[["new","Latest first"],["old","Oldest first"],["high","Most right picks","most right picks first"],["margin","Biggest margin","biggest margin first"],["upset","Biggest upset","biggest upset first"]]};
+
+/* "Björki", "lucian_iasi" and "Mr.schumacher" as somebody might type them */
+const MF_FOLD = new Map();
+function mFold(s){
+  let f=MF_FOLD.get(s);
+  if(f===undefined) MF_FOLD.set(s, f=String(s).normalize("NFD").replace(/\p{M}/gu,"").toLowerCase().replace(/[_\/]/g," ").replace(/[^\p{L}\p{N} ]/gu,"").replace(/\s+/g," ").trim());
+  return f;
+}
+
+/* What the search and the filters look at, worked out once: each side's
+   players and names, and what the calendar says of each tournament. */
+function mIndex(){
+  const key=[MATCHES.length, REG.size, ALIAS.size, CALENDAR.length].join("|");
+  if(M_IX && M_IX.key===key) return M_IX;
+  const sides=new Map(), evs=new Map(), raw=new Map(), fold=new Map(), names=new Set(), codes=new Set();
+  const learn=(name,k)=>{ raw.set(rawKey(name),k); const f=mFold(name); if(f){ if(!fold.has(f)) fold.set(f,new Set()); fold.get(f).add(k); } };
+  const sideFor=(s,dbl)=>{
+    const id=(dbl?"D":"S")+s; let e=sides.get(id);
+    if(!e){
+      const ps=(dbl ? String(s).split("/") : [String(s)]).map(p=>p.trim()).filter(p=>p && !isByeName(p)), ks=ps.map(keyOf);
+      ps.forEach((p,i)=>{ learn(p,ks[i]); learn(canonName(p),ks[i]); });
+      sides.set(id, e={keys:ks, text:" "+ps.flatMap(p=>[mFold(p),mFold(canonName(p))]).join(" ")+" "});
+    }
+    return e;
+  };
+  const evFor=m=>{
+    const id=m.event+"|"+m.season; let e=evs.get(id);
+    if(!e){ names.add(m.event);
+      evs.set(id, e={type:eventType(m), surface:surfaceOf(m), date:whenOf(m.event,m.season), rr:matchBucket({...m,stage:"Qualifying"})==="main", fold:mFold(m.event)}); }
+    return e;
+  };
+  const rows=MATCHES.map(m=>{ const dbl=m.disc==="Doubles", ev=evFor(m); [m.winnerCountry,m.loserCountry].forEach(c=>{ if(c) codes.add(c); });
+    return {m, ev, w:sideFor(m.winner,dbl), l:sideFor(m.loser,dbl), round:m.stage!=="Main"&&ev.rr?"RR":m.round, main:m.stage==="Main"||ev.rr}; });
+  /* the latest tournament first, and in it the final before the rounds that led to it */
+  rows.sort((a,b)=>a.ev.date!==b.ev.date ? (a.ev.date<b.ev.date?1:-1) : a.m.event!==b.m.event ? (a.m.event<b.m.event?-1:1)
+    : roundRank(a.m.round)-roundRank(b.m.round) || (a.m.disc<b.m.disc?1:a.m.disc>b.m.disc?-1:0) || (a.m.id||0)-(b.m.id||0));
+  ALIAS.forEach((to,from)=>{ if(!raw.has(from)) raw.set(from, keyOf(from)); });
+  const cc=new Set(); codes.forEach(c=>c.split("/").forEach(x=>{ if(/^[A-Z]{3}$/.test(x.trim())) cc.add(x.trim().toLowerCase()); }));
+  const n=new Map(); rows.forEach(r=>{ if(!r.m.isBye) [r.w,r.l].forEach(s=>s.keys.forEach(k=>n.set(k,(n.get(k)||0)+1))); });
+  return (M_IX={key, rows, raw, fold, n, events:[...names].map(n=>[n,mFold(n)]), codes:cc});
+}
+
+/* The search as a list of conditions, all of which have to hold. The longest
+   run of words that is somebody's name, or a tournament's, is taken whole:
+   "Taz Warrior 2015" is one player and one season. */
+const M_ROUNDS = {final:"F",finals:"F",f:"F",semifinal:"SF",semifinals:"SF",semi:"SF",semis:"SF",sf:"SF",quarterfinal:"QF",quarterfinals:"QF",qf:"QF",
+  r16:"R16",r32:"R32",r64:"R64",r128:"R128",rr:"RR",qfr:"QFR",qr1:"QR1",qr2:"QR2",qr3:"QR3"};
+const M_SURF = {clay:["CL"],grass:["G"],hard:["H"],indoor:["IH"],indoors:["IH"]};
+function mParse(q){
+  const ix=mIndex(), words=String(q).toLowerCase().replace(/_/g," ").replace(/\//g," / ").replace(/\bindoor hard\b/g,"indoor").split(/\s+/).filter(Boolean), out=[]; let join=false;
+  for(let i=0;i<words.length;){
+    if(words[i]==="/"){ join=true; i++; continue; }
+    let c=null, n=0;
+    for(let len=Math.min(5,words.length-i);len>0 && !c;len--){
+      const part=words.slice(i,i+len); if(part.includes("/")) continue;
+      const text=part.join(" "), f=mFold(text), keys=ix.raw.has(text) ? new Set([ix.raw.get(text)]) : ix.fold.get(f);
+      const evs=f.length>2 ? ix.events.filter(e=>e[1]===f || e[1].startsWith(f+" ")).map(e=>e[0]) : [];
+      if(keys || evs.length) c={keys, events:evs.length?new Set(evs):null, text:f}, n=len;
+    }
+    const w=words[i], one=n<2;
+    if(!c && /^(v|vs\.?|against|and|&|the|at|in)$/.test(w)){ i++; continue; }
+    if(!c) c={text:mFold(w), loose:true}, n=1;
+    if(one){                                                       // a single word can mean more than a name
+      if(/^(19|20)\d\d$/.test(w)) c={season:w, keys:c.keys, text:w};
+      if(M_ROUNDS[w]) c.round=M_ROUNDS[w];
+      if(M_SURF[w]) c.surface=M_SURF[w]; if(w==="singles"||w==="doubles") c.game=w==="singles"?"Singles":"Doubles";
+      if(w==="qualifying"||w==="qualifiers") c.qual=true;
+      if(/^challengers?$/.test(w)) c.type="ch"; if(w==="atp") c.type="atp";
+      if(c.round || c.surface || c.game || c.qual || c.type) c.loose=false;           // "final" isn't The Final Boss
+      if(ix.codes.has(w)) c.country=w.toUpperCase();
+    }
+    if(c.text || c.keys){ const last=out[out.length-1];
+      if(join && last && !last.season) out[out.length-1]={side:[...(last.side||[last]), c]}; else out.push(c); }
+    join=false; i+=n;
+  }
+  return out;
+}
+const mSideHas = (s,c) => !!(c.keys && s.keys.some(k=>c.keys.has(k))) || !!(c.loose && c.text && (c.text.length<4 ? s.text.includes(" "+c.text) : s.text.includes(c.text)));
+function mHolds(r, c){
+  if(c.side) return c.side.every(x=>mSideHas(r.w,x)) || c.side.every(x=>mSideHas(r.l,x));
+  if(mSideHas(r.w,c) || mSideHas(r.l,c)) return true;
+  if(c.events && c.events.has(r.m.event)) return true;
+  if(c.season && r.m.season===c.season) return true;
+  if(c.round && r.round===c.round) return true;
+  if(c.surface && c.surface.includes(r.ev.surface)) return true;
+  if(c.game && r.m.disc===c.game) return true;
+  if(c.qual && !r.main) return true;
+  if(c.type && r.ev.type===c.type) return true;
+  if(c.country && (String(r.m.winnerCountry).includes(c.country) || String(r.m.loserCountry).includes(c.country))) return true;
+  if(!c.loose) return false;
+  return c.text.length<4 ? (" "+r.ev.fold).includes(" "+c.text) || c.text===String(r.m.winnerSeed).toLowerCase() || c.text===String(r.m.loserSeed).toLowerCase() : r.ev.fold.includes(c.text);
+}
+/* who the search is about: one player, or one pair */
+const mOne = c => c && !c.events && !c.season && !c.country && !c.round && !c.surface && !c.game && !c.type && !c.qual && c.keys && c.keys.size===1 ? [...c.keys][0] : null;
+function mSubject(conds){
+  const people=conds.map(c=>c.side ? c.side.map(mOne) : [mOne(c)]).filter(k=>k.every(Boolean));
+  return people.length===1 ? {keys:people[0], name:people[0].map(k=>canonName(k)).join(" / ")} : null;
+}
+
+/* "chris" is Chris., but it could have been the start of Chris 84 */
+function mOthers(conds){
+  const c=conds.length===1 && conds[0], k=mOne(c); if(!k || c.text.includes(" ") || c.text.length<3) return [];
+  const ix=mIndex(), out=new Set(); ix.fold.forEach((keys,f)=>{ if(f!==c.text && f.startsWith(c.text)) keys.forEach(x=>{ if(x!==k) out.add(x); }); });
+  return [...out].sort((a,b)=>(ix.n.get(b)||0)-(ix.n.get(a)||0)).slice(0,4).map(x=>canonName(x));
+}
+
+const mRank = v => Number(v)>0 ? Number(v) : 0;
+const M_RESULT = {
+  upset:r=>mRank(r.m.winnerRank) && mRank(r.m.loserRank) && mRank(r.m.winnerRank)>mRank(r.m.loserRank),
+  top10:r=>mRank(r.m.loserRank) && mRank(r.m.loserRank)<=10, no1:r=>mRank(r.m.loserRank)===1,
+  level:r=>r.m.winnerScore===r.m.loserScore && r.m.winnerScore>0};
+const M_SORT = {high:r=>+r.m.winnerScore, margin:r=>r.m.winnerScore-r.m.loserScore,
+  upset:r=>mRank(r.m.winnerRank)&&mRank(r.m.loserRank) ? mRank(r.m.winnerRank)-mRank(r.m.loserRank) : -1e6};
+function mFind(){
+  const f=MF, [from,to]=f.from && f.to && f.from>f.to ? [f.to,f.from] : [f.from,f.to], conds=mParse(f.q), res=M_RESULT[f.result];
+  const rows=mIndex().rows.filter(r=>{ const m=r.m;
+    return (EDIT || !m.isBye) && (!from||m.season>=from) && (!to||m.season<=to) && (!f.game||m.disc===f.game) && (!f.events||r.ev.type===f.events)
+      && (!f.event||m.event===f.event) && (!f.surface||r.ev.surface===f.surface)
+      && (!f.round||(f.round==="main"?r.main:f.round==="qual"?!r.main:r.round===f.round)) && (!res||(!m.isBye && res(r))) && conds.every(c=>mHolds(r,c)); });
+  const by=M_SORT[f.sort];
+  if(f.sort==="old") rows.reverse(); else if(by) rows.sort((a,b)=>by(b)-by(a));
+  return {rows, conds};
+}
+
+/* the address, and the filters in words */
+function mHash(){
+  const out=[]; Object.keys(MF_START).forEach(k=>{ const v=String(MF[k]).trim(); if(v && v!==MF_START[k]) out.push(k+"="+encodeURIComponent(v)); });
+  return "matches"+(out.length?"/"+out.join("&"):"");
+}
+function mFromHash(query){
+  Object.assign(MF, MF_START); M_SHOW=M_PAGE;
+  String(query||"").split("&").forEach(p=>{ const i=p.indexOf("="), k=p.slice(0,i); if(i<1) return;
+    let v=""; try{ v=decodeURIComponent(p.slice(i+1).replace(/\+/g," ")); }catch(e){ return; }
+    if(k==="season") MF.from=MF.to=v; else if(k in MF_START && (!MF_WORDS[k] || MF_WORDS[k].some(o=>o[0]===v))) MF[k]=v; });
+}
+function openMatches(want){ Object.assign(MF, MF_START, want); M_SHOW=M_PAGE; setHash(mHash()); openView("matches"); }
+function mWords(){
+  const f=MF, say=(k,v)=>{ const o=MF_WORDS[k].find(o=>o[0]===v)||["",""]; return o[2]||o[1]; }, low=s=>s.charAt(0).toLowerCase()+s.slice(1);
+  return [!f.from&&!f.to?"":f.from===f.to?f.from:f.from&&f.to?`${f.from<f.to?f.from:f.to}\u2013${f.from<f.to?f.to:f.from}`:f.from?(+f.from===Math.max(...loadedYears())?f.from:`since ${f.from}`):`up to ${f.to}`,
+    f.event, f.game?f.game.toLowerCase():"", f.events?(f.events==="atp"?"ATP events":low(say("events",f.events))):"", f.surface?SURFACE_NAME[f.surface].toLowerCase():"",
+    f.round?(/^R\d|^Q/.test(f.round)?f.round:low(say("round",f.round))):"", f.result?low(say("result",f.result)):"", f.sort!=="new"?low(say("sort",f.sort)):""].filter(Boolean);
+}
+
+/* names in the order they were posted, which is the order of the countries */
+const mNames = (m,s) => (m.disc==="Doubles" ? String(m[s]).split("/") : [String(m[s])]).map(p=>isByeName(p.trim())?"Bye":canonName(p.trim())).join("/");
+const mCountry = c => { const p=String(c||"").split("/").map(x=>x.trim()).filter(x=>x && !/\?/.test(x)); return p.length===2 && p[0]===p[1] ? p[0] : p.join("/"); };
+const mSRs = m => (+m.winnerSC||+m.loserSC) ? `${m.winnerSC}\u2013${m.loserSC}` : "";
+const mScore = m => m.isBye ? "" : (+m.winnerScore||+m.loserScore||EDIT) ? `${m.winnerScore}\u2013${m.loserScore}` : "";
+/* The download has a column for everything. */
+const MATCH_COLS = [
+  {k:"event",h:"Event"}, {k:"season",h:"Season"}, {k:"disc",h:"Discipline"},
+  {k:"stage",h:"Stage",csv:r=>r.stage!=="Main" && isMainDraw(r)?"Main":r.stage}, {k:"round",h:"Round",csv:r=>roundOf(r)},
+  ...["winner","loser"].flatMap(s=>{ const S=s==="winner"?"Winner":"Loser"; return [{k:s+"Seed",h:S+" Seed"}, {k:s,h:S,csv:r=>mNames(r,s)}, {k:s+"Country",h:S+" Country",csv:r=>r[s+"Country"]==="/"?"":r[s+"Country"]}]; }),
+  {k:"winnerScore",h:"Winner Score"}, {k:"loserScore",h:"Loser Score"},
+  {k:"winnerSC",h:"Winner SRs",csv:r=>mSRs(r)?r.winnerSC:""}, {k:"loserSC",h:"Loser SRs",csv:r=>mSRs(r)?r.loserSC:""},
+  {k:"winnerRank",h:"Winner Rank",csv:r=>mRank(r.winnerRank)||""}, {k:"loserRank",h:"Loser Rank",csv:r=>mRank(r.loserRank)||""},
+  {k:"surface",h:"Surface",csv:r=>SURFACE_NAME[surfaceOf(r)]||""}, {k:"type",h:"Event Type",csv:r=>({atp:"ATP",ch:"Challenger",team:"Team/Exhibition"})[eventType(r)]}];
+
+function mCss(){
+  if($("mCss")) return;
+  const st=document.createElement("style"); st.id="mCss";
+  st.textContent=`
+#v-matches .controls .sel{width:138px}
+#v-matches .tstat .linkish{margin-left:4px}
+#v-matches .malso{display:block;font-size:12px;margin-top:3px}
+.mtab td{vertical-align:top;white-space:normal;padding:8px 14px 8px 0}
+.mtab th{cursor:default;padding-left:0;padding-right:14px}
+.mtab th:hover{color:var(--slate)}
+.mtab td.rnd{white-space:nowrap;width:64px;padding-top:10px}
+.mtab td.sco{white-space:nowrap;width:104px;font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+.mtab .side{width:34%}
+.mtab th small{font-size:inherit;opacity:.65;margin-left:3px}
+.mtab td.sco small{color:var(--slate);font-size:11px;margin-left:7px}
+.mtab td small.x{font-family:"IBM Plex Mono",monospace;font-size:10.5px;color:var(--slate);margin-left:8px;white-space:nowrap}
+.mtab td.won{font-weight:600}
+.mtab td.won small{font-weight:400}
+.mtab .sd{font-weight:400;color:var(--slate)}
+.mtab tr.sub td{padding:20px 0 6px;border-bottom-color:var(--rule-strong);font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:18px;letter-spacing:.02em}
+.mtab tr.sub:first-child td{padding-top:12px}
+.mtab tr.sub .linkish{border-bottom:0}
+.mtab tr.sub small{font-family:"IBM Plex Sans",sans-serif;font-weight:400;font-size:12px;color:var(--slate);letter-spacing:0;margin-left:10px}
+.mres{display:inline-block;width:14px;margin-right:6px;font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:600;color:var(--slate)}
+.mres.w{color:var(--ball)}
+.mtab .ph{display:none}
+.mmore{margin:16px 0 0}
+@media(max-width:700px){
+  #v-matches .controls.fold .sel{width:auto}
+  .mtab td,.mtab th{padding-right:9px}
+  .mtab td:last-child,.mtab th:last-child{padding-right:0}
+  .mtab{font-size:13px;table-layout:fixed}
+  .mtab th.hR{width:47px} .mtab th.hS{width:62px} .mtab th.hT{width:25%}
+  .mtab th small{display:none}
+  .mtab td{overflow-wrap:anywhere}
+  .mtab.flat .rnd,.mtab.flat .hR{display:none}
+  .mtab.flat .ph{display:block;margin-top:2px;font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--ball)}
+  .mtab td.rnd,.mtab td.sco,.mtab .side{width:auto}
+  .mtab td.sco small{display:block;margin-left:0}
+  .mtab td small.x{display:block;margin:2px 0 0}
+  .mres{display:block;width:auto;margin:2px 0 0}
+}
+`;
+  document.head.appendChild(st);
+}
+
+/* one side: the seed, the names, then the country and the rank at the time */
+function mSide(m, s){
+  const w=document.createElement("span"), seed=String(m[s+"Seed"]||"").trim(), bye=String(m[s]).split("/").every(p=>isByeName(p.trim()));
+  if(seed){ const d=document.createElement("span"); d.className="sd"; d.textContent=`(${seed}) `; w.append(d); }
+  w.append(bye ? "Bye" : nameLinks(m[s], m.disc));
+  const rk=mRank(m[s+"Rank"]), x=[mCountry(m[s+"Country"]), rk?"#"+rk:""].filter(Boolean).join(" \u00b7 ");
+  if(x && !bye){ const d=document.createElement("small"); d.className="x"; d.textContent=x; w.append(d); }
+  return w;
+}
+/* The table of what was found, under tournament headings when it is in date
+   order. "plain" is the version for a picture: no links, countries or ranks. */
+function mTable(rows, subject, plain){
+  const dated=MF.sort==="new"||MF.sort==="old", t=document.createElement("table"); t.className="mtab"+(dated?"":" flat");
+  const heads=[...(dated?[]:["Tournament"]),"Round","Winner","Score","Loser"], tr0=document.createElement("tr");
+  heads.forEach(h=>{ const th=document.createElement("th"); th.className="nosort h"+h[0]; th.textContent=h; if(h==="Score"&&!plain) th.insertAdjacentHTML("beforeend"," <small>SRs</small>"); tr0.appendChild(th); });
+  if(EDIT && !plain){ const th=document.createElement("th"); th.className="nosort editcol"; tr0.appendChild(th); }
+  t.createTHead().appendChild(tr0); const tb=t.createTBody(); let at=null;
+  const td=(tr,cls,node)=>{ const d=document.createElement("td"); d.className=cls; d.append(node); tr.appendChild(d); return d; };
+  const evLink=m=>{ if(plain) return h2hAt(m); const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=h2hAt(m); b.title="Open the draw"; b.addEventListener("click",()=>showEvent(m.event,m.season)); return b; };
+  rows.forEach(r=>{ const m=r.m, id=m.event+"|"+m.season;
+    if(dated && id!==at){ at=id; const g=document.createElement("tr"); g.className="sub"; const d=td(g,"",evLink(m)); d.colSpan=heads.length+(EDIT&&!plain?1:0);
+      const note=[SURFACE_NAME[r.ev.surface]||"", r.ev.type==="ch"?"Challenger":r.ev.type==="team"?"Team event or exhibition":""].filter(Boolean).join(" \u00b7 ");
+      if(note && !plain){ const s=document.createElement("small"); s.textContent=note; d.append(s); } tb.appendChild(g); }
+    const tr=document.createElement("tr");
+    if(!dated){ const d=td(tr,"",evLink(m)); if(!plain){ const s=document.createElement("small"); s.className="ph"; s.textContent=r.round; d.append(s); } }
+    const c=td(tr,"rnd",r.round);
+    if(subject && !plain){ const won=subject.keys.every(k=>r.w.keys.includes(k)), e=document.createElement("span"); e.className="mres"+(won?" w":""); e.textContent=won?"W":"L"; e.title=`${subject.name} ${won?"won":"lost"}`; c.prepend(e); }
+    const side=s=>plain ? ((m[s+"Seed"]?`(${m[s+"Seed"]}) `:"")+h2hName(mNames(m,s))) : mSide(m,s);
+    td(tr,"side won",side("winner"));
+    const sc=td(tr,"sco"+(plain?" mono":""), mScore(m)||"\u2014"), sr=mSRs(m); if(!mScore(m)) sc.title=m.isBye?"":"No score was kept";
+    if(sr){ if(plain) sc.append(m.winnerScore===m.loserScore?` (${sr})`:""); else { const s=document.createElement("small"); s.textContent=sr; s.title="SRs: right set scores"; sc.append(s); } }
+    td(tr,"side lose",side("loser"));
+    if(EDIT && !plain) td(tr,"editcol",mEdit(m));
+    tb.appendChild(tr); });
+  return t;
+}
+/* the editor's two buttons, which work on the match itself */
+function mEdit(r){
+  const b=document.createElement("button"); b.className="flip"; b.textContent="\u21C5";
+  b.title="Swap winner and loser";
+  b.setAttribute("aria-label",`Swap winner and loser for ${mNames(r,"winner")} against ${mNames(r,"loser")}`);
+  b.addEventListener("click",()=>{ swapRow(r); markDirty(); refreshAll(); });
+  const x=document.createElement("button"); x.className="flip"; x.textContent="\u00d7";
+  x.title="Remove this match";
+  x.setAttribute("aria-label",`Remove ${mNames(r,"winner")} against ${mNames(r,"loser")}`);
+  x.addEventListener("click",()=>{ snapshot("match removal"); removeMatches([r]); markDirty(); refreshAll(); });
+  const wrap=document.createElement("span"); wrap.append(b, x); return wrap;
+}
+
+/* The controls are made once and kept, so typing is never interrupted. */
+function mControls(){
+  const mount=$("matchesMount"); if(!mount || $("mControls")) return !!mount;
+  tabCss(); mCss();
+  const bar=document.createElement("div"); bar.className="controls fold"; bar.id="mControls";
+  const set=(k,v,wait)=>{ MF[k]=v; M_SHOW=M_PAGE; clearTimeout(M_WAIT); if(wait) M_WAIT=setTimeout(renderMatches,180); else renderMatches(); };
+  const q=document.createElement("input"); q.type="text"; q.id="mQ"; q.autocomplete="off"; q.spellcheck=false; q.placeholder="Players, tournament, season\u2026";
+  q.addEventListener("input",()=>set("q",q.value,true)); q.addEventListener("change",()=>{ if(MF.q!==q.value || M_WAIT) set("q",q.value); });
+  const fold=document.createElement("button"); fold.type="button"; fold.className="btn foldbtn"; fold.id="mFold"; fold.textContent="Filters"; fold.setAttribute("aria-expanded","false"); fold.setAttribute("aria-controls","mControls");
+  fold.addEventListener("click",()=>fold.setAttribute("aria-expanded",String(bar.classList.toggle("open"))));
+  const sel=(k,id,label,opts,cls)=>{ const s=selectOf(opts, MF[k], v=>set(k,v)); s.id=id; const f=field(label,s,cls||"sel"); f.querySelector("label").htmlFor=id; return f; };
+  const f0=field("Search",q,"grow keep"); f0.querySelector("label").htmlFor="mQ";
+  bar.append(f0, fold, sel("from","mFrom","From",[["","First season"]],"sm"), sel("to","mTo","To",[["","Latest season"]],"sm"), sel("game","mGame","Game",MF_WORDS.game,"sel"),
+    sel("events","mType","Events",MF_WORDS.events,"sel"), sel("event","mEvent","Tournament",[["","All"]],"sel"), sel("surface","mSurf","Surface",[["","All surfaces"],...SURFACES.map(s=>[s,SURFACE_NAME[s]])],"sm"),
+    sel("round","mRound","Round",MF_WORDS.round,"sm"), sel("result","mResult","Result",MF_WORDS.result,"sel"), sel("sort","mSort","Order",MF_WORDS.sort,"sel"));
+  const tbar=document.createElement("div"); tbar.className="tbar"; const stat=document.createElement("p"); stat.className="tstat"; stat.id="mStat"; stat.setAttribute("role","status");
+  const tools=document.createElement("div"); tools.className="ttools";
+  const link=document.createElement("button"); link.type="button"; link.className="btn sm"; link.textContent="Copy link";
+  link.addEventListener("click",()=>copyText(siteLink(mHash())).then(()=>{ link.textContent="Copied"; },()=>{ link.textContent="Couldn\u2019t copy"; }).then(()=>setTimeout(()=>{ link.textContent="Copy link"; },1800)));
+  const csv=document.createElement("button"); csv.type="button"; csv.className="btn sm"; csv.id="btnMcsv"; csv.textContent="Download CSV"; csv.addEventListener("click",()=>downloadCsv(MATCH_COLS, M_ALL.map(r=>r.m), "matches.csv"));
+  tools.append(link, mtfButton(mPost), pictureButton(()=>{ const h=mHead(); return {title:h.title, file:["matches",h.title,...mWords().slice(0,3)], make:mPicture}; },"",undefined,true), csv);
+  tbar.append(stat, tools);
+  const box=document.createElement("div"); box.className="tablescroll"; box.id="mBox";
+  mount.replaceChildren(bar, tbar, box);
+  return true;
+}
+/* the seasons and tournaments to choose from, and what is chosen */
+function mOptions(){
+  const put=(id,first,list,val)=>{ const s=$(id), want=first+"|"+list.join("|"); if(s.dataset.has!==want){ s.dataset.has=want; s.innerHTML=`<option value="">${first}</option>`; list.forEach(v=>{ const o=document.createElement("option"); o.value=v; o.textContent=v; s.appendChild(o); }); }
+    /* a choice from an address can come before its season has loaded */
+    if(val && !list.includes(val)){ const o=document.createElement("option"); o.value=val; o.textContent=val; s.appendChild(o); s.dataset.has=""; } s.value=val; };
+  const yrs=[...loadedYears()].sort((a,b)=>a-b).map(String); put("mFrom","First season",yrs,MF.from); put("mTo","Latest season",yrs,MF.to);
+  const ev=new Set(); mIndex().rows.forEach(r=>{ if(!MF.events||r.ev.type===MF.events) ev.add(r.m.event); });
+  if(MF.event && msAllLoaded() && !ev.has(MF.event)) MF.event="";
+  put("mEvent","All",[...ev].sort((a,b)=>a.localeCompare(b)),MF.event);
+  [["mGame","game"],["mType","events"],["mSurf","surface"],["mRound","round"],["mResult","result"],["mSort","sort"]].forEach(([id,k])=>{ $(id).value=MF[k]; });
+  const q=$("mQ"); if(q.value!==MF.q && document.activeElement!==q) q.value=MF.q; else if(q.value.trim()!==String(MF.q).trim()) q.value=MF.q;
+  const n=["from","to","game","events","event","surface","round","result"].filter(k=>MF[k]).length+(MF.sort!=="new"?1:0); $("mFold").textContent=`Filters${n?` (${n})`:""}`;
+}
+
+let M_LAST={conds:[], subject:null};
+function renderMatches(){
+  clearTimeout(M_WAIT); M_WAIT=0;
+  if(!viewOn("v-matches") || !mControls()) return;
+  const box=$("mBox"), stat=$("mStat"); if(!box) return;
+  if(!MATCHES.length){ stat.textContent=""; box.innerHTML=`<div class="empty"><strong>${LOADING?"Loading\u2026":"No matches yet"}</strong>${!LOADING&&EDIT?"Add a draw on the first tab.":""}</div>`; return; }
+  mOptions();
+  const {rows,conds}=mFind(), subject=mSubject(conds); M_ALL=rows; M_LAST={conds,subject};
+  const btn=(text,go)=>{ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=text; b.addEventListener("click",go); return b; };
+
+  /* how many, and how the player searched for did in them */
+  stat.textContent=mSays();
+  const two=conds.length===2 ? conds.map(c=>c.side?null:mOne(c)) : [];
+  if(two[0] && two[1] && two[0]!==two[1] && rows.length) stat.append(" ", btn(`Compare ${canonName(two[0])} and ${canonName(two[1])}`, ()=>openH2H(canonName(two[0]), canonName(two[1]), MF.game==="Doubles"?"Doubles":"Singles")));
+  if(Object.keys(MF_START).some(k=>k!=="q" && MF[k]!==MF_START[k]) || MF.q.trim()) stat.append(" ", btn("Clear", ()=>{ Object.assign(MF, MF_START); $("mQ").value=""; M_SHOW=M_PAGE; renderMatches(); }));
+
+  const also=mOthers(conds);
+  if(also.length){ const s=document.createElement("span"); s.className="malso"; s.append("Or did you mean "); also.forEach((x,i,a)=>s.append(i?(i===a.length-1?" or ":", "):"", btn(x,()=>{ MF.q=x; $("mQ").value=x; M_SHOW=M_PAGE; renderMatches(); }))); s.append("?"); stat.append(s); }
+
+  if(!rows.length){
+    const e=document.createElement("div"); e.className="empty"; e.innerHTML="<strong>No matches found</strong>";
+    /* a word nothing answers to may be a name with a slip in it */
+    const odd=msAllLoaded() ? conds.flatMap(c=>c.side||[c]).find(c=>c.loose && c.text.length>3 && !mIndex().rows.some(r=>mHolds(r,c))) : null, near=odd ? h2hNear(odd.text,"Singles") : [];
+    if(near.length){ e.append("Did you mean "); near.slice(0,3).forEach((n,i,a)=>e.append(i?(i===a.length-1?" or ":", "):"", btn(n.name,()=>{ const s=$("mQ"); const v=mSwapWord(MF.q, odd.text, n.name); s.value=v; MF.q=v; renderMatches(); }), i===a.length-1?"?":"")); }
+    else e.append(msAllLoaded() ? "Try fewer filters, or fewer words in the search." : "Earlier seasons are still loading.");
+    box.replaceChildren(e);
+  } else {
+    const t=mTable(rows.slice(0,M_SHOW), subject); box.replaceChildren(t);
+    if(rows.length>M_SHOW){
+      const p=document.createElement("p"); p.className="mmore"; const b=document.createElement("button"); b.type="button"; b.className="btn"; b.textContent=`Show ${Math.min(M_PAGE*2, rows.length-M_SHOW)} more`;
+      b.addEventListener("click",()=>{ M_SHOW+=M_PAGE*2; const y=scrollY; renderMatches(); scrollTo(0,y); });
+      const s=document.createElement("span"); s.className="dim"; s.style.marginLeft="12px"; s.textContent=`${Math.min(M_SHOW,rows.length).toLocaleString()} of ${rows.length.toLocaleString()} shown`; p.append(b,s); box.appendChild(p);
+    }
+  }
+  if(EDIT || location.hash.slice(1).split("/")[0]!=="matches") return;
+  const h="#"+mHash(); if(location.hash!==h) history.replaceState(history.state, "", h);          // no extra step for the back button
+}
+/* the word in the search that wasn't understood, swapped for a name */
+const mSwapWord = (q, bad, good) => { let done=false; return String(q).split(/(\s+|\/)/).map(w=>!done && mFold(w)===bad ? (done=true, good) : w).join(""); };
+function mSays(){
+  const n=M_ALL.length, s=M_LAST.subject; let out=`${n.toLocaleString()} match${n===1?"":"es"}${EDIT?", byes included":""}`;
+  if(s && n){ let w=0, l=0; M_ALL.forEach(r=>{ if(r.m.isBye) return; s.keys.every(k=>r.w.keys.includes(k)) ? w++ : l++; }); out+=`: ${s.name} won ${w.toLocaleString()} and lost ${l.toLocaleString()}`; }
+  const words=mWords(); return out+(words.length?` \u00b7 ${words.join(" \u00b7 ")}`:"")+".";
+}
+/* the search and the filters as a heading */
+function mHead(){
+  const q=M_LAST.conds.map(c=>c.side ? c.side.map(x=>mOne(x)?canonName(mOne(x)):x.text).join(" / ") : mOne(c) ? canonName(mOne(c)) : c.events&&c.events.size===1 ? [...c.events][0] : c.text).join(", ");
+  return {title:q ? q.charAt(0).toUpperCase()===q.charAt(0) || mOne(M_LAST.conds[0]) ? q : q.charAt(0).toUpperCase()+q.slice(1) : "Matches", says:mSays()};
+}
+function mPost(){
+  const h=mHead(), rows=M_ALL.slice(0,25), dated=MF.sort==="new"||MF.sort==="old", out=[bb(h.title==="Matches"?h.title:`${h.title}: matches`), h.says]; let at=null;
+  rows.forEach(r=>{ const id=h2hAt(r.m); if(dated && id!==at){ at=id; out.push("", bb(id)); } else if(!dated && at===null){ at=id; out.push(""); }
+    out.push(`${dated?"":id+" "}${r.round}: ${mtfMatch(r.m)}`); });
+  if(M_ALL.length>rows.length) out.push("", `The first ${rows.length} of ${M_ALL.length.toLocaleString()}.`);
+  return out.concat("", siteLink(mHash())).join("\n");
+}
+function mPicture(){
+  const h=mHead(), n=12;
+  return tablePicture("Matches", h.title, h.says+(M_ALL.length>n?` The first ${n}.`:""), mTable(M_ALL.slice(0,n), null, true));
+}
+
+/* ==================================================================
    TABLE INSTANCES
    ================================================================== */
-const tMatches = makeTable({head:"mHead",body:"mBody",empty:"mEmpty",
-  cols:()=>MATCH_COLS, rows:matchRows, defaultSort:"when", defaultDir:-1, rowClass:r=>r.tied?"tied":"",
-  extraHead:true, extraCell:r=>{
-    const b=document.createElement("button"); b.className="flip"; b.textContent="\u21C5";
-    b.title="Swap winner and loser";
-    b.setAttribute("aria-label",`Swap winner and loser for ${canonName(r.winner)} against ${canonName(r.loser)}`);
-    b.addEventListener("click",()=>{ swapRow(r); markDirty(); refreshAll(); });
-    const x=document.createElement("button"); x.className="flip"; x.textContent="\u00d7";
-    x.title="Remove this match";
-    x.setAttribute("aria-label",`Remove ${canonName(r.winner)} against ${canonName(r.loser)}`);
-    x.addEventListener("click",()=>{
-      snapshot("match removal"); removeMatches([r]); markDirty(); refreshAll(); });
-    const wrap=document.createElement("span");
-    wrap.appendChild(b); wrap.appendChild(x);
-    return wrap; }});
+const byRecord = (a,b)=>b.w-a.w || a.l-b.l || String(a.player||a.team).localeCompare(String(b.player||b.team));
 const tPlayers = makeTable({head:"pHead",body:"pBody",empty:"pEmpty",
-  cols:playerCols, rows:playerRows, defaultSort:"w", defaultDir:-1});
+  cols:playerCols, rows:playerRows, defaultSort:"w", defaultDir:-1, tie:byRecord,
+  screen:(rows,st)=>screenRows("players",rows,st), after:st=>afterTable("players",st), touched:()=>{ delete WANT.players; }});
 const tTeams   = makeTable({head:"tHead",body:"tBody",empty:"tEmpty",
-  cols:teamCols, rows:teamRows, defaultSort:"w", defaultDir:-1});
+  cols:teamCols, rows:teamRows, defaultSort:"w", defaultDir:-1, tie:byRecord,
+  screen:(rows,st)=>screenRows("teams",rows,st), after:st=>afterTable("teams",st), touched:()=>{ delete WANT.teams; }});
 const tTitles  = makeTable({head:"ttHead",body:"ttBody",empty:"ttEmpty",
   cols:()=>TITLE_COLS, rows:titleRows, defaultSort:"when", defaultDir:-1});
 
@@ -9149,7 +12299,7 @@ function renderReview(){
         row.event=p.event; row.season=p.season; row.week=p.week;
         const wk=tourWeeks("Singles").find(w=>w.name===p.week && (w.season||"")===(p.season||"")); if(wk) applyRanks(row,wk);
         const k=matchKey(row);
-        if(SEEN.has(k)) DUPES.push(row); else { SEEN.add(k); MATCHES.push(row); }
+        if(SEEN.has(k)) DUPES.push(row); else { SEEN.add(k); MATCHES.push(row); MATCH_DIRTY.add(row.season||"unknown"); }
         PENDING.splice(PENDING.indexOf(p),1);
         markDirty(); refreshAll();
       });
@@ -9327,8 +12477,7 @@ function renderMissing(box, missing){
       <span class="ctx">${text}<br><span class="dim">${esc(where(it))}</span></span>`;
     const go=document.createElement("button"); go.className="btn sm"; go.textContent="Open";
     go.title="Look at this draw";
-    go.addEventListener("click",()=>{ showEvent(it.event,it.season);
-      EVENT_UI.disc=it.disc; EVENT_UI.stage=it.stage; renderEvent(); });
+    go.addEventListener("click",()=>showEvent(it.event, it.season, it.disc, it.stage));
 
     if(it.kind==="restore")
       q.appendChild(act("Add it", ()=>{ snapshot("match restored"); restoreMatch(it, it.winner, it.loser); }));
@@ -9685,7 +12834,7 @@ function renderIssues(){
         <span class="ctx">${esc(canonName(r.winner))} def. ${esc(canonName(r.loser))}
         ${r.winnerScore}\u2013${r.loserScore}</span>`;
       const b=document.createElement("button"); b.className="btn sm"; b.textContent="Add anyway";
-      b.addEventListener("click",()=>{ MATCHES.push(r); SEEN.add(matchKey(r)); DUPES.splice(DUPES.indexOf(r),1); markDirty(); refreshAll(); });
+      b.addEventListener("click",()=>{ MATCHES.push(r); MATCH_DIRTY.add(r.season||"unknown"); SEEN.add(matchKey(r)); DUPES.splice(DUPES.indexOf(r),1); markDirty(); refreshAll(); });
       const d=document.createElement("button"); d.className="btn sm"; d.textContent="Discard";
       d.addEventListener("click",()=>{ DUPES.splice(DUPES.indexOf(r),1); markDirty(); refreshAll(); });
       q.appendChild(b); q.appendChild(d); s.appendChild(q);
@@ -9824,9 +12973,12 @@ function nowOptions(){
 function levelNotes(){
   const list=tour=>{ const w=latestWeek(tour);
     return w ? ` Ranking is from the ${weekLabel(w)} ${tour.toLowerCase()} list; NR isn\u2019t on it.` : ""; };
-  setText("pLevelNote", LEVEL_NOTE[playerLevel()]+list("Singles"));
-  setText("tLevelNote", LEVEL_NOTE[teamLevel()]+(teamView()==="players" ? list("Doubles")
-    : " Last played is the pair\u2019s latest tournament at any level; a yellow dot means it was in the past year."));
+  const pk=` Picks vs avg is right picks against everyone else in the same rounds, from ${PICK_MIN} rounds up. Set scores are on record from mid-2018.`
+    +" Best surface needs 10 matches on it. Sorted by Win % or Best surface, the table leaves out short records unless you choose otherwise.";
+  const hi=" Career high is from any ranking list since 2007, whatever the filters say.";
+  setText("pLevelNote", LEVEL_NOTE[playerLevel()]+list("Singles")+hi+pk);
+  setText("tLevelNote", LEVEL_NOTE[teamLevel()]+(teamView()==="players" ? list("Doubles")+hi
+    : " Last played is the pair\u2019s latest tournament at any level; a yellow dot means it was in the past year.")+pk);
 }
 function fill(id, vals, keepAll){
   const sel=$(id), keep=sel.value;
@@ -9847,13 +12999,8 @@ function syncCalendarEvents(){
 }
 
 function syncFilters(){
-  fill("mDisc", uniq(MATCHES.map(m=>m.disc)).sort());
-  fill("mStage", uniq(MATCHES.map(m=>m.stage)).sort());
-  fillMatchEvents();
-  fill("mRound", uniq(MATCHES.map(m=>m.round))
-    .sort((a,b)=>ROUND_ORDER.indexOf(a)-ROUND_ORDER.indexOf(b)));
   syncCalendarEvents();
-  fill("pCtry", uniq(derivePlayers().map(p=>p.country)).sort());
+  fill("pCtry", uniq(derivePlayers().map(p=>p.country)).filter(c=>c!=="???").sort());
   /* From and To open on the first and latest seasons, i.e. all time. Each
      lists every season on the calendar or in the results, oldest first, so a
      span can start in a year whose results aren't in yet. Whole seasons only. */
@@ -10069,8 +13216,9 @@ function viewOn(id){
 /* Just the page being looked at. Changing tab doesn't change the data, so the
    filters, the counts and the other tables have nothing new to show. */
 function refreshView(){
-  [["v-matches",tMatches],["v-players",tPlayers],["v-teams",tTeams],["v-titles",tTitles]]
+  [["v-players",tPlayers],["v-teams",tTeams],["v-titles",tTitles]]
     .forEach(([id,t])=>{ if(EDIT || viewOn(id)) t.render(); });
+  renderMatches();
   renderRankings();
   renderCalendar(); renderEvent(); renderManagers(); renderH2H(); renderLuck(); renderProfile();
   renderOverview(); renderSeason(); renderGame(); renderRecords(); renderAwards(); renderManagerPage();
@@ -10078,6 +13226,7 @@ function refreshView(){
 
 function refreshAll(){
   syncFilters();
+  Object.keys(WANT).forEach(applyWant);
   refreshView();
   renderPreview();
   renderReview(); renderIssues(); renderSummary(); renderWeekManager();
@@ -10099,6 +13248,10 @@ function refreshAll(){
    ================================================================== */
 $("nav").addEventListener("click", e=>{
   const b=e.target.closest("button[data-view]"); if(!b) return;
+  /* the menu opens the rankings, not the last player looked at there */
+  if(/^d?rankings$/.test(b.dataset.view)) RANK_UI[rankTourOf(b.dataset.view)].player=null;
+  if(b.dataset.view==="awards") AWARDS_UI.at="";
+  if(b.dataset.view==="game") GAME_UI.at="";
   setHash(b.dataset.view);
   setTimeout(EDIT ? refreshAll : refreshView, 0);
   [...$("nav").querySelectorAll("button")].forEach(x=>x.setAttribute("aria-selected", x===b));
@@ -10121,14 +13274,14 @@ $("nav").addEventListener("click", e=>{
   label();
 })();
 
-on("mType","change",()=>{ fillMatchEvents(); tMatches.render(); });
-["mQ","mDisc","mStage","mEvent","mRound"].forEach(id=>{
-  on(id,"input",()=>tMatches.render()); on(id,"change",()=>tMatches.render()); });
+wireTable("players"); wireTable("teams");          // before the lines below, which draw the tables
 ["pQ","pFrom","pTo","pCtry","pSurf"].forEach(id=>{
   on(id,"input",()=>tPlayers.render()); on(id,"change",()=>tPlayers.render()); });
 on("pLevel","change",()=>{ levelNotes(); tPlayers.render(); });
 on("tLevel","change",()=>{ levelNotes(); tTeams.render(); });
 on("pNow","change",()=>tPlayers.render());
+on("pMin","change",()=>tPlayers.render());
+on("tMin","change",()=>tTeams.render());
 on("tNow","change",()=>tTeams.render());
 on("tQ","input",()=>tTeams.render());
 on("tView","change",()=>{
@@ -10140,9 +13293,8 @@ on("tFrom","change",()=>tTeams.render());
 on("tTo","change",()=>tTeams.render());
 on("ttQ","input",()=>tTitles.render());
 
-on("btnMcsv","click",()=>downloadCsv(MATCH_COLS,matchRows(),"matches.csv"));
-on("btnPcsv","click",()=>downloadCsv(playerCols(),playerRows(),"players.csv"));
-on("btnTcsv","click",()=>downloadCsv(teamCols(),teamRows(),teamView()==="players"?"doubles-players.csv":"teams.csv"));
+on("btnPcsv","click",()=>downloadCsv(forSheet(playerCols()),tPlayers.all(),"players.csv"));
+on("btnTcsv","click",()=>downloadCsv(forSheet(teamCols()),tTeams.all(),teamView()==="players"?"doubles-players.csv":"teams.csv"));
 on("btnTtcsv","click",()=>downloadCsv(TITLE_COLS,titleRows(),"titles.csv"));
 
 on("btnWipe", "click",()=>{
@@ -10227,7 +13379,8 @@ let LEGACY_INLINE = false;
 
 /* One step of undo, taken immediately before anything is added. Match objects
    are cloned because rank backfilling writes into them; the week list only
-   needs its array copied, since weeks are replaced rather than edited. */
+   needs its array copied, since weeks are replaced rather than edited. The two
+   edits made inside a week, its name and a player's country, are kept beside it. */
 let UNDO = null;
 function snapshot(label){
   invalidateIssues();
@@ -10240,6 +13393,10 @@ function snapshot(label){
     seen:    new Set(SEEN),
     pins:    new Map([...PINS].map(([k,v])=>[k,Object.assign({},v)])),
     alias:   new Map(ALIAS),
+    countryOk: new Map([...COUNTRY_OK].map(([k,v])=>[k,new Set(v)])),
+    names:   WEEKS.map(w=>[w,w.name,w.date]),
+    rows:    [],
+    published: [],                   // files published since, which now hold what is being undone
     dirtySeasons: new Set(SEASON_DIRTY),
     known:   new Set(KNOWN_SEASONS),
     wasDirty: DIRTY
@@ -10252,9 +13409,13 @@ function undoLast(){
   SEEN.clear(); UNDO.seen.forEach(k=>SEEN.add(k));
   PINS.clear();  UNDO.pins.forEach((v,k)=>PINS.set(k,v));
   ALIAS.clear(); UNDO.alias.forEach((v,k)=>ALIAS.set(k,v));
+  COUNTRY_OK.clear(); UNDO.countryOk.forEach((v,k)=>COUNTRY_OK.set(k,v));
+  UNDO.names.forEach(([w,n,d])=>{ w.name=n; w.date=d; });
+  UNDO.rows.forEach(([row,c])=>{ row.country=c; });
   SEASON_DIRTY.clear(); UNDO.dirtySeasons.forEach(x=>SEASON_DIRTY.add(x));
   KNOWN_SEASONS.clear(); UNDO.known.forEach(x=>KNOWN_SEASONS.add(x));
-  DIRTY = UNDO.wasDirty;
+  DIRTY = UNDO.wasDirty || !!UNDO.published.length;
+  UNDO.published.forEach(f=>{ if(f.kind==="rank") SEASON_DIRTY.add(f.season); if(f.kind==="match") MATCH_DIRTY.add(f.season); });
   reindex(); sortWeeks();
   ["Singles","Doubles"].forEach(t=>{ RANK_UI[t].week=null; RANK_UI[t].player=null; });
   UNDO = null;
@@ -10527,7 +13688,7 @@ function deserialise(data){
    only the lookups are rebuilt. */
 function reindex(){
   invalidateIssues(); invalidateRecords();
-  CAL_INDEX=null; LATEST_COUNTRY=null; DERIVED.clear();
+  CAL_INDEX=null; LATEST_COUNTRY=null; DERIVED.clear(); PICK_INDEX=null;
   REG.clear(); SEEN.clear();
   for(const w of WEEKS){
     w.index = new Map();
@@ -10848,10 +14009,13 @@ async function autoload(){
       if(rest.length){
         loadBanner("info", `Showing ${newest.slice().reverse().join(", ")} \u2014 `
           + `loading ${rest.length} earlier file${rest.length===1?"":"s"}\u2026`, "");
+        OLDER = true;
         setTimeout(async ()=>{
           const more = await Promise.all(rest.map(grab));
+          OLDER = false;
           settleSeasons(); sortWeeks(); reindex();
-          ["Singles","Doubles"].forEach(t=>{ RANK_UI[t].week=null; RANK_UI[t].player=null; });
+          /* on the site the address says what to show: a player or a list from a link stays */
+          if(EDIT) ["Singles","Doubles"].forEach(t=>{ RANK_UI[t].week=null; RANK_UI[t].player=null; });
           refreshAll();
           const bad = more.filter(x=>x.err);
           if(bad.length) loadBanner("err", `${bad.length} file${bad.length===1?"":"s"} couldn't be loaded`,
@@ -10984,7 +14148,7 @@ function checkVersion(){
 applyMode();
 refreshAll();
 checkVersion();
-autoload().then(()=>{ if(location.hash) applyHash(); });
+autoload().then(()=>{ LOADING=false; if(location.hash) applyHash(); if(!MATCHES.length) renderOverview(); });
 loadAwards();
 loadRules();
 loadStaff();

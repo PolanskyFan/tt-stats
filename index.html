@@ -253,13 +253,6 @@ h3.sec{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:22px;
 .wkrow{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--rule)}
 .wkrow:first-child{border-top:0}
 .wkrow .nm{flex:1;min-width:150px}
-.calrow{display:grid;grid-template-columns:52px 92px 1fr 54px 46px 96px 132px;gap:10px;align-items:center;
-  padding:8px 9px;border-bottom:1px solid var(--rule);font-size:13.5px}
-.calrow:hover{background:var(--panel)}
-.calrow .wk,.calrow .dt{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--slate)}
-.calhead{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.11em;text-transform:uppercase;
-  color:var(--slate);border-bottom:1px solid var(--rule-strong)}
-.calhead:hover{background:transparent}
 .surf{display:inline-block;font-family:"IBM Plex Mono",monospace;font-size:10px;padding:1px 6px;
   border:1px solid var(--rule-strong);color:var(--slate)}
 .surf.CL{color:#E08A5A;border-color:rgba(224,138,90,.4)}
@@ -267,7 +260,6 @@ h3.sec{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:22px;
 .surf.H{color:#6FC3E8;border-color:rgba(111,195,232,.4)}
 .surf.IH{color:#9C8BE8;border-color:rgba(156,139,232,.4)}
 .notrack{opacity:.5}
-@media(max-width:900px){.calrow{grid-template-columns:1fr 1fr;gap:4px}}
 .rrgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:10px 26px;margin:6px 0 4px}
 h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;text-transform:uppercase;letter-spacing:.04em;margin:10px 0 6px}
 .rrtie{border-left:2px solid var(--rule);padding:4px 0 4px 9px;margin:10px 0 0}
@@ -313,9 +305,9 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
     <span class="bars" aria-hidden="true"></span><span class="lab">Menu<b id="navCur"></b></span></button>
   <nav id="nav">
     <button data-view="live" aria-selected="false" hidden>Live</button>
-    <button data-view="home" aria-selected="false">Overview</button>
+    <button data-view="home" aria-selected="true">Overview</button>
     <button data-view="season" aria-selected="false">Seasons</button>
-    <button data-view="calendar" aria-selected="true">Calendar</button>
+    <button data-view="calendar" aria-selected="false">Calendar</button>
     <button data-view="matches" aria-selected="false">Matches</button>
     <button data-view="players" aria-selected="false">Players</button>
     <button data-view="teams" aria-selected="false">Teams</button>
@@ -338,7 +330,7 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
   
 
   <!-- CALENDAR ------------------------------------------------------- -->
-  <section class="view" id="v-home"><div id="homeMount"></div></section>
+  <section class="view on" id="v-home"><div id="homeMount"></div></section>
   <section class="view" id="v-season"><div id="seasonMount"></div></section>
   <section class="view" id="v-live"><div id="liveMount"></div></section>
   <section class="view" id="v-game"><div id="gameMount"></div></section>
@@ -346,7 +338,7 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
   <section class="view" id="v-awards"><div id="awardsMount"></div></section>
   <section class="view" id="v-manager"><div id="managerMount"></div></section>
 
-  <section class="view on" id="v-calendar"><div id="calMount"></div></section>
+  <section class="view" id="v-calendar"><div id="calMount"></div></section>
 
   <!-- PLAYER --------------------------------------------------------- -->
   <section class="view" id="v-player"><div id="playerMount"></div></section>
@@ -364,37 +356,17 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
   <section class="view" id="v-event"><div id="eventMount"></div></section>
 
   <!-- MATCHES ---------------------------------------------------------- -->
-  <section class="view" id="v-matches">
-    <div class="controls">
-      <div class="field grow"><label for="mQ">Search</label>
-        <input type="text" id="mQ" placeholder="Player, country, event…"></div>
-      <div class="field sm"><label for="mDisc">Discipline</label>
-        <select id="mDisc"><option value="">All</option></select></div>
-      <div class="field sm"><label for="mStage">Stage</label>
-        <select id="mStage"><option value="">All</option></select></div>
-      <div class="field" style="width:152px"><label for="mType">Event type</label>
-        <select id="mType"><option value="">All</option><option value="atp">ATP</option><option value="ch">Challenger</option><option value="team">Team/Exhibition</option></select></div>
-      <div class="field sm"><label for="mEvent">Event</label>
-        <select id="mEvent"><option value="">All</option></select></div>
-      <div class="field xs"><label for="mRound">Round</label>
-        <select id="mRound"><option value="">All</option></select></div>
-      <div class="field"><label>&nbsp;</label>
-        <button class="btn" id="btnMcsv">Download CSV</button></div>
-    </div>
-    <div class="tablescroll"><table><thead><tr id="mHead"></tr></thead><tbody id="mBody"></tbody></table></div>
-    <div class="empty" id="mEmpty"><strong>No matches yet</strong>Add a draw on the first tab.</div>
-  </section>
+  <section class="view" id="v-matches"><div id="matchesMount"></div></section>
 
   <!-- PLAYERS ---------------------------------------------------------- -->
   <section class="view" id="v-players">
-    <p class="lede">One table in place of eight tabs — main-draw record, titles, record against the
-      top 10 and main-draw record as a qualifier or lucky loser. Pick which events count with the
-      Events filter, and click any heading to sort.</p>
-    <div class="controls">
+    <p class="lede">Every player's singles record. Choose what counts, and click a heading to sort.</p>
+    <div class="controls fold" id="pControls">
+      <div class="field grow keep"><label for="pQ">Search</label>
+        <input type="text" id="pQ" placeholder="Player or country…"></div>
+      <button type="button" class="btn foldbtn" id="pFold" aria-expanded="false" aria-controls="pControls">Filters</button>
       <div class="field"><label for="pLevel">Events</label>
         <select id="pLevel"></select></div>
-      <div class="field grow"><label for="pQ">Search</label>
-        <input type="text" id="pQ" placeholder="Player or country…"></div>
       <div class="field sm"><label for="pFrom">From</label>
         <select id="pFrom"><option value="">First season</option></select></div>
       <div class="field sm"><label for="pTo">To</label>
@@ -405,26 +377,28 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
         <select id="pNow"><option value="">All</option><option value="1">Ranked now</option><option value="0">Not ranked</option></select></div>
       <div class="field sm"><label for="pSurf">Surface</label>
         <select id="pSurf"><option value="">All surfaces</option></select></div>
-      <div class="field"><label>&nbsp;</label>
-        <button class="btn" id="btnPcsv">Download CSV</button></div>
+      <div class="field sm"><label for="pMin">Min. matches</label>
+        <select id="pMin"><option value="">Automatic</option><option value="1">None</option><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></div>
     </div>
-    <p class="hint" id="pLevelNote"></p>
+    <div class="tbar"><p class="tstat" id="pStat" role="status"></p>
+      <div class="ttools" id="pTools"><button type="button" class="btn sm" id="btnPcsv">Download CSV</button></div></div>
+    <details class="tnote"><summary>What counts here</summary><p class="hint" id="pLevelNote"></p></details>
     <div class="tablescroll"><table><thead><tr id="pHead"></tr></thead><tbody id="pBody"></tbody></table></div>
     <div class="empty" id="pEmpty"><strong>No players yet</strong>Add a draw on the first tab.</div>
   </section>
 
   <!-- TEAMS ------------------------------------------------------------ -->
   <section class="view" id="v-teams">
-    <p class="lede">Teams are identified by their pair of players, so partner order never splits a
-      record in two. Change a partner and it's correctly a different team. Show Players for each
-      player's whole doubles record, whoever the partner was.</p>
-    <div class="controls">
-      <div class="field sm"><label for="tView">Show</label>
+    <p class="lede">Every pair's doubles record. Show Players for each player's whole doubles record,
+      whoever the partner was.</p>
+    <div class="controls fold" id="tControls">
+      <div class="field sm keep"><label for="tView">Show</label>
         <select id="tView"><option value="teams">Teams</option><option value="players">Players</option></select></div>
+      <div class="field grow keep"><label for="tQ">Search</label>
+        <input type="text" id="tQ" placeholder="Team or player…"></div>
+      <button type="button" class="btn foldbtn" id="tFold" aria-expanded="false" aria-controls="tControls">Filters</button>
       <div class="field"><label for="tLevel">Events</label>
         <select id="tLevel"></select></div>
-      <div class="field grow"><label for="tQ">Search</label>
-        <input type="text" id="tQ" placeholder="Team or player…"></div>
       <div class="field sm"><label for="tFrom">From</label>
         <select id="tFrom"><option value="">First season</option></select></div>
       <div class="field sm"><label for="tTo">To</label>
@@ -433,10 +407,12 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
         <select id="tNow"><option value="">All</option><option value="1">Played together</option><option value="0">Didn’t play</option></select></div>
       <div class="field sm"><label for="tSurf">Surface</label>
         <select id="tSurf"><option value="">All surfaces</option></select></div>
-      <div class="field"><label>&nbsp;</label>
-        <button class="btn" id="btnTcsv">Download CSV</button></div>
+      <div class="field sm"><label for="tMin">Min. matches</label>
+        <select id="tMin"><option value="">Automatic</option><option value="1">None</option><option value="10">10</option><option value="25">25</option><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></div>
     </div>
-    <p class="hint" id="tLevelNote"></p>
+    <div class="tbar"><p class="tstat" id="tStat" role="status"></p>
+      <div class="ttools" id="tTools"><button type="button" class="btn sm" id="btnTcsv">Download CSV</button></div></div>
+    <details class="tnote"><summary>What counts here</summary><p class="hint" id="tLevelNote"></p></details>
     <div class="tablescroll"><table><thead><tr id="tHead"></tr></thead><tbody id="tBody"></tbody></table></div>
     <div class="empty" id="tEmpty"><strong>No teams yet</strong>Add a doubles draw on the first tab.</div>
   </section>
@@ -463,7 +439,7 @@ h4.rrg{font-family:"Barlow Condensed",sans-serif;font-weight:600;font-size:16px;
   
 
 </div>
-<script src="app.js?v=2026-12-23k"></script>
+<script src="app.js?v=2026-12-24r"></script>
 <script src="live.js?v=2026-12-23g"></script>
 </body>
 </html>

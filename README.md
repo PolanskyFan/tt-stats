@@ -15,9 +15,9 @@ site is worked out in the browser from the data files in this repository.
 | `live.js` | The Live page: the pick scoring and tie-break rules, reading ESPN's results, and the desk's set-up panel. |
 | `live.json` | The rounds on the Live page: order of play, draw, picks and any results typed in. Made by the desk's Live tab; it isn't there until the first live round is published. |
 | `data.json` | The index: which season files exist, the tournament calendar, name merges, pinned names and countries, team titles, and every "settled" decision from the Issues tab. It holds no matches. |
-| `matches-<year>.json` | One season of results (2006 on). 2022 and the 2023 tour events are still to be filled in; The Game → Coverage lists what's missing. |
+| `matches-<year>.json` | One season of results (2006 on). 41 Challengers of 2022 are still to be filled in; The Game → What's missing lists every gap. |
 | `rankings-<year>.json` | One season of singles and doubles ranking lists (2006 on; 2007–2010 are estimates, marked "(est.)"). |
-| `awards.json` | The end-of-season Tennis Tipping Awards. Edited by hand; the editor never saves it. |
+| `awards.json` | The end-of-season Tennis Tipping Awards and their votes. Edited by hand (the note at its top says what each field is); the editor never saves it. |
 | `rules.json` | The game's rules today and their history, for The Game tab. Edited by hand; the editor never saves it. |
 | `preview.png` | The picture shown when a link to the site is shared. Every page shares the same one. |
 | `README.md` | This file. |
@@ -31,30 +31,40 @@ uploaded together. Everything else is data.
 
 | Tab | What it shows |
 |---|---|
-| **Overview** | Season span and totals, the current top five on both tours, the latest champions, and **Milestones**: the most recent 100th/200th… wins, first titles and 5th/10th… titles, plus who is closest to their next one. |
-| **Seasons** | One page a year, with Singles/Doubles: year-end (or latest) top 10 against the first list of the year, weeks at no. 1, the Grand Slam, Masters and Finals champions, the season's leaders (titles, wins, win rate), biggest climbers, newcomers (first ranked that season), players who left the rankings that season with a career high in the top 100 (each opens to a short career summary: rankings, titles, best Grand Slam, last match, tournaments managed, awards), the awards, and every tournament with its champions and manager. Seasons with no results still show their rankings, awards and calendar. Season numbers on player pages open these. |
-| **Calendar** | Every tournament of a season with its surface, draw sizes and manager. Challengers and Futures are hidden unless you tick the box. A season that hasn't started yet shows its events as "not played yet". Click a tournament for its event page. |
-| **Event pages** | A proper draw sheet for each draw (singles, doubles, qualifying), the champions, draw luck, the round-robin groups for the year-end Finals, Hopman Cup and WTC Dusseldorf, and the same tournament in other seasons. |
+| **Overview** | The page the site opens on. Season span and totals, **On this day** (below), the current top five on both tours, the latest champions, and **Milestones**: the most recent 100th/200th… wins, first titles and 5th/10th… titles, plus who is closest to their next one. |
+| **Seasons** | One page a year, for singles or doubles and for ATP events, Challengers or all events, in parts. *Overview*: headline figures, the year-end (or latest) top 10, **highlights** (longest winning run, biggest upsets, first titles, titles kept, singles and doubles at one event and more) and the Grand Slam, Masters and Finals champions. *Leaders*: titles, wins, win rate, big titles, best on each surface and pick accuracy, for teams and players in doubles. *Rankings*: weeks at no. 1 and who held it when, climbers, newcomers, and players who left the rankings with a career high in the top 100 (each opens to a short career summary, and says if they went on in the other rankings or played again). *Tournaments*: every event with its champion, runner-up, score and manager. *Awards*. **All seasons** has a row for each year. The newest season counts as over once its last event has ended, every event has results and the last ranking list is in. |
+| **Calendar** | A season's tournaments by month and week: the champions of what has been played, and for what's to come the draw and the manager, or **Open** where nobody has it yet. It opens on the season being played, or the next one between seasons. Pick ATP events, Challengers or all events, a surface, a month, a manager (or those still open), one season or all of them. The **search** takes tournaments, countries, managers, months, surfaces and champions, without accents (`clay march`, `gallina`), and when a season has nothing it says which seasons do. Copy link, Copy for MTF, Share picture and CSV pass on what is shown. |
+| **Event pages** | `#event/Brisbane/2026`, `/Doubles`, `/Singles/Qualifying`. The draw (a round at a time on a phone), then the champion's run, highlights (old champions, upsets, seeds, qualifiers, luck, awards), the ranking points earned (from 2026) and other years. The groups of the year-end Finals are in the order of the rules. A tournament with no results yet shows a **preview**: recent champions, best records there, form on the surface, and a box for the entry list, which stays in that browser. |
 | **Live** | Only on match days: a round's picks scored as the real matches finish, with who can still be caught, both sets of picks for each match-up, and the matches themselves. |
-| **Tournament history** | From any event page: every edition of that tournament with its champions and finalists, most titles, most match wins, longest winning run and managers. |
-| **Matches** | Every match, searchable, with CSV download. Event type splits ATP, Challenger (Futures included) and the team events and exhibitions. |
-| **Players** / **Teams** | Career tables for singles players and doubles teams. Filters for event level (ATP main draw by default, Grand Slams, ATP qualifying, Challenger, Challenger qualifying or all events), a From/To season range, surface, and country for players. On the Teams tab, **Show: Players** gives each player's whole doubles record, whoever the partner was, with the number of partners. **Ranking** shows each player's place on the newest singles or doubles list (NR if they aren't on it); for pairs, **Last played** marks those who have played together in the past year. Both can be filtered on. |
-| **Managers** | Tournaments run by each manager. |
-| **Head to Head** | Two players' or two teams' full record against each other. |
-| **Records** | Singles, doubles and combined record tables: titles, wins, runs, upsets, rivalries, partners and more. **Events: All matches** (the default), **ATP** (tour level: everything the calendar doesn't mark as a Challenger, team events left out) or **Challengers** (Futures, ITF and the Challenger and NextGen Finals included) — the same tables counted on those events only; the ranking-list tables (weeks at no. 1, top 10) only show under All matches. Addresses: `#records/Singles`, `#records/Singles/atp`, `#records/Singles/ch`. |
+| **Tournament history** | All years on any event page, or `#tournament/Brisbane` (`/Doubles`): every edition with its champions and finalists, most titles, most match wins, longest winning runs, qualifiers and managers. |
+| **Matches** | Every match, latest first, under its tournament. The **search** takes players (old names too), pairs, tournaments, seasons, countries and words like *final* or *clay*, in any order and without accents or underscores: `snowwy digor`, `Jaker/Snowwy`, `bjorki 2015`. A name typed in full means that player only. Filters: seasons, singles or doubles, events, tournament, surface, round, result (upsets, wins over the top 10 or the no. 1, level on picks) and order. Everything is in the address: `#matches/q=snowwy&from=2024&events=atp`. Copy link, Copy for MTF (25 matches), Share picture (12) and a CSV of everything found, with every column. |
+| **Players** / **Teams** | Career tables for singles players and doubles teams, with won–lost, titles (Slams and Masters apart), finals and semifinals lost, tournaments played, years active and more. Filters for event level (ATP main draw by default, Grand Slams, ATP qualifying, Challenger, Challenger qualifying or all events), a From/To season range, surface, fewest matches, and country for players. On the Teams tab, **Show: Players** gives each player's whole doubles record, whoever the partner was, with the number of partners. **Ranking** shows each player's place on the newest singles or doubles list (NR if they aren't on it), and **Career high** the best on any list; for pairs, **Last played** marks those who have played together in the past year. **Picks vs avg** and **Set scores vs avg** show how well someone picks, whoever they were drawn against (see *How things are counted*). |
+| **Managers** | Who runs the tournaments, for one season or all of them: Slams, Masters, other ATP and Challengers, manager awards, and for all seasons the tournament each person has run most and when they last ran one. Click a heading to sort. Two charts show how many people ran a tournament each season and the share run by the five busiest. A manager's own page adds the champions of everything they ran and links to their player page. Team events and exhibitions count only in the total. |
+| **Head to Head** | Two players: the score, every meeting, their record by kind of event, surface, finals and lately, and their careers side by side. One player: their record against everyone. Nobody: the busiest rivalries still going. In doubles either side can be a player (whoever their partners were) or a team, and two players also show their record together. **Paste a draw** gives the record for every match of a posted draw, keeps its order, says which lines it couldn't read, and can be copied for MTF. Addresses: `#h2h/Gallina/Marita`, `#h2h/Snowwy/Walsall/Doubles`, `#h2h/Jaker%2FSnowwy/sdtoot%2FWalsall`, `#h2h/Snowwy` (against everyone), `#h2h/draw`. Every meeting counts, qualifying included. |
+| **Records** | Four pages: singles, doubles players, doubles teams, and singles and doubles together, each shown a section at a time (titles, partners, matches, **pick accuracy**, seasons, streaks, rivalries, rankings, upsets). It opens on **Highlights**: the headline figures, **Within reach** (who is close to a higher place in a top 10) and **Records set** in the newest season. A dot marks who is ranked now (for a pair, who played together in the past year), and ▲ and *new* mark what moved this season. **Events: ATP** (the default: everything the calendar doesn't mark as a Challenger, team events left out), **Challengers** (Futures, ITF and the Challenger and NextGen Finals included) or **All events**; the ranking-list tables show under ATP and All events. Addresses: `#records/Singles/atp/titles` for a section, `#records/Teams/all/most-titles` for one table (each table's **Link** button copies its own). An older address without a level, like `#records/Singles`, still means all events. |
 | **Titles** | Champions, finalists and semi-finalists of every event. |
-| **Awards** | The Tennis Tipping Awards by season, plus an All years table. |
-| **The Game** | Three pages. *State of the game*: charts and a season table of players in the rankings, newcomers, players' last seasons, countries, tour and Challenger events, average draw size and the no. 1's points. *Coverage*: which seasons and tournaments have results on the site, and a list of what's missing (no results, no singles or doubles, draws with rounds missing), by season, with Challengers on a tick box. *Rules*: the rules today and their history, from `rules.json`. |
-| **Singles / Doubles Rankings** | Week lists, No. 1s & top 10, year-end, movers and a two-player compare (see below). |
-| **Player pages** | Click any name. Headline figures, awards, a **Grand Slam & Masters timeline**, results by surface and by season, **Tournaments by year** (each tournament that year with the round reached, who ended it and, unfolded, every match), partners, ranking chart, titles, most-played opponents and recent matches. |
+| **Awards** | The Tennis Tipping Awards, in four parts. *By season*: a card for each award with the winner, the vote (share and winning margin) and the season behind it: record, titles and year-end ranking for players and teams, the champions for a tournament, tournaments run for a manager, the score for a Match of the Year. *By award*: everybody who has won one award. *Honours*: who has won most, as a player and as a manager, repeat winners, nominations, and the closest and most one-sided votes. *All years*: every winner in one table. Each season and award has its own address, with Copy link, Copy for MTF, Share picture and CSV. |
+| **The Game** | Four pages. *State of the game* (`#game`, `#game/doubles`): the newest season's headline figures, six charts (players, entries, new and gone, came back, tournaments, managers) and a table of every season. An entry is one player (or team) in one tournament. Tap a bar for its figure; the season is a link under the chart. *Rules* (`#game/rules`, one topic `#game/rules/if-they-are-level`): how a match is decided, the ranking rules, the abbreviations and the history, from `rules.json`. *Board & staff* (`#game/board`): a timeline of everybody, from `staff.json`. *What's missing* (`#game/coverage`): tournaments with no results, no singles or doubles, or a round left out. |
+| **Singles / Doubles Rankings** | Every list with what changed in it, No. 1s & top 10, year-end, and up to four players compared (see below). |
+| **Player pages** | Click any name. Headline figures, awards, a **Grand Slam & Masters timeline**, picks against the average, results by surface and by season, **Tournaments by year** (each tournament that year with the round reached, who ended it and, unfolded, every match), partners, ranking chart, titles, most-played opponents and recent matches. |
 
 Every page has its own address (for example `#player/Snowwy`,
 `#event/Paris/2026`, `#season/2015` or `#game/coverage`), so any page can be
-linked to directly.
+linked to directly. A season's address can also hold the discipline, the events
+(`atp`, `ch` or `all`) and the part: `#season/2015/Doubles/all/leaders`, or
+`#season/all` for every season. The calendar's holds its season and filters:
+`#calendar/season=2015&surface=CL&events=all`, or just `#calendar/2015`. The
+browser's back button returns to where you were on the page.
 
 **Copy for MTF**, on event pages, tournament history pages and every record table,
 copies what's on the screen as a forum post (bold headings and a link back). On
 a phone the tabs sit behind a **Menu** button.
+
+The filters and the sort on the Players and Teams tabs are in the address too,
+so `#players/season=2026&surface=CL` opens the 2026 clay table. **Copy link**
+gives the address of what is on show, **Copy for MTF** posts its top 25 and
+**Share picture** draws its top 10. A CSV holds every row on show, in the same
+order.
 
 ### Live rounds
 
@@ -75,11 +85,81 @@ round. Ties are settled by the tie-break rules in order: SRs, sets to the winner
 PTS, GD, then the countbacks if every earlier round was a live round too.
 A retirement counts for the winner but not for SRs.
 
+### On this day
+
+The Overview shows what happened on today's date in past seasons: finals, and
+changes at no. 1, with who was no. 1 that day one, five, ten and fifteen years
+ago. The arrows step to other days. Biggest events come first, five at a time.
+
+- Matches carry no date, so a final is put on the Sunday its tournament ended,
+  worked out from the start date in the calendar (two weeks for the Slams,
+  Indian Wells, Miami and the Masters with 96 or 128 players).
+- A day with fewer than four things on it is filled up from the three days
+  either side, and those show their own date.
+- A 1–0 final is shown without its score. Exhibitions are left out, and so is a
+  name with two finals in one season.
+- Changes at no. 1 start in July 2007, because the estimated rankings before
+  that begin from nothing.
+
+### Pictures to share
+
+**Share picture** on a player page or a draw, and **Picture** on every table of
+the Records page, make a PNG of what the page is showing, with the site's
+address and the date on it. The window that opens can share it (phones), save it
+or copy it to paste into a post.
+
+- **Player:** the page's own headline figures, the ranking line and the six best
+  results, weighed by how far they got and how big the event is. Doubles shows
+  the partner.
+- **Draw:** the draw sheet with seeds and scores. A main draw can also start at
+  the last 16 or the quarterfinals, which is easier to read on a phone (draws of
+  64 or more open on the last 16). The year-end Finals include the groups.
+  Team events have no picture.
+- **Records:** the table as shown, top 10 or top 25.
+- **On this day:** the day as shown.
+- **Players and Teams:** the top 10 as filtered and sorted.
+- **Matches:** the first 12 matches found.
+- **Head to Head:** two players' meetings and careers, one player's top 10
+  opponents, or a pasted draw (32 matches at most).
+
+The pictures are drawn in the browser (`picSheet` and the functions around it in
+`app.js`); nothing is uploaded. Player and record pictures wait until every
+season has loaded.
+
 ### How things are counted
 
-- **Wins and losses** on the Players and Teams tabs, the Records page and the
-  milestones are main-draw matches. The player page's Record card counts
-  qualifying too.
+- **Wins and losses** on the Players and Teams tabs, the Records page, the season
+  leaders and the milestones are main-draw matches. The round robins at the
+  year-end Finals and the team events are filed as qualifying but count as main
+  draw everywhere (`isMainDraw` in `app.js`). The player page's Record card
+  counts qualifying too.
+- **Within reach** on the Records page lists players on the newest ranking list
+  (or pairs who played together in the past year) whose gap to a place in a top
+  10 is no more than they added in the newest season or the one before, whichever
+  is larger. No record is listed more than three times.
+- **Records set**, **▲** and **new** compare each table with how it stood when the
+  newest season began.
+- **Win % and Best surface** reward a handful of matches, so sorting by either
+  leaves out short records: 10 matches a season for a player, up to 50, and half
+  that for a pair, or fewer where hardly anyone would be left. The line above the
+  table says how many are hidden and can show them. The **Min. matches** filter
+  sets a number of your own, whatever the sort. Best surface needs 10 matches on
+  the surface.
+- **Picks vs avg**: a score is a number of right picks, so it can be compared
+  with everyone else's in the same round, whoever won the match. +3% means 3%
+  more right picks than the rest of those rounds. **Set scores vs avg** does the
+  same for the share of right picks that also had the right set score (SRs, on
+  the site from mid-2018). Qualifying counts.
+  - Every match entered as **1–0** is left out, whoever managed it, because that
+    is a result and not a score.
+  - Finals and semifinals never count, nor does any round with fewer than four
+    scored matches: there are too few people to compare with. Team events and
+    round robins are left out too.
+  - Missing picks (0), scores far from the rest of the round (part of the picks
+    missing, or a typing slip) and rounds whose two halves had different matches
+    to pick are left out.
+  - The columns start at 50 rounds. Under about 100 rounds the figure is still
+    largely luck; from about 300 it is steady.
 - **Byes** and matches where neither player sent picks count for nobody. They
   stay in the draw sheets.
 - **Titles** are main-draw finals won. Team events (Hopman Cup, WTC
@@ -244,11 +324,16 @@ show a vote, add `"votes": [{"name": "vjatceslav", "votes": 12}, …]`.
 
 **`rules.json`** (`"format": "tt-rules/1"`) — `note` is a line under the
 heading; `current` is a list of topics, each `{"topic": "Rankings", "items":
-["…", "…"]}`; `history` is a list of changes, each with a `date`
+["…", "…"]}`. A topic can also have a `text` line above its items, an `after`
+line below them, `"ordered": true` to number them, and `"wide": true` for a
+topic with a wide table, which then takes the full width. `glossary` is a list of
+`{"term": "SR", "text": "…"}`. `history` is a list of changes, each with a `date`
 (`"2020-03-16"`) or a `season` (`"2007"`), an optional `topic`, and the `text`.
 Newest first is worked out for you. A topic or a change can carry a table, for
 example a points table for an era: `"table": {"columns": ["Round", "Grand Slam",
 "Masters"], "rows": [["W", 2000, 1000], ["F", 1200, 600]]}`.
+The points on event pages come from `PTS_TABLE` in `app.js`, and which events are
+ATP 500s from `EVENT_500` there: change those too when the table changes.
 
 The player list isn't stored anywhere: it's rebuilt from the matches and
 rankings every time, so it always matches the data.
@@ -485,34 +570,42 @@ load, so you don't need to fix anything by hand.
 
 ## The rankings tabs
 
-Each tour has five views:
+Singles and Doubles are the same page twice, with a switch at the top that keeps
+the view, the list or the player. Every view has its own address, and Copy link,
+Copy for MTF, Share picture and a CSV.
 
-| View | What it shows |
-|---|---|
-| **Week list** | One week's full table. Season and week pickers, newest first. |
-| **No. 1s & top 10** | Weeks spent at the top and in the top ten, plus every reign newest first. |
-| **Year-end** | The final week of every season, plus who finished number one each year. |
-| **Movers** | Biggest risers, biggest fallers and new entries for a chosen week. |
-| **Compare** | Two players' ranking or points lines on one chart, with a summary. |
+| View | What it shows | Address |
+|---|---|---|
+| **Rankings** | One list: moves, points gained since the list before, tournaments and everybody's career high up to then. **What changed** beside it: no. 1, into and out of the top 10, career highs, points gained, climbs and falls, new, back and gone. Search takes old names and countries, without accents. | `#rankings`, `#rankings/2026-03-30` |
+| **No. 1s & top 10** | The no. 1s year by year as a picture, then weeks at no. 1 and in the top 10, every reign, most points, biggest climbs, countries and the newest names. | `#rankings/no1` |
+| **Year-end** | One season's last list, the top three of every season, and who has finished in the top 10 most. | `#rankings/year-end/2015` |
+| **Compare** | Up to four players on one chart, by ranking or points, for a career or one season. | `#rankings/compare/Snowwy/Jaker` |
+| **A player** | Career figures, the chart, and a line a season that opens to its lists. | `#rank/Singles/Snowwy` |
 
-**No. 1s & top 10** holds seven tables: weeks at no. 1 (with reigns, longest
-reign and year-end titles), weeks in the top 10 (with the longest unbroken run),
-highest points ever held, the biggest single-week climbs on record, weeks at
-no. 1 by country, the most recent debuts, and every reign newest first.
+Doubles has the same addresses under `#drankings`. A date with no list of its own
+opens the list that counted that week.
 
-Consecutive weeks under the same player are grouped into one reign, so a long
-run reads as a single line rather than thirty. A top-10 run counts unbroken
-weeks — dropping out for one week starts it again. Doubles partnerships share a
-rank, so a week can have more than one holder; both are counted and the reign is
-listed under both names.
+- **Reigns and runs** are each player's own. In doubles a reign goes on when a
+  partner joins or leaves; partners who came and went together share a line. A
+  run in the top 10 ends with the first list a player isn't in it.
+- **Moves** are the ones posted with the list. Where they don't follow from the
+  list before it on the site (that list is missing, or carries another date), the
+  page says so and leaves out points gained.
+- **Climbs** are from one list to the next, so after a Grand Slam they cover two
+  weeks. A climb repeated by a second list counts once.
+- **New** is a player's first list ever; **back** is a return.
+- **Year-end** counts a season once a list has come out after its last
+  tournament. Until then it says "so far".
+- A country's weeks at no. 1 count once, even when both partners are from there.
+- 2007 to 2010 and February 2006 are estimates, marked "est." everywhere.
 
 ## Players who stopped playing
 
 Someone missing from the most recent week isn't ranked any more, so their last
-figure is a leaving position rather than a current one. Their page shows
-**Current: NR** with *not ranked since …*, keeps the leaving rank in a **Last
-ranked** card, and says so under their name. Career high, weeks at no. 1 and the
-rest are unaffected. The Compare table and the debut list mark them the same way.
+figure is a leaving position rather than a current one. Their
+ranking history shows **Now: NR** with the rank they left on, and says so under
+their name. Career high, weeks at no. 1 and the rest are unaffected. Compare and
+the newest names mark them the same way.
 
 ---
 

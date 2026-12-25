@@ -1169,7 +1169,7 @@
    "code": "29a",
    "date": "2026-07-20",
    "opened": "03/07/2026",
-   "name": "Kitzbuhel",
+   "name": "Kitzbühel",
    "event": "Kitzbühel",
    "country": "AUT",
    "surface": "CL",
@@ -2197,7 +2197,7 @@
    "opened": "",
    "name": "Skopje CH",
    "event": "Skopje",
-   "country": "NMK",
+   "country": "MKD",
    "surface": "CL",
    "draw": [
     32,
@@ -2555,7 +2555,7 @@
    "code": "30b",
    "date": "2025-07-21",
    "opened": "",
-   "name": "Kitzbuhel",
+   "name": "Kitzbühel",
    "event": "Kitzbuhel",
    "country": "AUT",
    "surface": "CL",
@@ -13924,7 +13924,7 @@
     32,
     0
    ],
-   "manager": "",
+   "manager": "Colt th Magnific",
    "challenger": true
   },
   {
@@ -16995,7 +16995,7 @@
     4,
     0
    ],
-   "manager": "",
+   "manager": "Snowwy",
    "challenger": true
   },
   {
@@ -17013,7 +17013,7 @@
     4,
     0
    ],
-   "manager": "",
+   "manager": "Snowwy",
    "challenger": true
   },
   {
@@ -17031,7 +17031,7 @@
     4,
     0
    ],
-   "manager": "",
+   "manager": "Snowwy",
    "challenger": true
   },
   {
@@ -17049,7 +17049,7 @@
     4,
     0
    ],
-   "manager": "",
+   "manager": "Snowwy",
    "challenger": true
   },
   {
@@ -25680,7 +25680,7 @@
   },
   {
    "season": "2015",
-   "code": "47a",
+   "code": "46c",
    "date": "2015-11-16",
    "opened": "",
    "name": "Montevideo CH",
@@ -25693,7 +25693,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "BobbaBobb",
    "challenger": true
   },
   {
@@ -31464,7 +31464,7 @@
     32,
     16
    ],
-   "manager": "",
+   "manager": "MathMul",
    "challenger": false
   },
   {
@@ -32174,8 +32174,8 @@
    "code": "40e",
    "date": "2013-09-30",
    "opened": "",
-   "name": "Sao Paulo 2 CH",
-   "event": "Sao Paulo 2",
+   "name": "Sao Paulo 3 CH",
+   "event": "Sao Paulo 3 CH",
    "country": "BRA",
    "surface": "CL",
    "draw": [
@@ -34249,7 +34249,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "buji",
    "challenger": true
   },
   {
@@ -39333,7 +39333,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "scoobs",
    "challenger": true
   },
   {
@@ -39351,7 +39351,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "kingroger",
    "challenger": true
   },
   {
@@ -39454,7 +39454,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "justafanYYC",
    "challenger": true
   },
   {
@@ -40094,7 +40094,7 @@
     16,
     16
    ],
-   "manager": "",
+   "manager": "Mago#01",
    "challenger": true
   },
   {
@@ -40166,7 +40166,7 @@
     8,
     8
    ],
-   "manager": "",
+   "manager": "Luinir",
    "challenger": true
   },
   {
@@ -40202,7 +40202,7 @@
     16,
     16
    ],
-   "manager": "",
+   "manager": "CoolyBri",
    "challenger": true
   },
   {
@@ -40881,7 +40881,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "Goldenoldie",
    "challenger": true
   },
   {
@@ -40953,7 +40953,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "Goldenoldie",
    "challenger": true
   },
   {
@@ -40971,7 +40971,7 @@
     16,
     8
    ],
-   "manager": "",
+   "manager": "Hotzenplotz",
    "challenger": true
   },
   {
@@ -46019,7 +46019,7 @@
    "country": "AUS",
    "surface": "IH",
    "draw": [],
-   "manager": "",
+   "manager": "FiBeR",
    "challenger": false
   },
   {
@@ -47873,24 +47873,6 @@
   },
   {
    "season": "2008",
-   "code": "29f",
-   "date": "2008-07-14",
-   "opened": "",
-   "name": "Oberstaufen CH",
-   "event": "Oberstaufen",
-   "country": "GER",
-   "surface": "CL",
-   "draw": [
-    32,
-    16,
-    16,
-    8
-   ],
-   "manager": "",
-   "challenger": true
-  },
-  {
-   "season": "2008",
    "code": "30a",
    "date": "2008-07-21",
    "opened": "",
@@ -49138,7 +49120,7 @@
    "opened": "",
    "name": "ATP Finals",
    "event": "ATP Finals",
-   "country": "GBR",
+   "country": "CHN",
    "surface": "IH",
    "draw": [],
    "manager": "adee-gee",
@@ -51702,11 +51684,11 @@
   {
    "season": "2007",
    "code": "45e",
-   "date": "2007-11-05",
+   "date": "2007-11-11",
    "opened": "",
    "name": "ATP Finals",
    "event": "ATP Finals",
-   "country": "GBR",
+   "country": "CHN",
    "surface": "IH",
    "draw": [
     8,
@@ -51922,7 +51904,7 @@
     0,
     0
    ],
-   "manager": "",
+   "manager": "DeccyB123",
    "challenger": false
   },
   {
@@ -51940,7 +51922,7 @@
     0,
     0
    ],
-   "manager": "",
+   "manager": "DeccyB123",
    "challenger": false
   },
   {
@@ -51958,7 +51940,7 @@
     0,
     0
    ],
-   "manager": "",
+   "manager": "DeccyB123",
    "challenger": false
   },
   {
@@ -51976,7 +51958,7 @@
     0,
     0
    ],
-   "manager": "",
+   "manager": "DeccyB123",
    "challenger": false
   },
   {
@@ -52174,7 +52156,7 @@
     32,
     0
    ],
-   "manager": "",
+   "manager": "Taz Warrior",
    "challenger": false
   },
   {
@@ -52367,7 +52349,7 @@
    "country": "GER",
    "surface": "CL",
    "draw": [],
-   "manager": "",
+   "manager": "keqtqiadv",
    "challenger": false
   },
   {
@@ -52799,7 +52781,7 @@
     32,
     0
    ],
-   "manager": "",
+   "manager": "tiptopdaisy",
    "challenger": false
   },
   {
@@ -52835,7 +52817,7 @@
     16,
     0
    ],
-   "manager": "",
+   "manager": "Foosimoo",
    "challenger": true
   },
   {
@@ -52853,7 +52835,7 @@
     0,
     0
    ],
-   "manager": "",
+   "manager": "tiptopdaisy",
    "challenger": true
   },
   {
@@ -53414,7 +53396,7 @@
    "code": "40a",
    "date": "2026-10-05",
    "opened": "18/09/2026",
-   "name": "Shanghai 1000",
+   "name": "Shanghai",
    "event": "Shanghai",
    "country": "CHN",
    "surface": "H",
@@ -53468,7 +53450,7 @@
    "code": "42a",
    "date": "2026-10-19",
    "opened": "02/10/2026",
-   "name": "Almaty 250",
+   "name": "Almaty",
    "event": "Almaty",
    "country": "KAZ",
    "surface": "IH",
@@ -53486,7 +53468,7 @@
    "code": "42b",
    "date": "2026-10-19",
    "opened": "02/10/2026",
-   "name": "Lyon 250",
+   "name": "Lyon",
    "event": "Lyon",
    "country": "FRA",
    "surface": "IH",
@@ -53504,7 +53486,7 @@
    "code": "42c",
    "date": "2026-10-19",
    "opened": "02/10/2026",
-   "name": "Brussels 250",
+   "name": "Brussels",
    "event": "Brussels",
    "country": "BEL",
    "surface": "IH",
@@ -53522,7 +53504,7 @@
    "code": "43a",
    "date": "2026-10-26",
    "opened": "09/10/2026",
-   "name": "Basel 500",
+   "name": "Basel",
    "event": "Basel",
    "country": "SUI",
    "surface": "IH",
@@ -53558,7 +53540,7 @@
    "code": "44a",
    "date": "2026-11-02",
    "opened": "16/10/2026",
-   "name": "Paris 1000",
+   "name": "Paris",
    "event": "Paris",
    "country": "FRA",
    "surface": "IH",
@@ -55352,6 +55334,14 @@
   {
    "from": "goblakego",
    "to": "goblakego2"
+  },
+  {
+   "from": "forza pennetta",
+   "to": "mr brightside"
+  },
+  {
+   "from": "robus",
+   "to": "robuś"
   }
  ],
  "countryAccepted": [
@@ -55617,8 +55607,8 @@
   {
    "key": "spain07",
    "codes": [
-    "POL",
-    "SPA"
+    "ESP",
+    "POL"
    ]
   },
   {
@@ -55638,8 +55628,7 @@
   {
    "key": "otero",
    "codes": [
-    "ESP",
-    "SPA"
+    "ESP"
    ]
   },
   {
@@ -55716,7 +55705,7 @@
    "key": "jokerro",
    "codes": [
     "AUS",
-    "ROM"
+    "ROU"
    ]
   },
   {
@@ -56806,7 +56795,16 @@
   "kidnicky|ITA",
   "insieme|AUT",
   "bruzilio|POR",
-  "bolivero|PAR"
+  "bolivero|PAR",
+  "jackbauer|ARG",
+  "acemaker|FRA",
+  "alx|FRA",
+  "duncan|GBR",
+  "jimnik|GBR",
+  "kai.|ARG",
+  "maxmirnyi|ARG",
+  "mr brightside|GBR",
+  "ufokart|RUS"
  ],
  "teamTitles": [
   {
@@ -60632,7 +60630,7 @@
   {
    "key": "acemaker",
    "name": "AceMaker",
-   "country": "FRA"
+   "country": "ESP"
   },
   {
    "key": "dmitry bond",
@@ -60771,7 +60769,7 @@
   },
   {
    "key": "looch",
-   "country": "CAN"
+   "country": "AUS"
   },
   {
    "key": "forehand dtl",
@@ -60914,7 +60912,7 @@
   {
    "key": "kai.",
    "name": "kai.",
-   "country": "ARG"
+   "country": "ARM"
   },
   {
    "key": "igorbr",
@@ -60999,7 +60997,7 @@
   {
    "key": "gaynor",
    "name": "gaynor",
-   "country": "GBR"
+   "country": "BLR"
   },
   {
    "key": "tenisnews",
@@ -61413,7 +61411,7 @@
   },
   {
    "key": "alx",
-   "country": "FRA"
+   "country": "CHI"
   },
   {
    "key": "andra stelista",
@@ -61445,7 +61443,7 @@
   },
   {
    "key": "duncan",
-   "country": "GBR"
+   "country": "ZIM"
   },
   {
    "key": "flavius1990",
@@ -61473,7 +61471,7 @@
   },
   {
    "key": "jimnik",
-   "country": "GBR"
+   "country": "SRB"
   },
   {
    "key": "jokerro",
@@ -61494,7 +61492,8 @@
   },
   {
    "key": "mr brightside",
-   "country": "GBR"
+   "name": "Mr Brightside",
+   "country": "ITA"
   },
   {
    "key": "nightcrawl3r",
@@ -61502,7 +61501,7 @@
   },
   {
    "key": "ria",
-   "country": "NEP"
+   "country": "MAL"
   },
   {
    "key": "scythe19pro",
@@ -61545,15 +61544,15 @@
   {
    "key": "ufokart",
    "name": "ufokart",
-   "country": "RUS"
+   "country": "USA"
   },
   {
    "key": "maxmirnyi",
-   "country": "ARG"
+   "country": "BLR"
   },
   {
    "key": "jackbauer",
-   "country": "ARG"
+   "country": "BRA"
   },
   {
    "key": "aleksz",
@@ -61675,7 +61674,7 @@
   {
    "key": "haute",
    "name": "Haute",
-   "country": "USA"
+   "country": "FRA"
   },
   {
    "key": "medina",
@@ -61952,6 +61951,10 @@
    "key": "haneul",
    "name": "Haneul",
    "country": "ROU"
+  },
+  {
+   "key": "robuś",
+   "name": "robuś"
   }
  ]
 }
