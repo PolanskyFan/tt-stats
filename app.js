@@ -5361,7 +5361,7 @@ dialog.pic::backdrop{background:rgba(4,9,13,.78)}
 const picName = parts => ["tennis-tipping", ...parts].join(" ").normalize("NFKD").replace(/[\u0300-\u036f]/g,"").toLowerCase()
   .replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"")+".png";
 
-/* o: title, file (name parts), make(cut), cuts [[label, value]], cut */
+/* o: title, file (name parts), make(cut), cuts [[label, value]], cut, ready() to wait for first */
 function openPicture(o){
   picCss();
   const dlg=document.createElement("dialog"); dlg.className="pic"; dlg.setAttribute("aria-label", `Picture: ${o.title}`);
@@ -5380,6 +5380,7 @@ function openPicture(o){
     [...cuts.children].forEach(b=>b.setAttribute("aria-pressed", String(b.dataset.cut===cut)));
     let blob=null;
     try{
+      if(o.ready) await o.ready();
       const cv=await picPaint(()=>o.make(cut));
       blob=await new Promise(ok=>cv.toBlob(ok,"image/png"));
     }catch(e){ console.error(e); }
@@ -5414,7 +5415,7 @@ function pictureButton(what, label, cls, whole){
   const say=label||"Share picture"; b.textContent=say; b.title="Make a picture of this to share";
   b.addEventListener("click",()=>{
     if(whole && !msAllLoaded()){ b.textContent="Still loading\u2026"; setTimeout(()=>{ b.textContent=say; },1800); return; }
-    openPicture(what());
+    const o=what(); if(o) openPicture(o);
   });
   return b;
 }
@@ -6153,7 +6154,7 @@ function h2hTools(link, post, pic){
 }
 
 function h2hPair(mount, A, B){
-  const disc=H2H_UI.disc, dbl=disc==="Doubles", s=h2hSummary(A.name, B.name, disc), n=s.meets.length;
+  const u0=H2H_UI, disc=u0.disc, dbl=disc==="Doubles", s=h2hSummary(A.name, B.name, disc), n=s.meets.length;
   const a=h2hName(A.name), b=h2hName(B.name), says=h2hSays(A,B,s);
   const head=document.createElement("div"); head.className="h2hhead";
   const now=new Map(((latestWeek(disc)||{}).list||[]).map(r=>[keyOf(r.name), r.rank]));
@@ -6195,6 +6196,9 @@ function h2hPair(mount, A, B){
     [...t.querySelectorAll("tbody tr")].forEach((tr,i)=>{ const up=[...rows,...c.rows][i][3]; if(up) tr.children[up>0?1:2].classList.add("hi"); });
     h2hSub(t, rows.length, `Careers, ${c.lv==="atp"?"ATP main draws":"main draws at all events"}`); if(rows.length) h2hSub(t, 0, "Their meetings");
     return tablePicture(`Head to head \u00b7 ${disc}`, `${a} ${s.aw}\u2013${s.bw} ${b}`, says, t.querySelector("table")); }})));
+  const gb=document.createElement("div"), T=h2hEventBox("Tournament (optional)"); gb.className="h2hbar"; gb.style.justifyContent="flex-start";
+  gb.append(T.box, pictureButton(()=>{ const typed=u0.drawName.trim(), ev=h2hEventRow(typed); return matchGraphic({disc, a:A.name, b:B.name, ev, name:ev?`${ev.event} ${ev.season}`:typed}); }, "Make a graphic", "btn", true));
+  mount.append(gb, T.found);
 
   const grid=document.createElement("div"); grid.className="h2hgrid"; mount.appendChild(grid);
   const box=(title,node,note)=>{ const d=document.createElement("div"), h=document.createElement("h3"); h.className="sec"; h.textContent=title; d.append(h);
@@ -6304,7 +6308,9 @@ function h2hStart(mount){
    two names with "vs." between them: the score and the SRs may be missing. */
 const H2H_OPEN = /^(q|ll|alt|wc|se|qualifier|lucky loser|bye|tbd|tba|to be decided|winner\b.*|\?+|-+)\s*#?\d*$/i;
 function h2hReadDraw(text){
-  const rows=[], missed=[]; let disc="Singles", round="", open=0;
+  const rows=[], missed=[], seats=new Map(); let disc="Singles", round="", open=0;
+  /* byes and qualifiers to come keep their place, so the halves of a draw are its real halves */
+  const seat=d=>{ const k=d+"|"+round, n=seats.get(k)||0; seats.set(k,n+1); return n; };
   String(text).split(/\r?\n/).forEach(raw=>{
     let t=raw.replace(/\[\/?[A-Za-z]+(=[^\]]*)?\]/g,"").replace(/[\u200b-\u200d\ufeff]/g,"").trim(); if(!t) return;
     const sc=t.match(/^(\d+)\s*:\s*(\d+)\s*[|lI\u2502]\s*/); if(sc) t=t.slice(sc[0].length);
@@ -6316,33 +6322,37 @@ function h2hReadDraw(text){
       if(h){ if(h.disc) disc=h.disc; if(h.banner){ round=""; return; }
         if(h.numbered!==undefined){ round=(h.qual?"QR":"R")+h.numbered; return; }
         const i=roundInfo(h.label, h.qual?"Qualifying":""); if(i){ round=i.name; return; } }
-      if(sc || /\bvs\b/i.test(t) || (t.match(/\([A-Z?]{3}\)/g)||[]).length>1) missed.push(raw.trim());
+      if(sc || /\bvs\b/i.test(t) || (t.match(/\([A-Z?]{3}\)/g)||[]).length>1){ missed.push(raw.trim()); if(sc) seat(disc); }
       return;
     }
     const A=parseSide(m[1].replace(/^\d+\s*[.)]\s+/,"")), B=parseSide(m[2]);
-    if([A,B].some(x=>x.bye || !x.name || x.name.split("/").every(n=>H2H_OPEN.test(n.trim())))){ open++; return; }
+    if([A,B].some(x=>x.bye || !x.name || x.name.split("/").every(n=>H2H_OPEN.test(n.trim())))){ open++; seat([A,B].some(x=>isPair(x.name)) ? "Doubles" : disc); return; }
     const d=isPair(A.name)||isPair(B.name) ? "Doubles" : "Singles", nm=x=>d==="Doubles"?canonTeam(x.name):canonName(x.name);
-    rows.push({round, disc:d, a:nm(A), b:nm(B), sa:A.seed, sb:B.seed, done:!!sc && +sc[1]+ +sc[2]>0});
+    const land=x=>{ const c=String(x.country||"").split("/"); return new Map(x.name.split("/").map((n,i)=>[keyOf(n.trim()), (c[i]||"").trim()])); };
+    rows.push({round, disc:d, a:nm(A), b:nm(B), sa:A.seed, sb:B.seed, ca:land(A), cb:land(B), slot:seat(d), done:!!sc && +sc[1]+ +sc[2]>0});
   });
-  rows.forEach(r=>{ const s=h2hSummary(r.a,r.b,r.disc), x=s.meets[s.meets.length-1]; r.aw=s.aw; r.bw=s.bw; r.n=s.meets.length; r.last=x?x.m:null; r.lastBy=x?(x.won?r.a:r.b):"";
+  rows.forEach(r=>{ r.slots=seats.get(r.disc+"|"+r.round); const s=h2hSummary(r.a,r.b,r.disc), x=s.meets[s.meets.length-1]; r.aw=s.aw; r.bw=s.bw; r.n=s.meets.length; r.last=x?x.m:null; r.lastBy=x?(x.won?r.a:r.b):"";
     r.fresh=[r.a,r.b].filter(n=>!h2hWho(n,r.disc) && (!isPair(n) || n.split("/").some(p=>!h2hWho(p,r.disc)))); });
   return {rows, missed, open};
 }
 function renderH2HDraw(mount){
   const u=H2H_UI, p=document.createElement("p"); p.className="lede";
-  p.textContent="Paste a posted draw to see the record between the two sides of every match. Singles and doubles can go in together.";
+  p.textContent="Paste a posted draw to see the record between the two sides of every match, and to make a graphic of the round. Singles and doubles can go in together.";
   mount.appendChild(p);
   const ta=document.createElement("textarea"); ta.spellcheck=false; ta.style.height=u.rows?"110px":"180px"; ta.value=u.drawText; ta.setAttribute("aria-label","The draw");
   ta.placeholder="R32\n00:00 | Player (GBR) vs. Other (USA) #SRs: 0-0\n\u2026";
   mount.appendChild(ta);
-  const nm=document.createElement("input"); nm.type="text"; nm.value=u.drawName; nm.placeholder="Brisbane 2027"; nm.addEventListener("input",()=>{ u.drawName=nm.value; });
+  const T=h2hEventBox("Tournament");
   const bar=document.createElement("div"); bar.className="h2hbar"; const btns=document.createElement("div"); btns.style.cssText="display:flex;gap:8px";
   const go=document.createElement("button"); go.type="button"; go.className="btn primary"; go.textContent="Look up";
-  go.addEventListener("click",()=>{ u.drawText=ta.value; u.rows=h2hReadDraw(ta.value); u.played=false; renderH2H(); });
+  const read=()=>{ u.drawText=ta.value; u.rows=h2hReadDraw(ta.value); u.played=false; renderH2H(); };
+  go.addEventListener("click",read);
+  /* one step from the draw to the picture; an unchanged draw keeps the choice about played matches */
+  const mk=pictureButton(()=>{ if(!u.rows || u.drawText!==ta.value) read(); return h2hGraphic(); }, "Make the graphic", "btn", true);
   const clr=document.createElement("button"); clr.type="button"; clr.className="btn"; clr.textContent="Clear"; clr.addEventListener("click",()=>{ u.drawText=""; u.drawName=""; u.rows=null; renderH2H(); });
-  btns.append(go, clr); bar.append(field("Tournament, for the post", nm), btns); mount.appendChild(bar);
+  btns.style.flexWrap="wrap"; btns.append(go, mk, clr); bar.append(T.box, btns); mount.append(bar, T.found);
   if(!u.rows) return;
-  const R=u.rows, todo=R.rows.filter(r=>!r.done), mixed=todo.length && todo.length<R.rows.length, list=mixed && !u.played ? todo : R.rows;
+  const R=u.rows, todo=R.rows.filter(r=>!r.done), mixed=todo.length && todo.length<R.rows.length, list=h2hDrawList();
   const say=(k,one,more)=>`${k} ${k===1?one:more}`;
 
   if(!R.rows.length){
@@ -6354,20 +6364,27 @@ function renderH2HDraw(mount){
     if(mixed){ const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=u.played?"Only the matches still to play":`Show the ${R.rows.length-todo.length} already played too`;
       b.addEventListener("click",()=>{ u.played=!u.played; renderH2H(); }); note.append(" ", b); }
     mount.appendChild(note);
-    const both=new Set(list.map(r=>r.disc)).size>1, title=(u.drawName.trim()?u.drawName.trim()+": ":"")+"head to heads";
+    const both=new Set(list.map(r=>r.disc)).size>1, title=()=>(u.drawName.trim()?u.drawName.trim()+": ":"")+"head to heads";
     const seed=(s,n)=>(s?`(${s}) `:"")+h2hName(n), last=r=>r.n ? `${h2hName(r.lastBy)} won at ${h2hAt(r.last)} (${roundOf(r.last)})` : r.fresh.length ? `${r.fresh.map(h2hName).join(" and ")} ${r.fresh.length>1?"are":"is"} new to the site` : "First meeting";
     const cols=[...(list.some(r=>r.round)?[{k:"round",h:"Round",cls:"rnd",render:r=>esc(r.round||"\u2014")}]:[]),
       {k:"a",h:"Match",render:r=>{ const w=document.createElement("span"), side=(s,n)=>{ if(s){ const d=document.createElement("span"); d.className="dim"; d.textContent=`(${s}) `; w.append(d); } w.append(nameLinks(n,r.disc)); };
         side(r.sa,r.a); w.append(" v "); side(r.sb,r.b); return w; }},
       {k:"rec",h:"Record",cls:"mono",render:r=>{ if(!r.n) return "\u2014"; const b=document.createElement("button"); b.type="button"; b.className="linkish"; b.textContent=`${r.aw}\u2013${r.bw}`; b.title="Compare them"; b.addEventListener("click",()=>h2hGo({a:r.a,b:r.b,disc:r.disc})); return b; }},
       {k:"last",h:"Last meeting",render:r=>r.n?esc(last(r)):`<span class="dim">${esc(last(r))}</span>`}];
-    const post=()=>{ const o=[bb(title.charAt(0).toUpperCase()+title.slice(1))]; let at=null;
+    const post=()=>{ const o=[bb(title().charAt(0).toUpperCase()+title().slice(1))]; let at=null;
       list.forEach(r=>{ const h=[r.disc,r.round].filter(Boolean).join(" "); if(h!==at){ at=h; o.push("", bb(h)); }
         o.push(`${seed(r.sa,r.a)} v ${seed(r.sb,r.b)}: `+(r.n ? `${r.aw}\u2013${r.bw}. ${last(r)}` : last(r).replace(/^First/,"first"))); });
       return o.concat("", siteLink("h2h")).join("\n"); };
     const make=rows=>{ const t=tableOf(cols, rows); if(both) for(let i=rows.length-1;i>=0;i--) if(!i || rows[i-1].disc!==rows[i].disc) h2hSub(t, i, rows[i].disc); return t; };
     const t=make(list); t.classList.add("fit");
-    mount.appendChild(h2hTools("", post, ()=>({title, file:[title], make:()=>tablePicture("Head to head", title, `Every meeting on the site, qualifying included.${list.length>32?" The first 32 matches.":""}`, make(list.slice(0,32)).querySelector("table"))})));
+    u.table=()=>tablePicture("Head to head", title(), `Every meeting on the site, qualifying included.${list.length>32?" The first 32 matches.":""}`, make(list.slice(0,32)).querySelector("table"));
+    mount.appendChild(h2hTools("", post, h2hGraphic));
+    /* it opens on the pair who have met most, the closer record first */
+    const key=r=>[r.disc,r.round,r.a,r.b].join("|"), top=list.reduce((m,r)=>r.n>m.n || r.n===m.n && Math.abs(r.aw-r.bw)<Math.abs(m.aw-m.bw) ? r : m, list[0]);
+    const pick=selectOf(list.map(r=>[key(r), `${h2hName(r.a)} v ${h2hName(r.b)} (${r.n?`${r.aw}\u2013${r.bw}`:"first meeting"})`]), list.some(r=>key(r)===u.star) ? u.star : key(top), v=>{ u.star=v; });
+    pick.id="h2hDay"; pick.style.cssText="width:100%;max-width:100%";
+    const day=document.createElement("div"), df=field("Match of the day", pick); day.className="h2hbar"; day.style.justifyContent="flex-start"; df.style.cssText="flex:0 1 420px;min-width:0"; df.querySelector("label").htmlFor=pick.id;
+    day.append(df, pictureButton(()=>h2hDayGraphic(list.find(r=>key(r)===pick.value)), "Make its graphic", "btn", true)); mount.appendChild(day);
     mount.appendChild(t);
   }
   if(R.missed.length){
@@ -6375,6 +6392,304 @@ function renderH2HDraw(mount){
     d.innerHTML=`<summary>${esc(say(R.missed.length,"line","lines"))} couldn\u2019t be read</summary><ul>${R.missed.map(l=>`<li>${esc(l)}</li>`).join("")}</ul>`;
     mount.appendChild(d);
   }
+}
+
+/* ---------- the round as a graphic ----------
+   A pasted draw and a tournament's name make a poster of the round: both
+   sides with their flags, seeds and rankings, the record between them, a bar
+   of how it splits and their last meeting, under a court in the colour of
+   the tournament's surface. Sixteen matches at most on one; a longer round
+   is split by its quarters, and one of nine or more comes in halves too. */
+/* flags.png holds the flags in this order, twelve to a row, 80 by 60 each */
+const FLAG_ORDER = "ALB ALG AND ARG ARM AUS AUT AZE BAH BAN BAR BEL BER BHU BIH BLR BOL BOT BRA BUL CAN CHI CHN CIV CMR COL CRC CRO CUB CYP CZE DEN DOM ECU EGY ENG ESA ESP EST FIN FRA GBR GEO GER GHA GRE GUA HKG HON HUN INA IND IRI IRL ISL ISR ITA JAM JOR JPN KAZ KEN KIR KOR KOS KSA KUW LAT LEB LIE LTU LUX MAC MAR MAS MDA MEX MGL MKD MLT MNE MON NAM NCA NCL NED NEP NGR NIR NOR NZL OMA PAK PAN PAR PER PHI PNG POL POR PUR QAT REU ROU RSA RUS SCO SEN SIN SLO SMR SRB SRI SUI SVK SWE TCA THA TPE TTO TUN TUR UAE UKR URU USA UZB VEN VIE WAL ZIM".split(" ");
+/* other codes the draws have used for the same country */
+const FLAG_SAME = {ROM:"ROU", SER:"SRB", SPA:"ESP", LIT:"LTU", SGP:"SIN", ICE:"ISL", IRE:"IRL", SVN:"SLO", IRN:"IRI", MAL:"MAS", MOR:"MAR", VAE:"UAE", TAI:"TPE",
+  SAU:"KSA", BMU:"BER", IDN:"INA", VNM:"VIE", PRI:"PUR", MOL:"MDA", NGA:"NGR"};
+let FLAG_IMG = null, FLAG_WAIT = null;
+/* without the file the country codes still say it, so a failure is only waited out */
+function flagsReady(){
+  if(!FLAG_WAIT) FLAG_WAIT=new Promise(ok=>{ const i=new Image(); i.onload=()=>{ FLAG_IMG=i; ok(); }; i.onerror=()=>{ FLAG_WAIT=null; ok(); }; i.src="flags.png?v=1"; });
+  return Promise.race([FLAG_WAIT, new Promise(ok=>setTimeout(ok,5000))]);
+}
+/* h is the height; an unknown country leaves an empty frame */
+function picFlag(c, code, x, y, h){
+  const w=h*4/3, i=FLAG_ORDER.indexOf(FLAG_SAME[code]||code);
+  if(FLAG_IMG && i>=0) c.drawImage(FLAG_IMG, (i%12)*80, Math.floor(i/12)*60, 80, 60, x, y, w, h);
+  else { c.fillStyle="rgba(232,239,234,.07)"; c.fillRect(x,y,w,h); }
+  c.strokeStyle="rgba(232,239,234,.28)"; c.lineWidth=1.5; c.strokeRect(x+.75, y+.75, w-1.5, h-1.5);
+}
+
+/* The calendar row a typed name means: "Brisbane 2027", "TT Brisbane 2027",
+   "2027 Brisbane", or "Brisbane" alone for the one nearest today. */
+function h2hEventRow(text){
+  const t=String(text||"").replace(/\s+/g," ").trim().replace(/^TT\s+/i,""), y=/^(.+?)[\s,(]+((?:19|20)\d\d)\)?$/.exec(t), z=/^((?:19|20)\d\d)\s+(.+)$/.exec(t);
+  const name=y ? y[1] : z ? z[2] : t, season=y ? y[2] : z ? z[1] : ""; if(!name) return null;
+  if(season){ const f=eventFind(name, season); return f.lost ? null : calFor(f.event, f.season); }
+  const id=eventFind(name,""); if(id.lost) return null;
+  const like=calFor(id.event, id.season), same=like ? CALENDAR.filter(c=>c.date && tourneyId(c)===tourneyId(like)) : [], now=Date.parse(todayISO()), far=c=>Math.abs(Date.parse(c.date)-now);
+  return same.sort((a,b)=>far(a)-far(b))[0] || like;
+}
+/* for the list under the box: what is on, just over or coming up */
+function h2hEventsNear(){
+  const a=shiftDay(todayISO(),-14), b=shiftDay(todayISO(),28);
+  return CALENDAR.filter(c=>c.date>=a && c.date<=b).sort((x,y)=>x.challenger-y.challenger || x.date.localeCompare(y.date));
+}
+/* The box a graphic's tournament is typed in, and the line that says which one was
+   understood. The name is kept, so going from a pasted draw to one of its pairs brings it along. */
+function h2hEventBox(label){
+  const u=H2H_UI, nm=document.createElement("input"), near=document.createElement("datalist"), found=document.createElement("p"), box=field(label, nm);
+  nm.type="text"; nm.value=u.drawName; nm.placeholder="Brisbane 2027"; nm.autocomplete="off"; nm.setAttribute("list","h2hEvents"); nm.id="h2hEvent"; near.id="h2hEvents";
+  h2hEventsNear().forEach(c=>{ const o=document.createElement("option"); o.value=`${c.event} ${c.season}`; near.appendChild(o); });
+  box.appendChild(near); box.querySelector("label").htmlFor=nm.id; found.className="hint"; found.setAttribute("role","status");
+  const tell=()=>{ const t=u.drawName.trim(), c=h2hEventRow(t); found.textContent=!t ? "" : c ? `On the calendar: ${[c.event+" "+c.season, postDate(c.date), c.country, SURFACE_NAME[c.surface]].filter(Boolean).join(", ")}.`
+    : "Not on the calendar, so the graphic will have this name but no surface, date or manager."; };
+  nm.addEventListener("input",()=>{ u.drawName=nm.value; tell(); }); tell();
+  return {box, found};
+}
+/* the matches on show: those still to play, unless all of them were asked for */
+function h2hDrawList(){
+  const u=H2H_UI, all=u.rows ? u.rows.rows : [], todo=all.filter(r=>!r.done);
+  return todo.length && todo.length<all.length && !u.played ? todo : all;
+}
+
+/* The pictures one draw makes: each round whole, or in halves or quarters. */
+function h2hSheets(list){
+  const groups=[], out=[];
+  list.forEach(r=>{ let g=groups.find(x=>x.disc===r.disc && x.round===r.round); if(!g) groups.push(g={disc:r.disc, round:r.round, slots:r.slots, rows:[]}); g.rows.push(r); });
+  const HALF=["Top half","Bottom half"], QUART=["1st quarter","2nd quarter","3rd quarter","4th quarter"];
+  groups.forEach(g=>{
+    const whole=g.rows.length<=16, name=groups.length>1 ? [g.disc,g.round].filter(Boolean).join(" ") : "", even=Number.isInteger(Math.log2(g.slots));
+    if(whole) out.push({...g, part:"", label:name||"Whole round"});
+    if(g.rows.length<=8) return;
+    const size=whole ? Math.ceil(g.slots/2) : 16, k=Math.ceil(g.slots/size);
+    for(let i=0;i<k;i++){
+      const rows=g.rows.filter(r=>Math.floor(r.slot/size)===i), part=even && k===2 ? HALF[i] : even && k===4 ? QUART[i] : `Part ${i+1} of ${k}`;
+      if(rows.length) out.push({...g, rows, part, label:name ? `${name}, ${part.toLowerCase()}` : part});
+    }
+  });
+  return out;
+}
+/* what the picture window needs; nothing when no match could be read */
+function h2hGraphic(){
+  const u=H2H_UI, list=h2hDrawList(); if(!list.length) return null;
+  const typed=u.drawName.trim(), ev=h2hEventRow(typed), name=ev ? `${ev.event} ${ev.season}` : typed, sheets=h2hSheets(list), table=u.table;
+  const at=v=>sheets[+v]||sheets[0];
+  return {title:`${name?name+": ":""}head to heads`, file:[name,"head to heads"].filter(Boolean), ready:flagsReady, cut:"0",
+    cuts:[...sheets.map((s,i)=>[s.label,String(i)]), ...(table?[["As a table","table"]]:[])],
+    cutName:v=>v==="table" ? "table" : [at(v).disc, at(v).round, at(v).part].filter(Boolean).join(" "),
+    make:v=>v==="table" ? table() : roundPicture(at(v), ev, name)};
+}
+
+/* the run-off and the court itself */
+const COURT_COLOR = {H:["#143F73","#215F9F"], CL:["#7E3519","#A9512A"], G:["#24502A","#37753A"], IH:["#2E2759","#493F8C"], "":["#14303F","#1F475B"]};
+/* A court seen from behind the baseline, in the right of the band. */
+function picCourt(c, w, h, colors){
+  /* metres to pixels: X from the centre line, Z from the near baseline, up from the ground */
+  const D=15.85, P=(X,Z,up)=>{ const k=1/(Z+D); return [w*0.785+X*w*1.02*k, h*(27.2*k-0.566)-(up||0)*w*1.02*k]; };
+  const path=pts=>{ c.beginPath(); pts.forEach((q,i)=>{ const p=P(...q); i ? c.lineTo(...p) : c.moveTo(...p); }); };
+  c.save(); c.beginPath(); c.rect(0,0,w,h); c.clip();
+  c.fillStyle=colors[0]; c.fillRect(0,0,w,h);
+  path([[-5.485,0],[5.485,0],[5.485,23.77],[-5.485,23.77]]); c.closePath(); c.fillStyle=colors[1]; c.fill();
+  c.strokeStyle="rgba(255,255,255,.42)"; c.lineWidth=3.5; c.stroke();
+  [[[-4.115,0],[-4.115,23.77]],[[4.115,0],[4.115,23.77]],[[-4.115,5.485],[4.115,5.485]],[[-4.115,18.285],[4.115,18.285]],[[0,5.485],[0,18.285]]].forEach(l=>{ path(l); c.stroke(); });
+  path([[-6.4,11.885],[6.4,11.885],[6.4,11.885,1.05],[0,11.885,.92],[-6.4,11.885,1.05]]); c.closePath(); c.fillStyle="rgba(6,14,20,.34)"; c.fill();
+  path([[-6.4,11.885,1.05],[0,11.885,.92],[6.4,11.885,1.05]]); c.strokeStyle="rgba(255,255,255,.8)"; c.lineWidth=5; c.stroke();
+  /* the words sit on the plain colour */
+  const g=c.createLinearGradient(w*0.42,0,w*0.84,0); g.addColorStop(0,colors[0]); g.addColorStop(1,colors[0]+"00"); c.fillStyle=g; c.fillRect(0,0,w,h);
+  c.restore();
+}
+
+/* The band at the top: a court, the tournament, the round, and what the calendar
+   says. Gives its height and paints itself, so a picture can be measured first. */
+function picBand(eyebrow, name, round, ev){
+  const W=PIC.wide, P=PIC.pad, inner=W-2*P, soft="rgba(255,255,255,.88)", title=name.toUpperCase(), px=picSize(title, PIC.head, 124, 64, inner);
+  const heads=picWidth(title,PIC.head(px))>inner ? picWrap(title,PIC.head(px),inner,2) : [title];
+  const info=ev ? [postDate(ev.date), SURFACE_NAME[ev.surface], mgrName(ev.manager)?"Manager: "+mgrName(ev.manager):""].filter(Boolean).join("  \u00b7  ") : "";
+  const h=Math.round(92+heads.length*px*0.96+(round?66:0)+(info?52:0)+22);
+  return {h, draw:c=>{
+    picCourt(c, W, h, COURT_COLOR[ev && COURT_COLOR[ev.surface] ? ev.surface : ""]);
+    c.fillStyle=PIC.ball; c.fillRect(0,h-8,W+1,8);
+    let y=68;
+    picText(c, eyebrow.toUpperCase(), P, y, {font:PIC.mono(25), color:soft, spacing:3, max:inner});
+    y+=12; heads.forEach(l=>{ y+=px*0.96; picText(c, l, P, y-px*0.13, {font:PIC.head(px), color:"#fff", max:inner}); });
+    if(round){ y+=66; picText(c, round.toUpperCase(), P, y-13, {font:PIC.head(58,600), color:PIC.ball, max:inner}); }
+    if(info){ y+=52; let x=P; if(ev.country){ picFlag(c, ev.country, x, y-39, 30); x+=54; } picText(c, info, x, y-15, {font:PIC.sans(28,500), color:soft, max:inner-(x-P)}); }
+  }};
+}
+/* a canvas of the site's width on the site's colour, no bigger than a phone allows */
+function picCanvas(H){
+  const W=PIC.wide, s=Math.min(1, Math.sqrt(PIC_MAX_AREA/(W*H)), PIC_MAX_SIDE/H), cv=document.createElement("canvas"); cv.width=Math.round(W*s); cv.height=Math.round(H*s);
+  const c=cv.getContext("2d"); c.scale(s,s); c.fillStyle=PIC.court; c.fillRect(0,0,W+1,H+1);
+  return [cv,c];
+}
+/* what the figures count, then the site's name and address; 124 high with its margin */
+function picFoot(c, H, note){
+  const P=PIC.pad, inner=PIC.wide-2*P, fy=H-P+8;
+  picText(c, note, P, fy-74, {font:PIC.sans(picSize(note, z=>PIC.sans(z), 24, 20, inner)), color:PIC.slate, max:inner});
+  picLine(c, P, fy-52, P+inner, fy-52, PIC.rule2);
+  const n=picText(c, "TENNIS ", P, fy-6, {font:PIC.head(34)});
+  picText(c, "TIPPING", P+n, fy-6, {font:PIC.head(34), color:PIC.ball});
+  picText(c, "polanskyfan.github.io/tt-stats  \u00b7  "+postDate(todayISO()), P+inner, fy-8, {font:PIC.mono(23,400), color:PIC.slate, align:"right"});
+}
+/* how the meetings split, the first side in yellow and the second in blue */
+function picSplit(c, x, y, w, h, a, b){
+  if(!(a+b)){ c.fillStyle="rgba(232,239,234,.16)"; c.fillRect(x,y,w,h); return; }
+  const cut=a&&b ? 4 : 0, aw=Math.round((w-cut)*a/(a+b)); c.fillStyle=PIC.ball; c.fillRect(x,y,aw,h); c.fillStyle=PIC.ball2; c.fillRect(x+aw+cut,y,w-cut-aw,h);
+}
+/* the country a draw was posted with, or the site's */
+const picLand = (n, posted) => { const p=posted && posted.get(keyOf(n))||""; return /^[A-Z]{3}$/.test(p) ? p : canonCountry(n)||""; };
+const picListDate = wk => wk && wk.date instanceof Date ? postDate(isoOf(wk.date)) : "";
+
+function roundPicture(g, ev, name){
+  const W=PIC.wide, P=PIC.pad, inner=W-2*P, dbl=g.disc==="Doubles", RH=dbl?154:128, GAP=10;
+  const wk=latestWeek(g.disc), now=new Map(((wk||{}).list||[]).map(r=>[keyOf(r.name), r.rank]));
+  const band=picBand(name ? `Head to head \u00b7 ${g.disc}` : g.disc, name||"Head to head", [ROUND_LABEL[g.round]||g.round, g.part].filter(Boolean).join(" \u00b7 "), ev), BH=band.h;
+
+  const most=Math.max(...g.rows.map(r=>r.n)), top=g.rows.filter(r=>r.n===most), first=g.rows.filter(r=>!r.n).length, vs=r=>`${h2hName(r.a)} v ${h2hName(r.b)}`;
+  const facts=[`${g.rows.length} match${g.rows.length===1?"":"es"}`, first ? `${first} first meeting${first===1?"":"s"}` : "", g.rows.length>1 && most>2 && top.length<3 ? `Met most: ${top.map(vs).join(" and ")} (${most}${top.length>1?" each":""})` : ""].filter(Boolean).join("  \u00b7  ");
+  const sf=picSize(facts, z=>PIC.sans(z), 27, 23, inner), said=picWrap(facts, PIC.sans(sf), inner, 2), y0=BH+28+said.length*38+18;
+  const H=Math.ceil(y0+g.rows.length*(RH+GAP)+46+40+30+P-8);
+  const [cv,c]=picCanvas(H); band.draw(c);
+  said.forEach((l,i)=>picText(c, l, P, BH+28+(i+1)*38-10, {font:PIC.sans(sf), color:PIC.slate}));
+
+  const mid=P+inner/2, seat=t=>t ? `(${t})` : "";
+  g.rows.forEach((r,i)=>{
+    const ry=y0+i*(RH+GAP), up=Math.sign(r.aw-r.bw), BAR=8, h=RH-BAR;
+    c.fillStyle=PIC.panel; c.fillRect(P, ry, inner, h);
+    picSplit(c, P, ry+h, inner, BAR, r.aw, r.bw);
+
+    /* the record */
+    const by=ry+(dbl?80:68), F=PIC.head(76); let half=62;
+    if(r.n){
+      const a=String(r.aw), b=String(r.bw), wa=picWidth(a,F), wb=picWidth(b,F), d=20; half=Math.max(wa,wb)+d;
+      picText(c, a, mid-d, by, {font:F, color:up>0?PIC.ball:PIC.line, align:"right"}); picText(c, b, mid+d, by, {font:F, color:up<0?PIC.ball2:PIC.line});
+      c.fillStyle=PIC.slate; c.fillRect(mid-9, by-28, 18, 6);
+    } else picText(c, "VS", mid, by-6, {font:PIC.head(54,600), color:PIC.slate, align:"center"});
+
+    /* the two sides, the second a mirror of the first */
+    let tail=0;
+    [[r.a,r.sa,r.ca,1],[r.b,r.sb,r.cb,-1]].forEach(([side,seed,posted,dir])=>{
+      const X=v=>dir>0 ? P+v : P+inner-v, align=dir>0?"left":"right", people=side.split("/"), SF=PIC.mono(24), sw=seed?14+picWidth(seat(seed),SF):0;
+      const fh=dbl?36:51, x0=20+fh*4/3+20, room=inner/2-half-26-x0;
+      people.forEach((n,j)=>{
+        const fy=dbl ? ry+17+j*48 : ry+20, ctry=picLand(n,posted), rk=now.get(keyOf(n)), own=j?0:sw, NF=x=>PIC.head(x,600);
+        picFlag(c, ctry, dir>0 ? P+20 : P+inner-20-fh*4/3, fy, fh);
+        const size=picSize(n, NF, dbl?41:50, 28, room-own), base=dbl ? fy+32 : fy+34;
+        const nw=picText(c, n, X(x0), base, {font:NF(size), align, max:room-own});
+        if(own) picText(c, seat(seed), X(x0+nw+14), base-2, {font:SF, color:PIC.slate, align});
+        if(!dbl){ const t=[ctry, rk?"#"+rk:"not ranked"].filter(Boolean).join(" \u00b7 "); tail=Math.max(tail, x0+picText(c, t, X(x0), ry+h-20, {font:PIC.sans(24), color:PIC.slate, align})); }
+      });
+    });
+    const m=r.last, sc=m?evScore(m):"", line=!m ? "First meeting" : `${r.n===1?"Only meeting":"Last"}: ${h2hAt(m)} (${roundOf(m)}), ${h2hName(r.lastBy)} won${sc?" "+sc:""}`;
+    const wide=dbl ? inner-40 : inner-2*tail-36, fs=picSize(line, z=>PIC.sans(z), 24, 19, wide);
+    picText(c, line, mid, ry+h-(dbl?16:20), {font:PIC.sans(fs), color:PIC.slate, align:"center", max:wide});
+  });
+
+  picFoot(c, H, `${!dbl && picListDate(wk) ? `Rankings of ${picListDate(wk)}. ` : ""}Every meeting on the site counts, qualifying included.`);
+  return cv;
+}
+
+/* ---------- one match as a graphic ----------
+   The match of the day from a pasted draw, or any two on Head to Head: the
+   record, the two careers beside each other, how each has done at this
+   tournament and on this surface, and their last five meetings. */
+/* the rows of the comparison: label, one side, the other, who is ahead */
+function matchTape(A, B, disc, ev, s){
+  const have=h2hCareers(A,B,disc), rows=["Ranking now","Career high","Weeks at no. 1","Titles","Grand Slam titles","Masters titles","Win rate"].map(l=>have.rows.find(r=>r[0]===l)).filter(Boolean);
+  const wl=x=>x ? `${x[0]}\u2013${x[1]}` : "\u2014", rate=x=>x && x[0]+x[1] ? x[0]/(x[0]+x[1]) : -1;
+  if(ev){
+    const t=tourneys().get(tourneyId(ev));
+    if(t && t.played){ const H=hereIndex(t,disc), get=e=>{ const x=(e.pair?H.teams:H.players).get(e.key); return x ? [x.w,x.l] : null; }, a=get(A), b=get(B);
+      if(a||b) rows.push([`Main draw ${t.id==="Canada"?"in":"at"} ${t.id}`, a?wl(a):"first time", b?wl(b):"first time", 0]); }
+    if(ev.surface){
+      const f=surfaceForm(ev.surface, ev.date||todayISO(), disc), a=f.get(A.key), b=f.get(B.key), on=EV_COURT[ev.surface]||"";
+      if(on && (a||b)) rows.push([`On ${on}, past year`, wl(a), wl(b), Math.sign(rate(a)-rate(b))]);
+      const m=s.meets.filter(x=>surfaceOf(x.m)===ev.surface), w=m.filter(x=>x.won).length;
+      if(on && m.length && m.length<s.meets.length) rows.push([`Against each other on ${on}`, String(w), String(m.length-w), Math.sign(2*w-m.length)]);
+    }
+  }
+  return {rows, lv:have.lv};
+}
+/* o: disc, a, b, sa/sb seeds, ca/cb posted countries, round, ev the calendar row, name, day (it's the match of the day), short */
+function matchPicture(o){
+  const P=PIC.pad, inner=PIC.wide-2*P, mid=PIC.wide/2, disc=o.disc, who=n=>h2hWho(n,disc)||{key:idOf(n,disc), name:n, pair:isPair(n)}, A=who(o.a), B=who(o.b), dbl=A.pair||B.pair;
+  const s=h2hSummary(A.name,B.name,disc), n=s.meets.length, up=Math.sign(s.aw-s.bw), tape=matchTape(A,B,disc,o.ev,s), last=o.short ? [] : s.meets.slice(-5).reverse();
+  const kind=o.day?"Match of the day":"Head to head", band=picBand(o.name ? `${kind} \u00b7 ${disc}` : disc, o.name||kind, ROUND_LABEL[o.round]||o.round||"", o.ev);
+  const wk=latestWeek(disc), now=new Map(((wk||{}).list||[]).map(r=>[keyOf(r.name), r.rank]));
+
+  /* "Himalaya lead 10–3 and have won the last four." */
+  const nm=e=>h2hName(e.name), WORDS=["","","two","three","four","five","six","seven","eight","nine","ten"]; let run=0; for(let i=n-1;i>=0 && s.meets[i].won===s.meets[n-1].won;i--) run++;
+  const lead=up>0?A:B, hot=n?(s.meets[n-1].won?A:B):null, five=n>6 ? s.meets.slice(-5).filter(x=>x.won===s.meets[n-1].won).length : 0;
+  /* the last one's winner may not be the one in form */
+  const cold=five===1 ? (hot===A?B:A) : null, streak=run>1 && run<n ? `won the last ${WORDS[run]||run}` : "";
+  const form=cold ? [cold,"won four of the last five"] : five===4 && run<4 ? [hot,"won four of the last five"] : streak ? [hot,streak] : null, has=e=>e.pair?"have":"has";
+  const says=!n ? "They have never met." : run===n && n>1 ? `${nm(hot)} ${has(hot)} won all ${WORDS[n]||n}.` : n===1 ? `${nm(hot)} won their only meeting.`
+    : !up ? `Level after ${n} meetings${form?`, and ${nm(form[0])} ${has(form[0])} ${form[1]}`:""}.`
+    : `${nm(lead)} ${lead.pair?"lead":"leads"} ${Math.max(s.aw,s.bw)}\u2013${Math.min(s.aw,s.bw)}${form ? form[0]===lead ? ` and ${has(lead)} ${form[1]}` : `, but ${nm(form[0])} ${has(form[0])} ${form[1]}` : ""}.`;
+  const says2=picWrap(says, PIC.sans(31), inner, 2);
+
+  const FACE=dbl?236:316, TR=60, MR=56, y0=band.h+30, y1=y0+FACE, y2=y1+34+says2.length*44+16, y3=y2+tape.rows.length*TR, y4=y3+(last.length?78+last.length*MR:0);
+  const H=Math.ceil(y4+30+124), [cv,c]=picCanvas(H); band.draw(c);
+
+  /* the two sides */
+  c.fillStyle=PIC.panel; c.fillRect(P, y0, inner, FACE-14); picSplit(c, P, y0+FACE-14, inner, 14, s.aw, s.bw);
+  const F=PIC.head(dbl?150:176), by=y0+(dbl?160:158), gap=dbl?34:40; let half=90;
+  if(n){
+    const wa=picWidth(s.aw,F), wb=picWidth(s.bw,F); half=Math.max(wa,wb)+gap;
+    picText(c, s.aw, mid-gap, by, {font:F, color:up>0?PIC.ball:PIC.line, align:"right"}); picText(c, s.bw, mid+gap, by, {font:F, color:up<0?PIC.ball2:PIC.line});
+    c.fillStyle=PIC.slate; c.fillRect(mid-18, by-(dbl?58:68), 36, 11);
+  } else picText(c, "VS", mid, by-14, {font:PIC.head(116,600), color:PIC.slate, align:"center"});
+  [[A,o.sa,o.ca,1],[B,o.sb,o.cb,-1]].forEach(([e,seed,posted,dir])=>{
+    const X=v=>dir>0 ? P+v : P+inner-v, align=dir>0?"left":"right", NF=z=>PIC.head(z,600), SF=PIC.mono(30), tag=seed?`(${seed})`:"", sw=tag?16+picWidth(tag,SF):0, people=e.name.split("/");
+    if(dbl){
+      const fh=54, x0=28+fh*4/3+20, room=inner/2-half-24-x0;
+      people.forEach((q,i)=>{ const fy=y0+(people.length>1?40:74)+i*82; picFlag(c, picLand(q,posted), dir>0?P+28:P+inner-28-fh*4/3, fy, fh);
+        picText(c, q, X(x0), fy+45, {font:NF(picSize(q,NF,56,30,room)), align, max:room}); });
+      if(tag) picText(c, tag, X(28), y0+FACE-26, {font:PIC.mono(24), color:PIC.slate, align});
+      return;
+    }
+    const fh=118, room=inner/2-46-sw, size=picSize(e.name, NF, 78, 40, room), rk=now.get(e.key);
+    picFlag(c, picLand(e.name,posted), dir>0?P+28:P+inner-28-fh*4/3, y0+30, fh);
+    const w=picText(c, e.name, X(28), y0+224, {font:NF(size), align, max:room});
+    if(tag) picText(c, tag, X(28+w+16), y0+222, {font:SF, color:PIC.slate, align});
+    picText(c, [picLand(e.name,posted), rk?"#"+rk:"not ranked"].filter(Boolean).join(" \u00b7 "), X(28), y0+272, {font:PIC.sans(31), color:PIC.slate, align});
+  });
+  says2.forEach((l,i)=>picText(c, l, mid, y1+34+(i+1)*44-12, {font:PIC.sans(31), align:"center", max:inner}));
+
+  /* side by side */
+  picLine(c, P, y2, P+inner, y2, PIC.rule2);
+  tape.rows.forEach(([l,a,b,w],i)=>{
+    const y=y2+i*TR+41, VF=z=>PIC.head(z,600), v=(t,x,al,on,col)=>picText(c, t, x, y, {font:VF(/^[a-z]/.test(t)?30:40), color:on?col:/^[a-z]|^\u2014$/.test(t)?PIC.slate:PIC.line, align:al, max:260});
+    v(a, P+28, "left", w>0, PIC.ball); v(b, P+inner-28, "right", w<0, PIC.ball2);
+    picText(c, l, mid, y-3, {font:PIC.sans(28), color:PIC.slate, align:"center", max:inner-560});
+    picLine(c, P, y2+(i+1)*TR-1, P+inner, y2+(i+1)*TR-1, PIC.rule);
+  });
+
+  if(last.length){
+    picText(c, (n>5?"Last five meetings":n>1?"Their meetings":"Their only meeting").toUpperCase(), P, y3+60, {font:PIC.head(38,600)});
+    last.forEach((x,i)=>{
+      const y=y3+78+i*MR, sc=evScore(x.m), t=`${nm(x.won?A:B)} won${sc?" "+sc:""}`, z=picSize(t, q=>PIC.sans(q,500), 28, 21, 560);
+      picLine(c, P, y, P+inner, y, PIC.rule); c.fillStyle=x.won?PIC.ball:PIC.ball2; c.fillRect(P+4, y+20, 17, 17);
+      picText(c, h2hAt(x.m), P+40, y+39, {font:PIC.sans(28), max:374});
+      picText(c, roundOf(x.m), P+434, y+38, {font:PIC.mono(24), color:PIC.slate});
+      picText(c, t, P+inner, y+39, {font:PIC.sans(z,500), color:x.won?PIC.ball:PIC.ball2, align:"right", max:572});
+    });
+  }
+  const what=tape.lv==="atp" ? "Titles and win rate are ATP main draws." : "Titles and win rate are main draws at every level.";
+  picFoot(c, H, `${!dbl && picListDate(wk) ? `Rankings of ${picListDate(wk)}. ` : ""}${what} Every meeting counts, qualifying included.`);
+  return cv;
+}
+/* for the picture window */
+function matchGraphic(o){
+  const met=h2hSummary(o.a,o.b,o.disc).meets.length, v=`${h2hName(o.a)} v ${h2hName(o.b)}`;
+  return {title:`${o.name?o.name+": ":""}${v}`, file:[o.name,v,o.disc].filter(Boolean), ready:flagsReady,
+    cuts:[["Whole",""], ...(met?[["Short","short"]]:[])], cutName:c=>c, make:cut=>matchPicture({...o, short:cut==="short"})};
+}
+/* a row of the pasted draw */
+function h2hDayGraphic(r){
+  if(!r) return null;
+  const typed=H2H_UI.drawName.trim(), ev=h2hEventRow(typed);
+  return matchGraphic({disc:r.disc, a:r.a, b:r.b, sa:r.sa, sb:r.sb, ca:r.ca, cb:r.cb, round:r.round, ev, name:ev?`${ev.event} ${ev.season}`:typed, day:true});
 }
 
 /* ==================================================================
