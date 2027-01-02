@@ -216,7 +216,6 @@ const NOTES = [
   {d:"Singles", ev:"2026|Beijing", kind:"list", pts:{"alejan_Milos":215}, say:"Beijing counts as 215, not 225 (final as a qualifier)"},
   {d:"Singles", ev:"2026|Bastad", kind:"list", pts:{"Snowwy":200,"sergiopoker6":0,"Murata-BR":0,"rodrigol_87":0}, say:"The 10 points for qualifying at Bastad are missing"},
   {d:"Singles", ev:"2026|Winston-Salem", kind:"list", pts:{"Guga_Rodrigues":25}, say:"The 5 points for reaching the last round of qualifying at Winston-Salem are missing"},
-  {d:"Doubles", ev:"2026|ATP Finals", kind:"ask", pts:{"anny":750,"gux":750,"Ertl93":500,"SapfoSakellaridiFan":500}, say:"The posted list has anny/gux winning the ATP Finals; the site has Ertl93/SapfoSakellaridiFan"},
   {d:"Doubles", ev:"2026|Olbia", kind:"list", every:0, say:"The doubles at Olbia CH* doesn\u2019t count for anybody on the posted list"},
   {d:"Doubles", ev:"2026|Jinan", kind:"list", every:0, say:"The doubles at Jinan CH* doesn\u2019t count for anybody on the posted list"},
   {d:"Doubles", ev:"2026|Rio De Janeiro CH", kind:"site", pts:{"kondrashov":100,"andrepeixe":100,"Matty1":75,"Phiil":75,"chenhw":22,"bry17may":22}, say:"Rio De Janeiro CH (week of 7 December) counts on the posted list and isn\u2019t on the site"},

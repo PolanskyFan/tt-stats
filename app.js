@@ -3589,6 +3589,10 @@ function parseCalendar(text, seasonOverride){
   out.forEach(r=>{
     if(r._year && r._year!==season) notes.push(`${r.name} is dated ${r._year}, filed under ${season}`);
     r.season=season; delete r._year;
+    /* From 2027 the sheet gives both main draws first: singles, doubles, singles
+       qualifying, doubles qualifying. Here each qualifying draw follows its own main
+       draw, as in the earlier seasons' sheets. */
+    if(+season>=2027 && r.draw.length===4) r.draw=[r.draw[0],r.draw[2],r.draw[1],r.draw[3]];
   });
   return {rows:out, bad, notes};
 }

@@ -300,7 +300,9 @@ bad upload can be put right with GitHub's history.
 
 **`data.json`** (`"format": "tennis-tipping/1"`) — `matchFiles` and
 `rankingFiles` list the season files; `calendar` holds one row per tournament
-(season, week code, date, name, event name, country, surface, draw sizes,
+(season, week code, date, name, event name, country, surface, draw sizes as
+singles, singles qualifying, doubles, doubles qualifying (the 2027 sheet has both
+main draws first, and the desk puts them in this order),
 manager, whether it's a Challenger; `stoppedAt` and `stoppedWhy` for one that
 was cancelled part way, e.g. `"SF"` and `"rain"`, so nothing counts as missing); `aliases` maps old usernames to current
 ones; `pinned` holds chosen spellings and countries; `teamTitles` and
