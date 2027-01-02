@@ -95,7 +95,9 @@ A retirement counts for the winner but not for SRs. Somebody who sent no picks l
 walkover, and qualifying rounds go from GD to the ranking, without a countback.
 
 The flags come from `flags.png`; the tennis players' countries come from ESPN and are
-saved with the round when it's published. A link to the Live page doesn't download the
+saved with the round when it's published. Somebody who chooses their name on the
+page sees their match-up first and their pick under every match; the name is kept in
+their own browser. A link to the Live page doesn't download the
 older seasons until another page or the player search is opened.
 
 ### On this day
