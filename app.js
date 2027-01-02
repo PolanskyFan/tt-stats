@@ -15292,6 +15292,23 @@ function settleSeasons(){
   MATCHES.sort((a,b)=>String(b.season||"").localeCompare(String(a.season||"")));
 }
 
+/* Somebody who came for the live round needs none of the older seasons, and they
+   are several megabytes. They wait until another page or the player search is
+   opened; the totals at the top wait with them, because they'd be too low. */
+function holdOlder(load){
+  const v=$("v-live"), q=$("qsInput"), totals=document.querySelector(".scoreboard");
+  if(EDIT || !v || !/^#live(\/|$)/.test(location.hash)){ load(); return; }
+  let gone=false;
+  const go=()=>{ if(gone) return; gone=true; look.disconnect(); if(q) q.removeEventListener("focus",go);
+    if(totals) totals.style.display=""; load(); };
+  let been=v.classList.contains("on");
+  const look=new MutationObserver(()=>{ if(v.classList.contains("on")) been=true; else if(been) go(); });
+  look.observe(v,{attributes:true,attributeFilter:["class"]});
+  if(q) q.addEventListener("focus",go);
+  if(totals) totals.style.display="none";
+  setTimeout(()=>{ if(!v.classList.contains("on")) go(); },3000);      // the live page never opened
+}
+
 async function autoload(){
   const local = location.protocol === "file:";
   let res;
@@ -15351,21 +15368,24 @@ async function autoload(){
     if(files.length){
       const results = await Promise.all(first.map(grab));
       if(rest.length){
-        loadBanner("info", `Showing ${newest.slice().reverse().join(", ")} \u2014 `
-          + `loading ${rest.length} earlier file${rest.length===1?"":"s"}\u2026`, "");
         OLDER = true;
-        setTimeout(async ()=>{
-          const more = await Promise.all(rest.map(grab));
-          OLDER = false;
-          settleSeasons(); sortWeeks(); reindex();
-          /* on the site the address says what to show: a player or a list from a link stays */
-          if(EDIT) ["Singles","Doubles"].forEach(t=>{ RANK_UI[t].week=null; RANK_UI[t].player=null; });
-          refreshAll();
-          const bad = more.filter(x=>x.err);
-          if(bad.length) loadBanner("err", `${bad.length} file${bad.length===1?"":"s"} couldn't be loaded`,
-            bad.map(x=>`<code>${esc(x.f)}</code> \u2014 ${esc(x.err)}`).join("<br>"));
-          else loadBanner("", "", "");
-        }, 50);
+        const older = () => {
+          loadBanner("info", `Showing ${newest.slice().reverse().join(", ")} \u2014 `
+            + `loading ${rest.length} earlier file${rest.length===1?"":"s"}\u2026`, "");
+          setTimeout(async ()=>{
+            const more = await Promise.all(rest.map(grab));
+            OLDER = false;
+            settleSeasons(); sortWeeks(); reindex();
+            /* on the site the address says what to show: a player or a list from a link stays */
+            if(EDIT) ["Singles","Doubles"].forEach(t=>{ RANK_UI[t].week=null; RANK_UI[t].player=null; });
+            refreshAll();
+            const bad = more.filter(x=>x.err);
+            if(bad.length) loadBanner("err", `${bad.length} file${bad.length===1?"":"s"} couldn't be loaded`,
+              bad.map(x=>`<code>${esc(x.f)}</code> \u2014 ${esc(x.err)}`).join("<br>"));
+            else loadBanner("", "", "");
+          }, 50);
+        };
+        holdOlder(older);
       }
       settleSeasons(); sortWeeks();
       /* Loading the seasons adds players the index never saw, so the registry
